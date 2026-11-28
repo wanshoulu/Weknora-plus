@@ -88,6 +88,79 @@
       <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.noFindings') }}</p>
     </div>
 
+    <!-- AI 增强提议 -->
+    <div class="graph-quality__enhance">
+      <div class="graph-quality__enhance-bar">
+        <t-button
+          theme="primary"
+          size="small"
+          :loading="enhanceStarting || enhancePolling"
+          :disabled="!kbId || !report"
+          @click="startEnhance"
+        >
+          <template #icon><t-icon name="robot" /></template>
+          {{ t('knowledgeEditor.graphQuality.enhanceStart') }}
+        </t-button>
+        <span v-if="enhanceStatus" class="graph-quality__hint">{{ enhanceStatus }}</span>
+      </div>
+
+      <!-- 提议列表 -->
+      <template v-if="proposals.length">
+        <p class="graph-quality__section-title">
+          {{ t('knowledgeEditor.graphQuality.proposalsTitle') }}
+          <t-tag size="small" variant="light">{{ proposals.length }}</t-tag>
+          <span class="graph-quality__proposal-stats">
+            {{ t('knowledgeEditor.graphQuality.proposalStats', { accepted: decidedAccepted, total: proposals.length }) }}
+          </span>
+        </p>
+        <div class="graph-quality__proposal-list">
+          <div v-for="(p, i) in proposals" :key="p.proposalId || i" class="graph-quality__proposal">
+            <div class="graph-quality__proposal-head">
+              <t-tag size="small" :theme="proposalTheme(p)" variant="light">{{ proposalActionLabel(p) }}</t-tag>
+              <span class="graph-quality__proposal-target">{{ proposalTarget(p) }}</span>
+              <span class="graph-quality__proposal-field">{{ p.field || '-' }}</span>
+            </div>
+            <div class="graph-quality__proposal-values">
+              <span class="graph-quality__proposal-old">{{ formatProposalValue(p.currentValue) }}</span>
+              <t-icon name="arrow-right" size="14px" class="graph-quality__endpoint-arrow" />
+              <span class="graph-quality__proposal-new">{{ formatProposalValue(p.value) }}</span>
+            </div>
+            <p v-if="p.reason || p.note" class="graph-quality__proposal-reason">{{ p.reason || p.note }}</p>
+            <div v-if="proposalDecision(p) === null" class="graph-quality__proposal-actions">
+              <t-button size="small" theme="primary" variant="outline" @click="decide(p, 'accept')">
+                {{ t('knowledgeEditor.graphQuality.proposalAccept') }}
+              </t-button>
+              <t-button size="small" theme="danger" variant="outline" @click="decide(p, 'reject')">
+                {{ t('knowledgeEditor.graphQuality.proposalReject') }}
+              </t-button>
+              <t-button size="small" variant="outline" @click="decide(p, 'skip')">
+                {{ t('knowledgeEditor.graphQuality.proposalSkip') }}
+              </t-button>
+            </div>
+            <p v-else class="graph-quality__proposal-decided">
+              {{ t('knowledgeEditor.graphQuality.proposalDecidedAs', { action: proposalActionLabel(p) }) }}
+            </p>
+          </div>
+        </div>
+        <div class="graph-quality__enhance-actions">
+          <t-button
+            theme="primary"
+            size="small"
+            :loading="applying"
+            :disabled="decidedAccepted === 0"
+            @click="applyDecisions"
+          >
+            {{ t('knowledgeEditor.graphQuality.applyDecisions') }}
+          </t-button>
+        </div>
+        <p v-if="applyReport" class="graph-quality__apply-report">
+          {{ t('knowledgeEditor.graphQuality.applyReport', {
+            applied: applyReport.applied, failed: applyReport.failed, skipped: applyReport.skipped
+          }) }}
+        </p>
+      </template>
+    </div>
+
     <!-- 豁免清单 -->
     <div v-if="ignoreEntries.length" class="graph-quality__ignores">
       <p class="graph-quality__section-title">
@@ -325,6 +398,161 @@ const confirmIgnore = async () => {
   }
 };
 
+/* ---------- AI 增强提议：异步任务 + 逐条决策 + 应用 ---------- */
+interface Proposal {
+  proposalId?: string;
+  action?: string;
+  field?: string;
+  value?: unknown;
+  currentValue?: unknown;
+  reason?: string;
+  note?: string;
+  target?: { nodeTitle?: string; sourceId?: string; targetId?: string } | null;
+}
+interface EnhanceTask {
+  taskId?: string;
+  status?: string;
+  progress?: { done?: number; total?: number } | null;
+  result?: { proposals?: Proposal[]; reviewId?: string } | null;
+  error?: { message?: string } | null;
+}
+
+const enhanceStarting = ref(false);
+const enhancePolling = ref(false);
+const enhanceTaskId = ref('');
+const reviewId = ref('');
+const proposals = ref<Proposal[]>([]);
+const decisionsMap = ref<Record<string, 'accept' | 'reject' | 'edit' | 'skip'>>({});
+const applying = ref(false);
+const applyReport = ref<{ applied: number; failed: number; skipped: number } | null>(null);
+
+const enhanceStatus = computed(() => {
+  if (enhanceStarting.value) return t('knowledgeEditor.graphQuality.enhanceStarting');
+  if (enhancePolling.value) {
+    return t('knowledgeEditor.graphQuality.enhanceRunning');
+  }
+  return '';
+});
+
+const decidedAccepted = computed(() =>
+  Object.values(decisionsMap.value).filter(v => v === 'accept').length);
+
+const proposalDecision = (p: Proposal): string | null =>
+  decisionsMap.value[p.proposalId || ''] || null;
+
+const proposalActionLabel = (p: Proposal): string => {
+  const d = proposalDecision(p);
+  if (d === 'accept') return t('knowledgeEditor.graphQuality.proposalAccepted');
+  if (d === 'reject') return t('knowledgeEditor.graphQuality.proposalRejected');
+  if (d === 'skip') return t('knowledgeEditor.graphQuality.proposalSkipped');
+  return p.action || '-';
+};
+
+const proposalTheme = (p: Proposal): string => {
+  const d = proposalDecision(p);
+  if (d === 'accept') return 'success';
+  if (d === 'reject') return 'danger';
+  return 'primary';
+};
+
+const proposalTarget = (p: Proposal): string =>
+  p.target?.nodeTitle || p.target?.sourceId || '-';
+
+const formatProposalValue = (v: unknown): string => {
+  if (v === null || v === undefined) return '-';
+  if (typeof v === 'string') return v;
+  try { return JSON.stringify(v); } catch { return String(v); }
+};
+
+const startEnhance = async () => {
+  if (!kbId.value || enhanceStarting.value) return;
+  enhanceStarting.value = true;
+  applyReport.value = null;
+  try {
+    const res = await post<{ success?: boolean; data?: { taskId?: string } }>(
+      `/api/v1/graph-builder/kbs/${kbId.value}/enhance-start`,
+      {},
+      { timeout: 120000 },
+    );
+    const taskId = res?.data?.taskId;
+    if (!taskId) throw new Error('invalid enhance start payload');
+    enhanceTaskId.value = taskId;
+    proposals.value = [];
+    decisionsMap.value = {};
+    enhanceStarting.value = false;
+    enhancePolling.value = true;
+    pollEnhanceTask();
+  } catch (e) {
+    enhanceStarting.value = false;
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.enhanceFailed'));
+  }
+};
+
+const pollEnhanceTask = () => {
+  if (!enhanceTaskId.value || !kbId.value) return;
+  const timer = setInterval(async () => {
+    try {
+      const res = await get<{ success?: boolean; data?: EnhanceTask }>(
+        `/api/v1/graph-builder/kbs/${kbId.value}/enhance-task/${enhanceTaskId.value}`,
+        { timeout: 30000 },
+      );
+      const task = res?.data;
+      if (!task) return;
+      if (task.status === 'running' || task.status === 'pending') {
+        return; // 继续轮询
+      }
+      clearInterval(timer);
+      enhancePolling.value = false;
+      if (task.status === 'done' || task.result) {
+        proposals.value = task.result?.proposals ?? [];
+        reviewId.value = task.result?.reviewId || '';
+        MessagePlugin.success(t('knowledgeEditor.graphQuality.enhanceDone', { n: proposals.value.length }));
+      } else {
+        MessagePlugin.error(task.error?.message || t('knowledgeEditor.graphQuality.enhanceFailed'));
+      }
+    } catch {
+      clearInterval(timer);
+      enhancePolling.value = false;
+      MessagePlugin.error(t('knowledgeEditor.graphQuality.enhanceFailed'));
+    }
+  }, 3000);
+};
+
+const decide = (p: Proposal, action: 'accept' | 'reject' | 'skip') => {
+  if (!p.proposalId) return;
+  decisionsMap.value = { ...decisionsMap.value, [p.proposalId]: action };
+};
+
+const applyDecisions = async () => {
+  if (!kbId.value || !reviewId.value || applying.value) return;
+  applying.value = true;
+  try {
+    const decisions = Object.entries(decisionsMap.value)
+      .filter(([, action]) => action !== undefined)
+      .map(([proposalId, action]) => ({ proposalId, action }));
+    const res = await post<{ success?: boolean; data?: {
+      items?: Array<{ status?: string }>;
+    } }>(`/api/v1/graph-builder/kbs/${kbId.value}/review-apply`, {
+      reviewId: reviewId.value,
+      decisions,
+      save: true,
+    }, { timeout: 120000 });
+    const items = res?.data?.items ?? [];
+    applyReport.value = {
+      applied: items.filter(i => i.status === 'applied').length,
+      failed: items.filter(i => i.status === 'failed').length,
+      skipped: items.filter(i => i.status === 'skipped').length,
+    };
+    MessagePlugin.success(t('knowledgeEditor.graphQuality.applyDone'));
+    // 应用后重新质检看效果
+    await runScan();
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.applyFailed'));
+  } finally {
+    applying.value = false;
+  }
+};
+
 const removeIgnore = async (row: IgnoreEntry) => {
   if (!kbId.value) return;
   try {
@@ -454,6 +682,93 @@ loadIgnores();
   gap: 8px;
   color: var(--td-error-color);
   font-size: var(--app-text-sm);
+}
+.graph-quality__enhance {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.graph-quality__enhance-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.graph-quality__proposal-stats {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  margin-left: 8px;
+}
+.graph-quality__proposal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 480px;
+  overflow: auto;
+  padding-right: 4px;
+}
+.graph-quality__proposal {
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: 10px 12px;
+  background: var(--td-bg-color-container);
+}
+.graph-quality__proposal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.graph-quality__proposal-target {
+  font-weight: 500;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+}
+.graph-quality__proposal-field {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__proposal-values {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.graph-quality__proposal-old {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  text-decoration: line-through;
+  word-break: break-all;
+}
+.graph-quality__proposal-new {
+  font-size: var(--app-text-sm);
+  color: var(--td-success-color);
+  font-weight: 500;
+  word-break: break-all;
+}
+.graph-quality__proposal-reason {
+  margin: 6px 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__proposal-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.graph-quality__proposal-decided {
+  margin: 8px 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__enhance-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.graph-quality__apply-report {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
 }
 .graph-quality__ignore-tip {
   margin: 0 0 10px;

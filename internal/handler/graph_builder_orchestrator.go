@@ -54,6 +54,9 @@ const (
 
 // gbAssetKeyPattern folds KB ids into graph-builder asset ids.
 var gbAssetKeyPattern = regexp.MustCompile(`[^a-z0-9-]+`)
+// gbTaskIDPattern constrains enhancement task ids passed to the upstream
+// task poller: opaque tokens, hex or uuid-ish, no traversal characters.
+var gbTaskIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 // errGraphNotBuilt means the asset exists but carries no graph content yet.
 // It is the only read failure that maps to 404; an unreachable or failing
@@ -108,6 +111,10 @@ type gbExtractedRelation struct {
 func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Context) bool {
 	path := strings.Trim(c.Param("path"), "/")
 	segs := strings.Split(path, "/")
+	if len(segs) == 4 && segs[0] == "kbs" && segs[1] != "" && segs[2] == "enhance-task" && segs[3] != "" {
+		h.GetEnhanceTask(c, segs[1], segs[3])
+		return true
+	}
 	if len(segs) != 3 || segs[0] != "kbs" || segs[1] == "" {
 		return false
 	}
@@ -133,6 +140,12 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.GetQualityIgnores(c, kbId)
 	case action == "quality-ignores" && c.Request.Method == http.MethodPost:
 		h.UpdateQualityIgnore(c, kbId)
+	case action == "enhance-start" && c.Request.Method == http.MethodPost:
+		h.StartEnhanceProposals(c, kbId)
+	case action == "review-decide" && c.Request.Method == http.MethodPost:
+		h.DecideReview(c, kbId)
+	case action == "review-apply" && c.Request.Method == http.MethodPost:
+		h.ApplyReview(c, kbId)
 	default:
 		return false
 	}
@@ -1442,6 +1455,110 @@ func (h *GraphBuilderProxyHandler) UpdateQualityIgnore(c *gin.Context, kbId stri
 	var out json.RawMessage
 	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/quality/ignores", body, &out); err != nil {
 		_ = c.Error(gbReadError(err, "quality ignore update unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// gbQualityBody decodes a quality-pipeline request body into a map with the
+// asset field stripped (the orchestration always targets the KB's own asset)
+// and the operator forced to the authenticated user email.
+func (h *GraphBuilderProxyHandler) gbQualityBody(c *gin.Context, kbId string, limit int64) (gin.H, bool) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid request body"))
+		return nil, false
+	}
+	body := gin.H{"asset": gbAssetKey(kbId)}
+	for k, v := range payload {
+		if k == "asset" || k == "operator" {
+			continue
+		}
+		body[k] = v
+	}
+	if caller, ok := c.Request.Context().Value(types.UserContextKey).(*types.User); ok && caller != nil {
+		body["operator"] = caller.Email
+	}
+	return body, true
+}
+
+// StartEnhanceProposals kicks off the async LLM enhancement-proposal task for
+// the KB's asset and returns {taskId, status:"running"}.
+func (h *GraphBuilderProxyHandler) StartEnhanceProposals(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	body, ok := h.gbQualityBody(c, kbId, 8<<20)
+	if !ok {
+		return
+	}
+	body["async"] = true
+	var started struct {
+		TaskID string `json:"taskId"`
+		Status string `json:"status"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/enhance/proposals", body, &started); err != nil {
+		_ = c.Error(gbReadError(err, "enhance proposals unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": started})
+}
+
+// GetEnhanceTask polls the async proposal task and returns its progress or
+// the finished proposals. Task ids are opaque graph-builder tokens; the KB
+// grant was already checked when the task was started through this proxy.
+func (h *GraphBuilderProxyHandler) GetEnhanceTask(c *gin.Context, kbId, taskID string) {
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	if !gbTaskIDPattern.MatchString(taskID) {
+		_ = c.Error(apperrors.NewBadRequestError("invalid enhance task id"))
+		return
+	}
+	var task json.RawMessage
+	if err := h.gbCall(c.Request.Context(), http.MethodGet,
+		"/api/org-graph/enhance/proposals/task?taskId="+url.QueryEscape(taskID), nil, &task); err != nil {
+		_ = c.Error(gbReadError(err, "enhance task unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(task)})
+}
+
+// DecideReview submits review decisions (accept/reject/edit/skip) for the
+// proposals of one review session.
+func (h *GraphBuilderProxyHandler) DecideReview(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	body, ok := h.gbQualityBody(c, kbId, 4<<20)
+	if !ok {
+		return
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/reviews/decide", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "review decide unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// ApplyReview lands the accepted decisions on the draft (save=true) and
+// returns the per-proposal apply report plus the updated document.
+func (h *GraphBuilderProxyHandler) ApplyReview(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	body, ok := h.gbQualityBody(c, kbId, 8<<20)
+	if !ok {
+		return
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/reviews/apply", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "review apply unavailable"))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
