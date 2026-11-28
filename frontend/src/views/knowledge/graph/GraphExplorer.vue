@@ -4,6 +4,9 @@
       <t-select v-model="layoutMode" size="small" class="graph-explorer__layout" @change="applyLayout">
         <t-option value="force" :label="t('knowledgeEditor.graphExplorer.layoutForce')" />
         <t-option value="hierarchical" :label="t('knowledgeEditor.graphExplorer.layoutHierarchical')" />
+        <t-option value="hierarchical-lr" :label="t('knowledgeEditor.graphExplorer.layoutHierarchicalLR')" />
+        <t-option value="radial" :label="t('knowledgeEditor.graphExplorer.layoutRadial')" />
+        <t-option value="clustered" :label="t('knowledgeEditor.graphExplorer.layoutClustered')" />
       </t-select>
       <t-input
         v-model="searchText"
@@ -306,7 +309,7 @@ const graphDoc = ref<GraphDocument | null>(null);
 const graphMeta = ref<GraphMeta>({});
 // 加载失败占位：fetch 失败且演示数据也渲染失败、或画布渲染报错时置位
 const loadError = ref('');
-const layoutMode = ref<'force' | 'hierarchical'>('force');
+const layoutMode = ref<'force' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'clustered'>('force');
 const searchText = ref('');
 const selectedNode = ref<{ id: string; name: string; type: string; description?: string } | null>(null);
 
@@ -574,7 +577,92 @@ const loadGraph = async () => {
 };
 
 const applyLayout = () => {
+  if (layoutMode.value === 'radial' || layoutMode.value === 'clustered') {
+    // 这两种布局的坐标由父页计算：先关物理（防拉回），再下发 applyLayout 批量坐标
+    post({ type: 'setLayout', mode: layoutMode.value });
+    const positions = layoutMode.value === 'radial'
+      ? computeRadialPositions()
+      : computeClusteredPositions();
+    if (positions.length > 0) {
+      post({ type: 'applyLayout', positions });
+    }
+    return;
+  }
   post({ type: 'setLayout', mode: layoutMode.value });
+};
+
+/* 径向布局：按到 ROOT 的最短边距分环，同环节点均匀分布到圆上 */
+const computeRadialPositions = (): Array<{ id: string; x: number; y: number }> => {
+  const nodes = graphDoc.value?.nodes ?? [];
+  const edges = graphDoc.value?.edges ?? [];
+  if (nodes.length === 0) return [];
+  // 邻接表 BFS 分层：ROOT 为中心，未知 ROOT 时用第一个节点
+  const adj = new Map<string, string[]>();
+  for (const e of edges) {
+    const f = String(e.source ?? ''); const t = String(e.target ?? '');
+    if (!f || !t) continue;
+    if (!adj.has(f)) adj.set(f, []);
+    if (!adj.has(t)) adj.set(t, []);
+    adj.get(f)!.push(t); adj.get(t)!.push(f);
+  }
+  const root = nodes.find(n => (n.type || '').toUpperCase() === 'ROOT')?.id ?? nodes[0].id;
+  const depth = new Map<string, number>([[root, 0]]);
+  const queue = [root];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    for (const nb of adj.get(cur) ?? []) {
+      if (!depth.has(nb)) { depth.set(nb, depth.get(cur)! + 1); queue.push(nb); }
+    }
+  }
+  // 按环计数与未达节点收尾（孤立节点归入最外环）
+  const rings = new Map<number, string[]>();
+  let maxD = 0;
+  for (const n of nodes) {
+    const d = depth.has(n.id) ? depth.get(n.id)! : nodes.length;
+    maxD = Math.max(maxD, d);
+    if (!rings.has(d)) rings.set(d, []);
+    rings.get(d)!.push(n.id);
+  }
+  // 半径随层深递增；同环节点多时加密环半径，防挤在一起
+  const positions: Array<{ id: string; x: number; y: number }> = [];
+  const ringRadii: number[] = [];
+  for (let d = 0; d <= maxD; d++) ringRadii.push(140 + d * 170);
+  for (const [d, ids] of rings) {
+    const r = ringRadii[Math.min(d, ringRadii.length - 1)];
+    ids.forEach((id, i) => {
+      const angle = (2 * Math.PI * i) / ids.length - Math.PI / 2;
+      positions.push({ id, x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    });
+  }
+  return positions;
+};
+
+/* 分组布局：按 nodeType/category 分行排列，每组一行，从上到下 */
+const computeClusteredPositions = (): Array<{ id: string; x: number; y: number }> => {
+  const nodes = graphDoc.value?.nodes ?? [];
+  if (nodes.length === 0) return [];
+  const groups = new Map<string, string[]>();
+  for (const n of nodes) {
+    const g = n.type || 'other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g)!.push(n.id);
+  }
+  const positions: Array<{ id: string; x: number; y: number }> = [];
+  const colGap = 190; const rowGap = 150;
+  let row = 0;
+  for (const [, ids] of groups) {
+    ids.forEach((id, col) => {
+      positions.push({ id, x: col * colGap, y: row * rowGap });
+    });
+    row++;
+  }
+  // 居中：平移到图心，避免从 (0,0) 开始的纯偏移
+  if (positions.length > 0) {
+    const maxCol = Math.max(...positions.map(p => p.x)) || 1;
+    const maxRow = (row - 1) * rowGap;
+    for (const p of positions) { p.x -= maxCol / 2; p.y -= maxRow / 2; }
+  }
+  return positions;
 };
 
 const fit = () => post({ type: 'fitView' });

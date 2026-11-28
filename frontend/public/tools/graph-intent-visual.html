@@ -397,6 +397,24 @@ function layoutOptions(mode){
       }
     };
   }
+  if (mode === 'hierarchical-lr') {
+    return {
+      layout: { hierarchical: { enabled: true, direction: 'LR', sortMethod: 'directed', nodeSpacing: 90, levelSeparation: 210, blockShifting: true, edgeMinimization: true } },
+      physics: {
+        enabled: true,
+        solver: 'hierarchicalRepulsion',
+        hierarchicalRepulsion: { nodeDistance: 90, springLength: 120, damping: 0.8, avoidOverlap: 1 },
+        stabilization: { enabled: true, iterations: 150, updateInterval: 25, fit: true }
+      }
+    };
+  }
+  if (mode === 'radial' || mode === 'clustered') {
+    /* 父页计算好坐标后经 applyLayout 下发；这里关闭物理引擎防坐标被拉回 */
+    return {
+      layout: { hierarchical: { enabled: false } },
+      physics: { enabled: false }
+    };
+  }
   return {
     layout: { hierarchical: { enabled: false } },
     physics: physicsOptions()
