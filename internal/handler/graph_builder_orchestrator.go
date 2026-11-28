@@ -39,10 +39,15 @@ import (
 //   POST /kbs/{kbId}/rollback    -> RollbackKBGraph     (Editor)
 
 const (
-	gbTemplateID       = "intent-graph-v4"
-	gbTemplateVersion  = "1.0.0"
-	gbMaxSourceChars   = 190000 // parse-document truncates at 190000 anyway; cap before base64
-	gbHTTPTimeout      = 120 * time.Second
+	gbTemplateID      = "intent-graph-v4"
+	gbTemplateVersion = "1.0.0"
+	gbMaxSourceChars  = 190000 // parse-document truncates at 190000 anyway; cap before base64
+	// LLM extraction scales with document size: a 75k-char doc took ~3min
+	// in practice, and the 120s cap aborted the WeKnora-side save step
+	// while graph-builder was still mid-extract. 10 minutes covers the
+	// gbMaxSourceChars ceiling with margin; the frontend build call
+	// matches this with its own 130s->610s timeout.
+	gbHTTPTimeout      = 600 * time.Second
 	gbDeployPollEvery  = 2 * time.Second
 	gbDeployPollBudget = 60 * time.Second
 )

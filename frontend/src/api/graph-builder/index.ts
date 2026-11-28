@@ -193,7 +193,7 @@ export async function realBuildGraph(
   const res = await post<{ success?: boolean; data?: GraphBuildResult }>(
     `${BASE}/kbs/${kbId}/build`,
     { document_ids: documentIds, ...(templateKey ? { template_key: templateKey } : {}) },
-    { timeout: 130000 },
+    { timeout: 610000 },
   );
   const result = res?.data;
   if (!result || typeof result.entity_count !== 'number' || typeof result.relation_count !== 'number') {
@@ -207,7 +207,7 @@ export async function publishGraphVersion(kbId: string, version?: string): Promi
   const res = await post<{ success?: boolean; data?: GraphPublishResult }>(
     `${BASE}/kbs/${kbId}/publish`,
     { version },
-    { timeout: 130000 },
+    { timeout: 610000 },
   );
   const result = res?.data;
   if (!result || !result.version) {
