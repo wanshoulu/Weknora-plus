@@ -1,10 +1,14 @@
 <template>
   <div class="graph-quality">
-    <!-- 顶部操作区：扫描按钮 + 范围说明 -->
+    <!-- 顶部操作区 -->
     <div class="graph-quality__bar">
       <t-button theme="primary" size="small" :loading="scanning" :disabled="!kbId" @click="runScan">
         <template #icon><t-icon name="chart-bar" /></template>
         {{ t('knowledgeEditor.graphQuality.runScan') }}
+      </t-button>
+      <t-button theme="default" size="small" :loading="gateLoading" :disabled="!kbId" @click="runGateCheck">
+        <template #icon><t-icon name="secured" /></template>
+        {{ t('knowledgeEditor.graphQuality.gateCheck') }}
       </t-button>
       <span class="graph-quality__hint">{{ t('knowledgeEditor.graphQuality.scanHint') }}</span>
     </div>
@@ -19,7 +23,6 @@
       <p v-if="report.score?.suggestion" class="graph-quality__score-suggestion">
         {{ report.score.suggestion }}
       </p>
-      <!-- 层级统计 -->
       <div class="graph-quality__layers">
         <t-tag
           v-for="(layer, name) in report.layers"
@@ -31,6 +34,28 @@
           {{ layerName(String(name)) }}: {{ layer.findingCount ?? 0 }}
         </t-tag>
       </div>
+    </div>
+
+    <!-- 发布门禁结果 -->
+    <div v-if="gate" class="graph-quality__gate-card" :class="{ 'is-blocked': !gate.passed }">
+      <div class="graph-quality__gate-head">
+        <t-icon :name="gate.passed ? 'check-circle' : 'error-circle'" size="18px" />
+        <span class="graph-quality__gate-title">
+          {{ gate.passed ? t('knowledgeEditor.graphQuality.gatePassed') : t('knowledgeEditor.graphQuality.gateBlocked') }}
+        </span>
+      </div>
+      <ul v-if="gate.blockers?.length" class="graph-quality__gate-list">
+        <li v-for="(b, i) in gate.blockers" :key="'b' + i" class="is-blocker">
+          <t-icon name="error-circle" size="14px" />
+          <span>{{ b.title || b.message || b.ruleId || b.id }}</span>
+        </li>
+      </ul>
+      <ul v-if="gate.warnings?.length" class="graph-quality__gate-list">
+        <li v-for="(w, i) in gate.warnings" :key="'w' + i" class="is-warning">
+          <t-icon name="error-circle" size="14px" />
+          <span>{{ w.title || w.message || w.ruleId || w.id }}</span>
+        </li>
+      </ul>
     </div>
 
     <!-- 问题列表 -->
@@ -47,8 +72,41 @@
         :columns="columns"
         :pagination="{ defaultCurrent: 1, defaultPageSize: 20, total: report.findings.length }"
         :hover="true"
-      />
+      >
+        <template #operator="{ row }">
+          <t-button
+            size="small"
+            variant="text"
+            theme="primary"
+            :disabled="isFindingIgnored(row)"
+            @click="ignoreFinding(row)"
+          >
+            {{ isFindingIgnored(row) ? t('knowledgeEditor.graphQuality.ignored') : t('knowledgeEditor.graphQuality.ignore') }}
+          </t-button>
+        </template>
+      </t-table>
       <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.noFindings') }}</p>
+    </div>
+
+    <!-- 豁免清单 -->
+    <div v-if="ignoreEntries.length" class="graph-quality__ignores">
+      <p class="graph-quality__section-title">
+        {{ t('knowledgeEditor.graphQuality.ignoreListTitle') }}
+        <t-tag size="small" variant="light">{{ ignoreEntries.length }}</t-tag>
+      </p>
+      <t-table
+        row-key="key"
+        size="small"
+        :data="ignoreEntries"
+        :columns="ignoreColumns"
+        :hover="true"
+      >
+        <template #ignoreOp="{ row }">
+          <t-button size="small" variant="text" theme="danger" @click="removeIgnore(row)">
+            {{ t('knowledgeEditor.graphQuality.unignore') }}
+          </t-button>
+        </template>
+      </t-table>
     </div>
 
     <!-- 错误占位 -->
@@ -57,6 +115,23 @@
       <span>{{ error }}</span>
       <t-button size="small" variant="text" @click="runScan">{{ t('knowledgeEditor.graphQuality.retry') }}</t-button>
     </div>
+
+    <!-- 豁免原因弹窗 -->
+    <t-dialog
+      v-model:visible="ignoreDialogVisible"
+      :header="t('knowledgeEditor.graphQuality.ignoreDialogTitle')"
+      width="420px"
+      :confirm-btn="{ content: t('knowledgeEditor.graphQuality.ignoreConfirm'), loading: ignoreSubmitting }"
+      @confirm="confirmIgnore"
+    >
+      <p class="graph-quality__ignore-tip">{{ ignoreTarget?.title }}</p>
+      <t-textarea
+        v-model="ignoreReason"
+        :placeholder="t('knowledgeEditor.graphQuality.ignoreReasonPlaceholder')"
+        :maxlength="200"
+        :autosize="{ minRows: 2, maxRows: 4 }"
+      />
+    </t-dialog>
   </div>
 </template>
 
@@ -64,20 +139,19 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
-import { post } from '@/utils/request';
+import { post, get } from '@/utils/request';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
 const { t } = useI18n();
 
 interface QualityFinding {
   id: string;
-  layer?: string;
   ruleId?: string;
-  severity?: string;
+  layer?: string;
+  severity?: 'error' | 'warning' | 'info';
   title?: string;
   message?: string;
   suggestion?: string;
-  nodeId?: string;
 }
 interface QualityScanReport {
   scanId?: string;
@@ -85,13 +159,34 @@ interface QualityScanReport {
   layers?: Record<string, { findingCount?: number }>;
   findings?: QualityFinding[];
 }
+interface GateItem { id?: string; ruleId?: string; title?: string; message?: string }
+interface ReleaseGate { passed: boolean; blockers?: GateItem[]; warnings?: GateItem[] }
+interface IgnoreEntry {
+  key: string;
+  kind?: string;
+  ruleId?: string;
+  code?: string;
+  findingId?: string;
+  reason?: string;
+  note?: string;
+  operator?: string;
+  createdAt?: string;
+}
 
 const scanning = ref(false);
+const gateLoading = ref(false);
 const report = ref<QualityScanReport | null>(null);
+const gate = ref<ReleaseGate | null>(null);
 const error = ref('');
 
-const kbId = computed(() => props.knowledgeBaseId);
+const ignores = ref<{ activeRuleIds?: string[]; activeFindingIds?: string[] } | null>(null);
+const ignoreEntries = ref<IgnoreEntry[]>([]);
+const ignoreDialogVisible = ref(false);
+const ignoreReason = ref('');
+const ignoreSubmitting = ref(false);
+const ignoreTarget = ref<QualityFinding | null>(null);
 
+const kbId = computed(() => props.knowledgeBaseId);
 const scoreLabel = computed(() => {
   const s = report.value?.score?.score;
   return typeof s === 'number' ? String(s) : '-';
@@ -106,40 +201,38 @@ const gradeClass = computed(() => {
 const layerName = (raw: string) => {
   const map: Record<string, string> = {
     model: t('knowledgeEditor.graphQuality.layerModel'),
+    source: t('knowledgeEditor.graphQuality.layerModel'),
     graph: t('knowledgeEditor.graphQuality.layerGraph'),
     semantic: t('knowledgeEditor.graphQuality.layerSemantic'),
   };
   return map[raw] || raw;
 };
 
-const severityTheme = (sev?: string): 'danger' | 'warning' | 'default' => {
-  if (sev === 'error' || sev === 'high') return 'danger';
-  if (sev === 'warn' || sev === 'medium') return 'warning';
-  return 'default';
-};
-
 const columns = computed(() => [
-  {
-    colKey: 'severity',
-    title: t('knowledgeEditor.graphQuality.colSeverity'),
-    width: 90,
-    cell: (_h: unknown, { row }: { row: QualityFinding }) => ({
-      content: row.severity || '-',
-    }),
-    // 用渲染函数包 t-tag 需要 JSX；这里退化为文本列 + 主题色由 severityTheme 换色不可行，直接文本
-  },
+  { colKey: 'severity', title: t('knowledgeEditor.graphQuality.colSeverity'), width: 90 },
   { colKey: 'ruleId', title: t('knowledgeEditor.graphQuality.colRule'), width: 110, ellipsis: true },
   { colKey: 'title', title: t('knowledgeEditor.graphQuality.colTitle'), ellipsis: true },
   { colKey: 'message', title: t('knowledgeEditor.graphQuality.colMessage'), ellipsis: true },
   { colKey: 'suggestion', title: t('knowledgeEditor.graphQuality.colSuggestion'), ellipsis: true },
+  { colKey: 'operator', title: t('knowledgeEditor.graphQuality.colAction'), width: 90 },
 ]);
+const ignoreColumns = computed(() => [
+  { colKey: 'ruleId', title: t('knowledgeEditor.graphQuality.colRule'), width: 120, ellipsis: true },
+  { colKey: 'findingId', title: 'ID', width: 140, ellipsis: true },
+  { colKey: 'reason', title: t('knowledgeEditor.graphQuality.colReason'), ellipsis: true },
+  { colKey: 'operator', title: t('knowledgeEditor.graphQuality.colOperator'), width: 130, ellipsis: true },
+  { colKey: 'ignoreOp', title: t('knowledgeEditor.graphQuality.colAction'), width: 90 },
+]);
+
+const isFindingIgnored = (row: QualityFinding) =>
+  !!ignores.value?.activeFindingIds?.includes(row.id)
+  || !!ignores.value?.activeRuleIds?.includes(row.ruleId || '');
 
 const runScan = async () => {
   if (!kbId.value || scanning.value) return;
   scanning.value = true;
   error.value = '';
   try {
-    // 质检当前草稿：不带 document（graph-builder 自动读草稿）
     const res = await post<{ success?: boolean; data?: QualityScanReport }>(
       `/api/v1/graph-builder/kbs/${kbId.value}/quality-scan`,
       {},
@@ -158,6 +251,98 @@ const runScan = async () => {
     scanning.value = false;
   }
 };
+
+const runGateCheck = async () => {
+  if (!kbId.value || gateLoading.value) return;
+  gateLoading.value = true;
+  try {
+    const res = await post<{ success?: boolean; data?: ReleaseGate }>(
+      `/api/v1/graph-builder/kbs/${kbId.value}/release-gate`,
+      {},
+      { timeout: 120000 },
+    );
+    if (res?.data) {
+      gate.value = res.data;
+      MessagePlugin.info(res.data.passed
+        ? t('knowledgeEditor.graphQuality.gatePassed')
+        : t('knowledgeEditor.graphQuality.gateBlocked'));
+    } else {
+      throw new Error('invalid release gate payload');
+    }
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.gateCheckFailed'));
+  } finally {
+    gateLoading.value = false;
+  }
+};
+
+const loadIgnores = async () => {
+  if (!kbId.value) return;
+  try {
+    const res = await get<{ success?: boolean; data?: {
+      activeRuleIds?: string[]; activeFindingIds?: string[];
+      store?: { entries?: IgnoreEntry[] };
+    } }>(`/api/v1/graph-builder/kbs/${kbId.value}/quality-ignores`);
+    if (res?.data) {
+      ignores.value = res.data;
+      ignoreEntries.value = (res.data.store?.entries ?? []).map(e => ({ ...e, key: `${e.kind}-${e.ruleId}-${e.findingId || ''}` }));
+    }
+  } catch {
+    // 豁免列表加载失败不阻断质检主流程
+  }
+};
+
+const ignoreFinding = (row: QualityFinding) => {
+  ignoreTarget.value = row;
+  ignoreReason.value = '';
+  ignoreDialogVisible.value = true;
+};
+
+const confirmIgnore = async () => {
+  if (!ignoreTarget.value || !kbId.value) return;
+  const reason = ignoreReason.value.trim();
+  if (!reason) {
+    MessagePlugin.warning(t('knowledgeEditor.graphQuality.ignoreReasonRequired'));
+    return;
+  }
+  ignoreSubmitting.value = true;
+  try {
+    await post(`/api/v1/graph-builder/kbs/${kbId.value}/quality-ignores`, {
+      action: 'add',
+      kind: 'finding',
+      findingId: ignoreTarget.value.id,
+      ruleId: ignoreTarget.value.ruleId,
+      message: ignoreTarget.value.title,
+      reason,
+    });
+    MessagePlugin.success(t('knowledgeEditor.graphQuality.ignoreDone'));
+    ignoreDialogVisible.value = false;
+    await loadIgnores();
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.ignoreFailed'));
+  } finally {
+    ignoreSubmitting.value = false;
+  }
+};
+
+const removeIgnore = async (row: IgnoreEntry) => {
+  if (!kbId.value) return;
+  try {
+    await post(`/api/v1/graph-builder/kbs/${kbId.value}/quality-ignores`, {
+      action: 'remove',
+      kind: row.kind,
+      ruleId: row.ruleId,
+      findingId: row.findingId,
+      reason: t('knowledgeEditor.graphQuality.unignoreReason'),
+    });
+    MessagePlugin.success(t('knowledgeEditor.graphQuality.unignoreDone'));
+    await loadIgnores();
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.ignoreFailed'));
+  }
+};
+
+loadIgnores();
 </script>
 
 <style lang="less" scoped>
@@ -171,12 +356,14 @@ const runScan = async () => {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
 .graph-quality__hint {
   font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 }
-.graph-quality__score-card {
+.graph-quality__score-card,
+.graph-quality__gate-card {
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-md);
   padding: 14px;
@@ -216,6 +403,37 @@ const runScan = async () => {
   gap: 8px;
   flex-wrap: wrap;
 }
+.graph-quality__gate-card {
+  &.is-blocked {
+    border-color: var(--td-error-color);
+  }
+}
+.graph-quality__gate-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--td-text-color-primary);
+  font-weight: 500;
+  .is-blocked & { color: var(--td-error-color); }
+}
+.graph-quality__gate-title {
+  font-size: var(--app-text-md);
+}
+.graph-quality__gate-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  list-style: none;
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: var(--app-text-sm);
+    margin-bottom: 4px;
+    color: var(--td-text-color-primary);
+    &.is-blocker { color: var(--td-error-color); }
+    &.is-warning { color: var(--td-warning-color); }
+  }
+}
 .graph-quality__section-title {
   margin: 0;
   font-size: var(--app-text-md);
@@ -236,5 +454,10 @@ const runScan = async () => {
   gap: 8px;
   color: var(--td-error-color);
   font-size: var(--app-text-sm);
+}
+.graph-quality__ignore-tip {
+  margin: 0 0 10px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
 }
 </style>

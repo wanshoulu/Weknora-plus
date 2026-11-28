@@ -127,6 +127,12 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.RollbackKBGraph(c, kbId)
 	case action == "quality-scan" && c.Request.Method == http.MethodPost:
 		h.QualityScanKBGraph(c, kbId)
+	case action == "release-gate" && c.Request.Method == http.MethodPost:
+		h.ReleaseGateKBGraph(c, kbId)
+	case action == "quality-ignores" && c.Request.Method == http.MethodGet:
+		h.GetQualityIgnores(c, kbId)
+	case action == "quality-ignores" && c.Request.Method == http.MethodPost:
+		h.UpdateQualityIgnore(c, kbId)
 	default:
 		return false
 	}
@@ -1334,6 +1340,83 @@ func (h *GraphBuilderProxyHandler) QualityScanKBGraph(c *gin.Context, kbId strin
 		return
 	}
 	c.Data(http.StatusOK, "application/json", report)
+}
+
+// ReleaseGateKBGraph proxies POST /release-gate for the KB's asset. The
+// canvas document travels in the request body; asset scoping is forced to
+// the KB's own asset. Used by the publish confirmation dialog to preview
+// blockers/warnings before the actual publish.
+func (h *GraphBuilderProxyHandler) ReleaseGateKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid release gate request body"))
+		return
+	}
+	body := gin.H{"asset": gbAssetKey(kbId)}
+	for k, v := range payload {
+		if k == "asset" {
+			continue
+		}
+		body[k] = v
+	}
+	var gate json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/release-gate", body, &gate); err != nil {
+		_ = c.Error(gbReadError(err, "release gate unavailable"))
+		return
+	}
+	c.Data(http.StatusOK, "application/json", gate)
+}
+
+// GetQualityIgnores proxies GET /quality/ignores for the KB's asset.
+func (h *GraphBuilderProxyHandler) GetQualityIgnores(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/quality/ignores?asset="+url.QueryEscape(asset), nil, &out); err != nil {
+		_ = c.Error(gbReadError(err, "quality ignores unavailable"))
+		return
+	}
+	c.Data(http.StatusOK, "application/json", out)
+}
+
+// UpdateQualityIgnore proxies POST /quality/ignores (add/remove rule or
+// finding exemptions) for the KB's asset. The operator field is filled with
+// the authenticated user so the graph-builder audit trail tracks who waived.
+func (h *GraphBuilderProxyHandler) UpdateQualityIgnore(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid quality ignore request body"))
+		return
+	}
+	body := gin.H{"asset": gbAssetKey(kbId)}
+	for k, v := range payload {
+		if k == "asset" || k == "operator" {
+			continue
+		}
+		body[k] = v
+	}
+	if caller, ok := ctx.Value(types.UserContextKey).(*types.User); ok && caller != nil {
+		body["operator"] = caller.Email
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/quality/ignores", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "quality ignore update unavailable"))
+		return
+	}
+	c.Data(http.StatusOK, "application/json", out)
 }
 
 // gbLoadCanvasGraph fetches the asset graph from graph-builder and renders it
