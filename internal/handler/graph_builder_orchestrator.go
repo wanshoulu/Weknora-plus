@@ -1712,10 +1712,13 @@ func (h *GraphBuilderProxyHandler) GetVersionDiff(c *gin.Context, kbId, from str
 		_ = c.Error(apperrors.NewBadRequestError("invalid to version"))
 		return
 	}
-	q := "/api/org-graph/assets/" + url.PathEscape(gbAssetKey(kbId)) + "/diff?from=" + url.QueryEscape(from)
-	if to != "" {
-		q += "&to=" + url.QueryEscape(to)
+	if to == "" {
+		// The upstream requires both from and to; default to to=from so a
+		// single-version comparison (self-diff) still succeeds with zero
+		// changes instead of a 400.
+		to = from
 	}
+	q := "/api/org-graph/assets/" + url.PathEscape(gbAssetKey(kbId)) + "/diff?from=" + url.QueryEscape(from) + "&to=" + url.QueryEscape(to)
 	var out json.RawMessage
 	if err := h.gbCall(ctx, http.MethodGet, q, nil, &out); err != nil {
 		_ = c.Error(gbReadError(err, "version diff unavailable"))
