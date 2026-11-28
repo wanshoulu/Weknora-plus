@@ -511,6 +511,7 @@ export default {
       buildDataFailed: '数据构建失败',
       updateSuccess: '配置已保存',
       indexModeRequired: '请选择 FAQ 的索引方式',
+      extractRequired: '知识图谱抽取已开启，示例文本、关系类型、实体和关系列表均为必填',
       storageChangeConfirm: '知识库中已有文件，更改存储引擎后旧文件可能无法正常访问。是否确认更改？'
     },
     share: {

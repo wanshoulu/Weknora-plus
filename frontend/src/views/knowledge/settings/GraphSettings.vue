@@ -71,7 +71,7 @@
       <!-- 关系类型配置 -->
       <div v-if="localGraphExtract.enabled" class="setting-row vertical">
         <div class="setting-info">
-          <label>{{ t('graphSettings.tagsLabel') }}</label>
+          <label class="required">{{ t('graphSettings.tagsLabel') }}</label>
           <p class="desc">{{ t('graphSettings.tagsDescription') }}</p>
         </div>
         <div class="setting-control full-width">
@@ -108,7 +108,7 @@
       <!-- 示例文本 -->
       <div v-if="localGraphExtract.enabled" class="setting-row vertical">
         <div class="setting-info">
-          <label>{{ t('graphSettings.sampleTextLabel') }}</label>
+          <label class="required">{{ t('graphSettings.sampleTextLabel') }}</label>
           <p class="desc">{{ t('graphSettings.sampleTextDescription') }}</p>
         </div>
         <div class="setting-control full-width">
@@ -144,7 +144,7 @@
       <!-- 实体列表 -->
       <div v-if="localGraphExtract.enabled && localGraphExtract.nodes.length > 0" class="setting-row vertical">
         <div class="setting-info">
-          <label>{{ t('graphSettings.entityListLabel') }}</label>
+          <label class="required">{{ t('graphSettings.entityListLabel') }}</label>
           <p class="desc">{{ t('graphSettings.entityListDescription') }}</p>
         </div>
         <div class="setting-control full-width">
@@ -215,7 +215,7 @@
       <!-- 关系列表 -->
       <div v-if="localGraphExtract.enabled && localGraphExtract.relations.length > 0" class="setting-row vertical">
         <div class="setting-info">
-          <label>{{ t('graphSettings.relationListLabel') }}</label>
+          <label class="required">{{ t('graphSettings.relationListLabel') }}</label>
           <p class="desc">{{ t('graphSettings.relationListDescription') }}</p>
         </div>
         <div class="setting-control full-width">
@@ -720,6 +720,15 @@ onMounted(async () => {
     color: var(--td-text-color-primary);
     display: block;
     margin-bottom: 4px;
+
+    /* 与 .form-label.required 一致的红星必填标记（仅 extract_config 启用时的四个必填项） */
+    &.required::before {
+      content: '*';
+      color: var(--td-error-color);
+      font-weight: 500;
+      line-height: 1;
+      margin-right: 2px;
+    }
   }
 
   .desc {

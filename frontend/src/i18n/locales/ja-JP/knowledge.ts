@@ -679,6 +679,7 @@ export default {
       buildDataFailed: '送信データの構築に失敗しました',
       updateSuccess: '設定を保存しました',
       indexModeRequired: 'FAQ型ナレッジベースのインデックスモードを選択してください',
+      extractRequired: 'グラフ抽出が有効です。サンプルテキスト、関係タグ、エンティティ、関係リストはすべて必須です',
       storageChangeConfirm: 'このナレッジベースには既にファイルがあります。ストレージエンジンを変更すると、既存のファイルにアクセスできなくなる可能性があります。続行しますか？'
     },
     share: {

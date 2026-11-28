@@ -1363,6 +1363,7 @@ export default {
       buildDataFailed: 'Failed to construct submission data',
       updateSuccess: 'Configuration saved successfully',
       indexModeRequired: 'Please select an indexing mode for FAQ knowledge bases',
+      extractRequired: 'Graph extraction is enabled; sample text, relation tags, entities and relations are all required',
       storageChangeConfirm: 'This knowledge base already has files. Changing the storage engine may make old files inaccessible. Do you want to proceed?'
     },
     document: {

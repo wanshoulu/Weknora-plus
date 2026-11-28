@@ -679,6 +679,7 @@ export default {
       buildDataFailed: '資料建構失敗',
       updateSuccess: '設定已儲存',
       indexModeRequired: '請選擇 FAQ 的索引方式',
+      extractRequired: '知識圖譜撷取已開啟，範例文字、關係類型、實體和關係列表均為必填',
       storageChangeConfirm: '知識庫中已有檔案，更改存儲引擎後舊檔案可能無法正常存取。是否確認更改？'
     },
     share: {

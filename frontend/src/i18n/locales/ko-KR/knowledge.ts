@@ -679,6 +679,7 @@ export default {
       buildDataFailed: '데이터 구축 실패',
       updateSuccess: '설정 저장 성공',
       indexModeRequired: 'FAQ 인덱스 방식을 선택해주세요',
+      extractRequired: '그래프 추출이 활성화되었습니다. 샘플 텍스트, 관계 태그, 객체 및 관계 목록은 모두 필수입니다',
       storageChangeConfirm: '지식베이스에 파일이 있습니다. 스토리지 엔진을 변경하면 이전 파일에 접근할 수 없게 될 수 있습니다. 계속하시겠습니까?'
     },
     share: {

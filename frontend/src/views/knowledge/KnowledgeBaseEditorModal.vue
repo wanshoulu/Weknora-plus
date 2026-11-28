@@ -1625,6 +1625,21 @@ const validateForm = (): boolean => {
     return false
   }
 
+  // 知识图谱抽取（extract_config）：开关打开后四项全部必填，与后端 validateExtractConfig 口径一致。
+  // 前端拦截在先，免得用户提交后才看到 400 text cannot be empty。
+  if (formData.value.nodeExtractConfig?.enabled) {
+    const extract = formData.value.nodeExtractConfig
+    const missing = !extract.text?.trim()
+      || !extract.tags?.length
+      || !extract.nodes?.length
+      || !extract.relations?.length
+    if (missing) {
+      MessagePlugin.warning(t('knowledgeEditor.messages.extractRequired'))
+      currentSection.value = 'graph'
+      return false
+    }
+  }
+
   if (formData.value.type === 'faq' && !formData.value.faqConfig?.indexMode) {
     MessagePlugin.warning(t('knowledgeEditor.messages.indexModeRequired'))
     currentSection.value = 'faq'
