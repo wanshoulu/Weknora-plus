@@ -146,6 +146,8 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.DecideReview(c, kbId)
 	case action == "review-apply" && c.Request.Method == http.MethodPost:
 		h.ApplyReview(c, kbId)
+	case action == "node-review" && c.Request.Method == http.MethodPost:
+		h.NodeReview(c, kbId)
 	default:
 		return false
 	}
@@ -1561,6 +1563,37 @@ func (h *GraphBuilderProxyHandler) ApplyReview(c *gin.Context, kbId string) {
 		_ = c.Error(gbReadError(err, "review apply unavailable"))
 		return
 	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// NodeReview proxies the per-element AI field review (graph-builder tools
+// endpoint). The element under review (node/edge JSON) travels in the body;
+// assetId is forced to the KB's own asset. LLM-heavy: the upstream timeout
+// is the governing one, the gbCall client allows 180s+.
+func (h *GraphBuilderProxyHandler) NodeReview(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid node review request body"))
+		return
+	}
+	body := gin.H{"assetId": gbAssetKey(kbId)}
+	for k, v := range payload {
+		if k == "assetId" {
+			continue
+		}
+		body[k] = v
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/graph-builder/tools/node-review", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "node review unavailable"))
+		return
+	}
+	// The tools endpoint returns a bare payload (no {success,data} wrapper).
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
 

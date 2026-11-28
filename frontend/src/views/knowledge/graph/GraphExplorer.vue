@@ -105,6 +105,7 @@
       </t-button>
     </div>
 
+    <div class="graph-explorer__main">
     <div class="graph-explorer__canvas">
       <iframe
         ref="canvasFrame"
@@ -121,7 +122,58 @@
           {{ t('knowledgeEditor.graphExplorer.retryLoad') }}
         </t-button>
       </div>
-      <div v-if="selectedNode" class="graph-explorer__detail">
+    </div>
+
+    <!-- 右侧常驻信息栏：统计 / 打分 / 选中详情（含 AI 辅助审核） -->
+    <aside class="graph-explorer__sidebar">
+      <!-- 统计 -->
+      <div class="graph-explorer__panel">
+        <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.statsTitle') }}</p>
+        <div class="graph-explorer__stats">
+          <div class="graph-explorer__stat-item">
+            <span class="graph-explorer__stat-value">{{ nodeCount }}</span>
+            <span class="graph-explorer__stat-label">{{ t('knowledgeEditor.graphExplorer.panelStatNodes') }}</span>
+          </div>
+          <div class="graph-explorer__stat-item">
+            <span class="graph-explorer__stat-value">{{ edgeCount }}</span>
+            <span class="graph-explorer__stat-label">{{ t('knowledgeEditor.graphExplorer.panelStatEdges') }}</span>
+          </div>
+          <div class="graph-explorer__stat-item">
+            <span class="graph-explorer__stat-value">{{ typeDistribution.length }}</span>
+            <span class="graph-explorer__stat-label">{{ t('knowledgeEditor.graphExplorer.panelStatTypes') }}</span>
+          </div>
+        </div>
+        <!-- 类型分布 -->
+        <div v-if="typeDistribution.length" class="graph-explorer__type-dist">
+          <div v-for="d in typeDistribution" :key="d.type" class="graph-explorer__type-row">
+            <span class="graph-explorer__type-dot" :style="{ background: nodeColor(d.type) }" />
+            <span class="graph-explorer__type-name">{{ nodeTypeLabel(d.type) }}</span>
+            <span class="graph-explorer__type-count">{{ d.count }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 打分（质检快照） -->
+      <div class="graph-explorer__panel">
+        <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.scoreTitle') }}</p>
+        <div v-if="sidebarScore" class="graph-explorer__score">
+          <span class="graph-explorer__score-value" :class="sidebarScoreClass">{{ sidebarScore.score ?? '-' }}</span>
+          <span class="graph-explorer__score-grade" :class="sidebarScoreClass">{{ sidebarScore.grade || '-' }}</span>
+        </div>
+        <p v-else class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.scoreEmpty') }}</p>
+        <t-button
+          v-if="!sidebarScore"
+          size="small"
+          variant="outline"
+          :loading="sidebarScoreLoading"
+          @click="loadSidebarScore"
+        >
+          {{ t('knowledgeEditor.graphExplorer.scoreLoad') }}
+        </t-button>
+      </div>
+
+      <!-- 选中详情：节点（编辑/浏览）或边 -->
+      <div v-if="selectedNode" class="graph-explorer__panel graph-explorer__panel--detail">
         <div class="graph-explorer__detail-head">
           <span class="graph-explorer__detail-dot" :style="{ background: nodeColor(selectedNode.type) }" />
           <span class="graph-explorer__detail-name">{{ selectedNode.name }}</span>
@@ -130,8 +182,6 @@
             <t-icon name="close" size="14px" />
           </button>
         </div>
-
-        <!-- 编辑模式：名称/描述/属性全可编辑，带保存/删除 -->
         <template v-if="editMode && editingNode">
           <t-input
             v-model="editingNode.name"
@@ -161,6 +211,40 @@
               />
             </div>
           </div>
+          <!-- AI 辅助审核：逐字段建议 -->
+          <div class="graph-explorer__ai-review">
+            <t-button
+              size="small"
+              variant="dashed"
+              :loading="aiReviewing"
+              :disabled="!editingNode"
+              @click="runAiReview"
+            >
+              <template #icon><t-icon name="robot" /></template>
+              {{ t('knowledgeEditor.graphExplorer.aiReview') }}
+            </t-button>
+            <div v-if="aiReviewItems.length" class="graph-explorer__ai-items">
+              <div v-for="(item, i) in aiReviewItems" :key="i" class="graph-explorer__ai-item">
+                <div class="graph-explorer__ai-issue">
+                  <t-tag size="small" :theme="item.severity === 'error' ? 'danger' : item.severity === 'warning' ? 'warning' : 'default'" variant="light">
+                    {{ item.fieldLabel }}
+                  </t-tag>
+                  <span>{{ item.issue }}</span>
+                </div>
+                <p v-if="item.suggestion" class="graph-explorer__ai-suggestion">{{ item.suggestion }}</p>
+                <div v-if="item.newValue" class="graph-explorer__ai-newvalue">
+                  <t-button
+                    size="small"
+                    variant="text"
+                    theme="primary"
+                    @click="applyAiSuggestion(item)"
+                  >
+                    {{ t('knowledgeEditor.graphExplorer.aiApply') }}
+                  </t-button>
+                </div>
+              </div>
+            </div>
+          </div>
           <div class="graph-explorer__edit-actions">
             <t-button size="small" theme="primary" @click="saveNodeEdit">
               {{ t('knowledgeEditor.graphExplorer.editSave') }}
@@ -175,8 +259,6 @@
             </t-popconfirm>
           </div>
         </template>
-
-        <!-- 浏览模式：只读展示（原样保留） -->
         <template v-else>
           <p v-if="selectedNode.description" class="graph-explorer__detail-desc">{{ selectedNode.description }}</p>
           <p class="graph-explorer__detail-meta">
@@ -193,7 +275,9 @@
           </div>
         </template>
       </div>
-      <div v-else-if="selectedEdge" class="graph-explorer__detail">
+
+      <!-- 选中边详情 -->
+      <div v-else-if="selectedEdge" class="graph-explorer__panel">
         <div class="graph-explorer__detail-head">
           <t-icon name="link" size="14px" class="graph-explorer__detail-dot-icon" />
           <span class="graph-explorer__detail-name">{{ selectedEdge.type }}</span>
@@ -208,6 +292,13 @@
           <span class="graph-explorer__endpoint" :title="selectedEdge.target">{{ nodeName(selectedEdge.target) }}</span>
         </div>
       </div>
+
+      <!-- 未选中提示 -->
+      <div v-else class="graph-explorer__panel graph-explorer__panel--empty">
+        <p class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.selectHint') }}</p>
+      </div>
+    </aside>
+    </div>
     </div>
 
     <!-- 构建图谱抽屉：选文档 → 选模板 → 本地模拟抽取 → 结果摘要 -->
@@ -343,6 +434,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { listKnowledgeFiles } from '@/api/knowledge-base';
+import { post as httpPost } from '@/utils/request';
 import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 import {
   fetchGraphDocument,
@@ -457,6 +549,104 @@ const deleteSelectedNode = () => {
   selectedNode.value = null;
   dirty.value = true;
   MessagePlugin.success(t('knowledgeEditor.graphExplorer.editDeleted'));
+};
+
+/* ---------- 右侧栏：类型分布 / 打分快照 / AI 辅助审核 ---------- */
+const typeDistribution = computed(() => {
+  const counts = new Map<string, number>();
+  for (const n of graphDoc.value?.nodes ?? []) {
+    const k = n.type || 'other';
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([type, count]) => ({ type, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+});
+
+const sidebarScore = ref<{ score?: number; grade?: string } | null>(null);
+const sidebarScoreLoading = ref(false);
+const sidebarScoreClass = computed(() => {
+  const g = sidebarScore.value?.grade;
+  if (g === 'A' || g === 'B') return 'is-good';
+  if (g === 'C') return 'is-mid';
+  return g ? 'is-bad' : '';
+});
+
+const loadSidebarScore = async () => {
+  if (!props.knowledgeBaseId || sidebarScoreLoading.value) return;
+  sidebarScoreLoading.value = true;
+  try {
+    const res = await httpPost<{ success?: boolean; data?: { score?: { score?: number; grade?: string } | null } }>(
+      `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/quality-scan`,
+      {},
+      { timeout: 120000 },
+    );
+    sidebarScore.value = res?.data?.score ?? null;
+  } catch {
+    sidebarScore.value = null;
+  } finally {
+    sidebarScoreLoading.value = false;
+  }
+};
+
+/* ---------- AI 辅助审核（逐字段建议） ---------- */
+interface AiReviewItem {
+  fieldKey?: string;
+  fieldLabel: string;
+  issue: string;
+  suggestion?: string;
+  newValue: string;
+  severity: 'error' | 'warning' | 'info';
+}
+const aiReviewing = ref(false);
+const aiReviewItems = ref<AiReviewItem[]>([]);
+
+const runAiReview = async () => {
+  const e = editingNode.value;
+  if (!e || aiReviewing.value) return;
+  aiReviewing.value = true;
+  aiReviewItems.value = [];
+  try {
+    const source = graphDoc.value?.nodes.find(n => n.id === e.id);
+    const res = await httpPost<{ success?: boolean; data?: { items?: AiReviewItem[] } }>(
+      `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/node-review`,
+      {
+        element: {
+          kind: 'node',
+          id: e.id,
+          data: {
+            name: e.name,
+            description: e.description,
+            ...(e.props ?? {}),
+            ...(source?.type ? { type: source.type } : {}),
+          },
+        },
+      },
+      { timeout: 190000 },
+    );
+    aiReviewItems.value = res?.data?.items ?? [];
+    if (!aiReviewItems.value.length) {
+      MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiNoIssues'));
+    }
+  } catch (err) {
+    MessagePlugin.error((err as { message?: string })?.message || t('knowledgeEditor.graphExplorer.aiReviewFailed'));
+  } finally {
+    aiReviewing.value = false;
+  }
+};
+
+const applyAiSuggestion = (item: AiReviewItem) => {
+  const e = editingNode.value;
+  if (!e || !item.newValue) return;
+  if (item.fieldKey === 'name' || item.fieldLabel === 'name') {
+    e.name = item.newValue;
+  } else if (item.fieldKey === 'description' || item.fieldLabel === 'description') {
+    e.description = item.newValue;
+  } else {
+    e.props = { ...e.props, [item.fieldKey || item.fieldLabel]: item.newValue };
+  }
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiApplied'));
 };
 
 /* 节点模板字段表（只读展示）：过滤内部字段（id/name 等已在头部展示），数组/对象转 JSON 字符串 */
@@ -1258,6 +1448,150 @@ onUnmounted(() => {
   margin-left: auto;
 }
 
+.graph-explorer__main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.graph-explorer__sidebar {
+  flex: 0 0 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.graph-explorer__panel {
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: 12px 14px;
+  background: var(--td-bg-color-container);
+}
+.graph-explorer__panel--detail {
+  flex: 1;
+  min-height: 0;
+}
+.graph-explorer__panel--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+}
+.graph-explorer__panel-title {
+  margin: 0 0 10px;
+  font-size: var(--app-text-md);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__panel-empty {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__stats {
+  display: flex;
+  gap: 8px;
+}
+.graph-explorer__stat-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+}
+.graph-explorer__stat-value {
+  font-size: var(--app-text-2xl);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__stat-label {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__type-dist {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.graph-explorer__type-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--app-text-xs);
+}
+.graph-explorer__type-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.graph-explorer__type-name {
+  flex: 1;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-explorer__type-count {
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__score {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.graph-explorer__score-value {
+  font-size: var(--app-text-3xl);
+  font-weight: 600;
+  &.is-good { color: var(--td-success-color); }
+  &.is-mid { color: var(--td-warning-color); }
+  &.is-bad { color: var(--td-error-color); }
+}
+.graph-explorer__score-grade {
+  font-size: var(--app-text-lg);
+  font-weight: 500;
+  &.is-good { color: var(--td-success-color); }
+  &.is-mid { color: var(--td-warning-color); }
+  &.is-bad { color: var(--td-error-color); }
+}
+.graph-explorer__ai-review {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.graph-explorer__ai-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.graph-explorer__ai-item {
+  border: 1px dashed var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  padding: 8px;
+}
+.graph-explorer__ai-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__ai-suggestion {
+  margin: 6px 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__ai-newvalue {
+  display: flex;
+  justify-content: flex-end;
+}
 .graph-explorer__canvas {
   position: relative;
   flex: 1;
