@@ -130,20 +130,68 @@
             <t-icon name="close" size="14px" />
           </button>
         </div>
-        <p v-if="selectedNode.description" class="graph-explorer__detail-desc">{{ selectedNode.description }}</p>
-        <p class="graph-explorer__detail-meta">
-          {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
-        </p>
-        <!-- 模板字段属性表：模仿 graph-builder 属性面板的展示形式（只读） -->
-        <div v-if="nodePropEntries(selectedNode).length" class="graph-explorer__detail-props">
-          <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
-          <dl class="graph-explorer__props-table">
-            <template v-for="[key, value] in nodePropEntries(selectedNode)" :key="key">
-              <dt>{{ key }}</dt>
-              <dd>{{ formatPropValue(value) }}</dd>
-            </template>
-          </dl>
-        </div>
+
+        <!-- 编辑模式：名称/描述/属性全可编辑，带保存/删除 -->
+        <template v-if="editMode && editingNode">
+          <t-input
+            v-model="editingNode.name"
+            class="graph-explorer__edit-field"
+            :placeholder="t('knowledgeEditor.graphExplorer.editNamePlaceholder')"
+            :maxlength="120"
+          />
+          <t-textarea
+            v-model="editingNode.description"
+            class="graph-explorer__edit-field"
+            :placeholder="t('knowledgeEditor.graphExplorer.editDescPlaceholder')"
+            :maxlength="1000"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+          />
+          <div v-if="editingNodeProps.length" class="graph-explorer__detail-props">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
+            <div
+              v-for="entry in editingNodeProps"
+              :key="entry.key"
+              class="graph-explorer__edit-prop"
+            >
+              <span class="graph-explorer__edit-prop-key">{{ entry.key }}</span>
+              <t-input
+                :value="entry.value"
+                size="small"
+                @change="(v: string) => updateEditingProp(entry.key, v)"
+              />
+            </div>
+          </div>
+          <div class="graph-explorer__edit-actions">
+            <t-button size="small" theme="primary" @click="saveNodeEdit">
+              {{ t('knowledgeEditor.graphExplorer.editSave') }}
+            </t-button>
+            <t-popconfirm
+              :content="t('knowledgeEditor.graphExplorer.editDeleteConfirm')"
+              @confirm="deleteSelectedNode"
+            >
+              <t-button size="small" theme="danger" variant="outline">
+                {{ t('knowledgeEditor.graphExplorer.editDelete') }}
+              </t-button>
+            </t-popconfirm>
+          </div>
+        </template>
+
+        <!-- 浏览模式：只读展示（原样保留） -->
+        <template v-else>
+          <p v-if="selectedNode.description" class="graph-explorer__detail-desc">{{ selectedNode.description }}</p>
+          <p class="graph-explorer__detail-meta">
+            {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
+          </p>
+          <div v-if="nodePropEntries(selectedNode).length" class="graph-explorer__detail-props">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
+            <dl class="graph-explorer__props-table">
+              <template v-for="[key, value] in nodePropEntries(selectedNode)" :key="key">
+                <dt>{{ key }}</dt>
+                <dd>{{ formatPropValue(value) }}</dd>
+              </template>
+            </dl>
+          </div>
+        </template>
       </div>
       <div v-else-if="selectedEdge" class="graph-explorer__detail">
         <div class="graph-explorer__detail-head">
@@ -342,6 +390,75 @@ const selectedEdge = ref<{ id: string; type: string; source: string; target: str
 const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
 const nodeName = (id: string) => graphDoc.value?.nodes.find(n => n.id === id)?.name || id;
 
+/* ---------- 节点编辑（编辑模式下的属性面板） ---------- */
+interface EditingNode {
+  id: string;
+  name: string;
+  description: string;
+  props: Record<string, unknown>;
+}
+const editingNode = ref<EditingNode | null>(null);
+const editingNodeProps = computed(() => {
+  const e = editingNode.value;
+  if (!e) return [];
+  return Object.entries(e.props ?? {})
+    .filter(([k]) => !PROP_HIDDEN_KEYS.has(k))
+    .slice(0, 30)
+    .map(([key, v]) => ({ key, value: formatPropValue(v) }));
+});
+
+
+const updateEditingProp = (key: string, value: string) => {
+  const e = editingNode.value;
+  if (!e) return;
+  e.props = { ...e.props, [key]: value };
+};
+
+const saveNodeEdit = () => {
+  const e = editingNode.value;
+  if (!e || !e.name.trim()) {
+    MessagePlugin.warning(t('knowledgeEditor.graphExplorer.editNamePlaceholder'));
+    return;
+  }
+  const source = graphDoc.value?.nodes.find(n => n.id === e.id);
+  if (!source) return;
+  post({
+    type: 'updateNode',
+    node: {
+      id: e.id,
+      label: e.name.trim(),
+      title: e.name.trim(),
+      description: e.description.trim(),
+      nodeType: source.type,
+      props: e.props,
+    },
+  });
+  // 同步本地 graphDoc（保存前后续操作一致）
+  source.name = e.name.trim();
+  source.description = e.description.trim();
+  source.props = { ...e.props };
+  selectedNode.value = { ...selectedNode.value!, name: source.name, description: source.description, props: source.props };
+  dirty.value = true;
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.editSaved'));
+};
+
+const deleteSelectedNode = () => {
+  const e = editingNode.value;
+  if (!e) return;
+  post({ type: 'removeNode', nodeId: e.id });
+  // 同步本地 graphDoc
+  if (graphDoc.value) {
+    graphDoc.value.nodes = graphDoc.value.nodes.filter(n => n.id !== e.id);
+    graphDoc.value.edges = graphDoc.value.edges.filter(
+      edge => edge.source !== e.id && edge.target !== e.id,
+    );
+  }
+  editingNode.value = null;
+  selectedNode.value = null;
+  dirty.value = true;
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.editDeleted'));
+};
+
 /* 节点模板字段表（只读展示）：过滤内部字段（id/name 等已在头部展示），数组/对象转 JSON 字符串 */
 const PROP_HIDDEN_KEYS = new Set(['id', 'name', 'type', 'description', 'title']);
 const nodePropEntries = (node: { props?: Record<string, unknown> }): Array<[string, unknown]> => {
@@ -360,6 +477,21 @@ const edgeCount = computed(() => graphDoc.value?.edges.length || 0);
 const emit = defineEmits<{ (e: 'graph-saved'): void }>();
 
 const editMode = ref(false);
+
+// 选中节点变化时同步编辑副本（编辑模式下）
+watch([selectedNode, editMode], () => {
+  if (editMode.value && selectedNode.value) {
+    const n = selectedNode.value;
+    editingNode.value = {
+      id: n.id,
+      name: n.name,
+      description: n.description || '',
+      props: { ...(n.props ?? {}) },
+    };
+  } else {
+    editingNode.value = null;
+  }
+}, { immediate: true });
 const connectMode = ref(false);
 const dirty = ref(false);
 const savingDraft = ref(false);
@@ -1214,6 +1346,26 @@ onUnmounted(() => {
   line-height: 1.5;
 }
 
+.graph-explorer__edit-field {
+  margin-top: 8px;
+}
+.graph-explorer__edit-prop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.graph-explorer__edit-prop-key {
+  flex: 0 0 100px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  word-break: break-all;
+}
+.graph-explorer__edit-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
 .graph-explorer__detail-props {
   margin-top: 10px;
   border-top: 1px dashed var(--td-component-stroke);
