@@ -31,6 +31,7 @@ interface KnowledgeCard {
   tags?: Array<{ id: string; name: string; color?: string }>;
   stalled_minutes?: number;
   stall_state?: string;
+  postprocess_progress?: { done: number; total: number } | null;
   source?: string;
   created_at?: string;
   file_size?: number | string;
@@ -132,6 +133,13 @@ const inFlightCardStatusText = (item: KnowledgeCard): string => {
     return t('knowledgeBase.statusFinalizing');
   }
   return t('knowledgeBase.parsingInProgress');
+};
+
+// Finalizing progress as a 0-100 integer; null hides the bar.
+const finalizingPercent = (item: KnowledgeCard): number | null => {
+  const p = item.postprocess_progress;
+  if (item.parse_status !== 'finalizing' || !p || !p.total) return null;
+  return Math.min(100, Math.round((p.done / p.total) * 100));
 };
 
 // --- Display helpers ---
@@ -547,6 +555,15 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
           >
             <t-icon name="chart-line" />
           </button>
+          <t-progress
+            v-if="finalizingPercent(item) !== null"
+            class="card-analyze-progress"
+            theme="line"
+            size="small"
+            :percentage="finalizingPercent(item)"
+            :label="`${item.postprocess_progress?.done ?? 0}/${item.postprocess_progress?.total ?? 0}`"
+            :show-label="true"
+          />
         </div>
         <div v-else-if="item.parse_status === 'failed'" class="card-analyze failure card-analyze-trace">
           <t-icon name="close-circle" class="card-analyze-loading failure"></t-icon>
@@ -965,6 +982,16 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
   .card-tag-overflow { flex-shrink: 0; }
 }
 .card-tag-menu-action { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; }
+
+/* Finalizing batch progress: thin bar under the in-flight status row */
+.card-analyze-progress {
+  flex-basis: 100%;
+  margin-top: 4px;
+  :deep(.t-progress__info) {
+    font-size: var(--app-text-xs);
+    color: var(--td-text-color-secondary);
+  }
+}
 
 .card-analyze, .card-draft {
   display: flex;

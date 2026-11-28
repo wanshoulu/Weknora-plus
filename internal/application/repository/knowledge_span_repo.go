@@ -53,6 +53,9 @@ type KnowledgeSpanRepository interface {
 	// LastActivity returns each knowledge's most recent span write, across
 	// attempts. Knowledge without spans is absent from the map.
 	LastActivity(ctx context.Context, knowledgeIDs []string) (map[string]time.Time, error)
+	// PostprocessProgress counts done vs total batch spans per knowledge for the
+	// latest attempt, so the doc list can render a finalizing progress bar.
+	PostprocessProgress(ctx context.Context, knowledgeIDs []string) (map[string]types.PostprocessBatchProgress, error)
 }
 
 type knowledgeSpanRepository struct {
@@ -333,6 +336,53 @@ func (r *knowledgeSpanRepository) LastActivity(
 	}
 	return out, nil
 }
+// PostprocessProgress counts done vs total postprocess batch spans for the
+// latest attempt of each knowledge. Total covers the question fan-out batches
+// (postprocess.question.batch[N]); a zero total means no batched work ran yet
+// and the caller should not render a bar. Callers only ask for finalizing
+// rows, so the extra query is bounded by the in-flight set.
+func (r *knowledgeSpanRepository) PostprocessProgress(
+	ctx context.Context, knowledgeIDs []string,
+) (map[string]types.PostprocessBatchProgress, error) {
+	out := make(map[string]types.PostprocessBatchProgress, len(knowledgeIDs))
+	if len(knowledgeIDs) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		KnowledgeID string `gorm:"column:knowledge_id"`
+		Attempt     int    `gorm:"column:attempt"`
+		Done        int    `gorm:"column:done"`
+		Total       int    `gorm:"column:total"`
+	}
+	// Count every postprocess batch span regardless of terminal status:
+	// cancelled/skipped batches are still "accounted for", so the bar cannot
+	// stall at 99% after a retry or a reparse superseded the attempt.
+	if err := r.db.WithContext(ctx).
+		Model(&types.KnowledgeProcessingSpan{}).
+		Select("knowledge_id, attempt, "+
+			"SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS done, COUNT(*) AS total",
+			types.SpanStatusDone).
+		Where("knowledge_id IN ? AND name LIKE ?", knowledgeIDs, "postprocess.question.batch%").
+		Group("knowledge_id, attempt").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	// Only the latest attempt per knowledge counts; older attempts were
+	// superseded (reparse) and their rows would double-count.
+	latest := make(map[string]int, len(knowledgeIDs))
+	for _, row := range rows {
+		if row.Attempt > latest[row.KnowledgeID] {
+			latest[row.KnowledgeID] = row.Attempt
+		}
+	}
+	for _, row := range rows {
+		if row.Attempt == latest[row.KnowledgeID] && row.Total > 0 {
+			out[row.KnowledgeID] = types.PostprocessBatchProgress{Done: row.Done, Total: row.Total}
+		}
+	}
+	return out, nil
+}
+
 
 // ParseAggregateTime parses a timestamp read back through an SQL aggregate,
 // in the formats Postgres and SQLite emit.

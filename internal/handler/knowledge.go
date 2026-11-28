@@ -2313,10 +2313,16 @@ func (h *KnowledgeHandler) attachLastActivity(ctx context.Context, knowledges []
 		return
 	}
 	var spanActivity map[string]time.Time
+	var batchProgress map[string]types.PostprocessBatchProgress
 	if h.spanRepo != nil {
 		var err error
 		if spanActivity, err = h.spanRepo.LastActivity(ctx, ids); err != nil {
 			logger.Warnf(ctx, "span last activity lookup failed: %v", err)
+		}
+		// Same in-flight set, one extra aggregate: done vs total
+		// postprocess batches, rendered as a finalizing progress bar.
+		if batchProgress, err = h.spanRepo.PostprocessProgress(ctx, ids); err != nil {
+			logger.Warnf(ctx, "span postprocess progress lookup failed: %v", err)
 		}
 	}
 	var quiet []*types.Knowledge
@@ -2327,6 +2333,9 @@ func (h *KnowledgeHandler) attachLastActivity(ctx context.Context, knowledges []
 		}
 		last := latestActivity(k.UpdatedAt, spanActivity[k.ID])
 		k.LastActivityAt = &last
+		if p, ok := batchProgress[k.ID]; ok {
+			k.PostprocessProgress = &p
+		}
 		if time.Since(last) >= stallHintAfter {
 			quiet = append(quiet, k)
 			quietIDs = append(quietIDs, k.ID)

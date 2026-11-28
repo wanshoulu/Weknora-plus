@@ -26,6 +26,7 @@ interface KnowledgeItem {
   tags?: Tag[];
   parse_status?: string;
   summary_status?: string;
+  postprocess_progress?: { done: number; total: number } | null;
   updated_at?: string;
   source?: string;
   description?: string;
@@ -163,7 +164,11 @@ const computeStatus = (item: KnowledgeItem): StatusInfo => {
     if (item.summary_status === 'pending' || item.summary_status === 'processing') {
       return { label: t('knowledgeBase.generatingSummary'), theme: 'primary', icon: 'loading', spin: true };
     }
-    return { label: t('knowledgeBase.statusFinalizing'), theme: 'primary', icon: 'loading', spin: true };
+    // Append the batch done/total as a percentage when the backend reports
+    // postprocess progress, so list rows match the card progress bar.
+    const p = item.postprocess_progress;
+    const suffix = p && p.total ? ` ${Math.min(100, Math.round((p.done / p.total) * 100))}%` : '';
+    return { label: t('knowledgeBase.statusFinalizing') + suffix, theme: 'primary', icon: 'loading', spin: true };
   }
   if (item.parse_status === 'failed') {
     return { label: t('knowledgeBase.statusFailed'), theme: 'danger', icon: 'close-circle' };

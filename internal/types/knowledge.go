@@ -248,6 +248,18 @@ type Knowledge struct {
 	// still queued, i.e. backlogged) or StallStateStalled (nothing left to
 	// run it). Empty while it is progressing or the probe failed. Not stored.
 	StallState string `json:"stall_state,omitempty" gorm:"-" extensions:"x-agent"`
+	// Post-process fan-out progress for a finalizing row: done vs total
+	// question-generation batches of the latest attempt. Nil when there is
+	// no batched postprocess work to show. Not stored.
+	PostprocessProgress *PostprocessBatchProgress `json:"postprocess_progress,omitempty" gorm:"-" extensions:"x-agent"`
+}
+
+// PostprocessBatchProgress is the done/total pair behind the finalizing
+// progress bar. Total counts every postprocess.question.batch span of the
+// latest attempt, so retries and superseded attempts cannot double-count.
+type PostprocessBatchProgress struct {
+	Done int `json:"done"`
+	Total int `json:"total"`
 }
 
 // Stall verdicts for Knowledge.StallState.
