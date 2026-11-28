@@ -236,11 +236,20 @@ function handleMessage(e) {
     }
     if (network) { network.fit({ animation: true }); }
   } else if (msg.type === 'setLayout' && msg.mode) {
-    /* 父级布局切换：force / hierarchical。切换后强制重新取景。 */
-    if (network) {
-      try { network.setOptions(layoutOptions(String(msg.mode))); } catch(_) {}
-      try { network.fit({ animation: true }); } catch(_) {}
+    /* 父级布局切换：销毁重建 network。
+       vis 的 setOptions 无法在运行时真正切换 hierarchical 开关（层级残余会保留，
+       切回 force 时物理也不会重新稳定）；与 graph-builder 独立页一致，每次
+       切换布局重建 network，交互事件随之重新绑定。
+       坐标型布局（radial/clustered）重建后物理关闭，由父页随后下发
+       applyLayout 批量坐标；切回 force/hierarchical 时 physicsOverride 复位，
+       物理回归 UI 开关状态。 */
+    var mode = String(msg.mode);
+    if (mode === 'radial' || mode === 'clustered') {
+      physicsOverride = false;
+    } else {
+      physicsOverride = null;
     }
+    rebuildNetwork(layoutOptions(mode));
   } else if (msg.type === 'setPhysics' && typeof msg.enabled !== 'undefined') {
     physicsOverride = !!msg.enabled;
     if (network) {
@@ -421,6 +430,22 @@ function layoutOptions(mode){
   };
 }
 
+/* 布局切换用：待 mount 消费的布局覆盖选项（rebuildNetwork 写入，mount 读取后清空） */
+var pendingLayoutOptions = null;
+
+/* 销毁重建 network：事件绑定在 mount 的 if(!network) 分支里随重建恢复。
+   vis 的 setOptions 无法运行时切换 hierarchical 开关（层级残余保留、物理不重新稳定），
+   这里与 graph-builder 独立页保持同一行为：每次切换布局全量重建。 */
+function rebuildNetwork(options){
+  if (network) {
+    try { network.destroy(); } catch(_) {}
+    network = null;
+  }
+  pendingLayoutOptions = options || null;
+  mount();
+  pendingLayoutOptions = null;
+}
+
 function mount(){
   if (!graphData || !graphData.graph) return;
   /* 仅首次挂载时显示 loading，reload 时保留已有 canvas 避免销毁渲染上下文 */
@@ -504,7 +529,11 @@ function mount(){
       keyboard: {enabled: true}
     }
   };
-  
+  /* 布局切换覆盖：rebuildNetwork 下发的 layout/physics 替换默认值（坐标型布局关物理防拉回） */
+  if (pendingLayoutOptions) {
+    if (pendingLayoutOptions.layout) opts.layout = pendingLayoutOptions.layout;
+    if (pendingLayoutOptions.physics) opts.physics = pendingLayoutOptions.physics;
+  }
   if(!network){
     network = new vis.Network(document.getElementById('mynetwork'), {nodes, edges}, opts);
     /* 稳定结束后强制整图取景：fit:true 在窄高画布上可能取景过早，导致节点挤成一条横带 */
