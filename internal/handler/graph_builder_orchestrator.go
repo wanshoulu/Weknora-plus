@@ -1359,12 +1359,38 @@ func (h *GraphBuilderProxyHandler) ReleaseGateKBGraph(c *gin.Context, kbId strin
 		_ = c.Error(apperrors.NewBadRequestError("Invalid release gate request body"))
 		return
 	}
-	body := gin.H{"asset": gbAssetKey(kbId)}
+	// The gate validates the caller's canvas document; when the request omits
+	// it, fall back to the stored draft so a gate check works straight from
+	// the quality tab without loading the canvas first.
+	asset := gbAssetKey(kbId)
+	body := gin.H{"asset": asset}
 	for k, v := range payload {
 		if k == "asset" {
 			continue
 		}
 		body[k] = v
+	}
+	if _, hasDoc := payload["document"]; !hasDoc {
+		// Load the stored draft: canvas shape first, then the same
+		// canvas->document conversion save-draft uses, so the gate sees
+		// exactly what the next publish would send.
+		canvas, err := h.gbLoadCanvasGraph(ctx, kbId, asset)
+		if err != nil {
+			_ = c.Error(gbReadError(err, "release gate unavailable"))
+			return
+		}
+		schema := h.gbLoadAssetSchema(ctx, asset)
+		toMaps := func(v any) []map[string]any {
+			out := []map[string]any{}
+			for _, item := range gbAsAnySlice(v) {
+				if m, ok := item.(map[string]any); ok {
+					out = append(out, m)
+				}
+			}
+			return out
+		}
+		body["document"] = gbNormalizeDocument(gbCanvasDocument(
+			toMaps(canvas["nodes"]), toMaps(canvas["edges"]), kbId, schema), schema)
 	}
 	var gate json.RawMessage
 	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/release-gate", body, &gate); err != nil {
