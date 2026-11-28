@@ -109,6 +109,16 @@
         <template #icon><t-icon name="history" /></template>
         {{ t('knowledgeEditor.graphExplorer.draftHistoryButton', { n: draftArchivedCount }) }}
       </t-button>
+      <t-button
+        size="small"
+        variant="outline"
+        class="graph-explorer__export-btn"
+        :loading="exportingSource"
+        @click="exportSourceModel"
+      >
+        <template #icon><t-icon name="download" /></template>
+        {{ t('knowledgeEditor.graphExplorer.exportSource') }}
+      </t-button>
       <t-button theme="primary" size="small" class="graph-explorer__build" @click="openBuildDrawer">
         <template #icon><t-icon name="add" /></template>
         {{ t('knowledgeEditor.graphExplorer.buildButton') }}
@@ -116,6 +126,20 @@
     </div>
 
     <div class="graph-explorer__main">
+    <!-- 节点类型调色板：编辑模式显示，点击在画布中心建节点（带模板默认值） -->
+    <div v-if="editMode" class="graph-explorer__palette">
+      <t-tooltip v-for="pt in paletteTypes" :key="pt.type" :content="pt.label">
+        <button
+          type="button"
+          class="graph-explorer__palette-item"
+          :style="{ borderColor: pt.color }"
+          @click="addNodeFromPalette(pt)"
+        >
+          <span class="graph-explorer__palette-dot" :style="{ background: pt.color }" />
+          <span class="graph-explorer__palette-label">{{ pt.label }}</span>
+        </button>
+      </t-tooltip>
+    </div>
     <div class="graph-explorer__canvas">
       <iframe
         ref="canvasFrame"
@@ -1307,6 +1331,83 @@ const focusNode = (nodeId: string) => {
     selectedNode.value = { id: n.id, name: n.name, type: n.type, description: n.description, props: n.props };
   }
 };
+/* ---------- 导出源表 ---------- */
+const exportingSource = ref(false);
+const exportSourceModel = async () => {
+  if (exportingSource.value || !props.knowledgeBaseId) return;
+  exportingSource.value = true;
+  try {
+    const res = await fetch(`/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/source-export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'draft' }),
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j?.error?.message || `HTTP ${res.status}`);
+    }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename\*?=UTF-8''(.+)$/) || cd.match(/filename="?([^";]+)"?/);
+    const fileName = m ? decodeURIComponent(m[1]) : `${props.knowledgeBaseId}-source.xlsx`;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+    MessagePlugin.success(t('knowledgeEditor.graphExplorer.exportSourceDone', { name: fileName }));
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphExplorer.exportSourceFailed'));
+  } finally {
+    exportingSource.value = false;
+  }
+};
+
+/* ---------- 节点调色板（编辑模式） ---------- */
+interface PaletteType { type: string; label: string; color: string }
+const paletteTypes = computed<PaletteType[]>(() => {
+  // 类型来源：当前图谱节点类型去重（模板 node_types 的展示名由 nodeTypeLabel 提供）
+  const seen = new Map<string, number>();
+  for (const n of graphDoc.value?.nodes ?? []) {
+    const k = n.type || 'other';
+    seen.set(k, (seen.get(k) || 0) + 1);
+  }
+  return [...seen.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([type]) => ({
+      type,
+      label: nodeTypeLabel(type),
+      color: nodeColor(type),
+    }));
+});
+
+const addNodeFromPalette = (pt: PaletteType) => {
+  if (!editMode.value) return;
+  const id = `node-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
+  const name = t('knowledgeEditor.graphExplorer.paletteNewNode', { type: pt.label });
+  post({
+    type: 'addNode',
+    node: {
+      id,
+      label: name,
+      title: name,
+      nodeType: pt.type,
+      description: '',
+    },
+  });
+  // 同步本地 graphDoc（保存前操作一致）
+  if (graphDoc.value) {
+    graphDoc.value.nodes.push({
+      id, type: pt.type, name, description: '',
+      props: {},
+    });
+  }
+  dirty.value = true;
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.paletteAdded'));
+};
+
 defineExpose({ reload: loadGraph, focusNode });
 
 /* ---------- 搜索高亮 ---------- */
@@ -1805,6 +1906,46 @@ onUnmounted(() => {
   text-align: center;
   font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
+}
+.graph-explorer__export-btn {
+  flex-shrink: 0;
+}
+.graph-explorer__palette {
+  flex: 0 0 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 4px;
+  overflow-y: auto;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+}
+.graph-explorer__palette-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 2px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 0.15s;
+  &:hover { border-color: var(--td-brand-color); }
+}
+.graph-explorer__palette-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+.graph-explorer__palette-label {
+  font-size: 10px;
+  color: var(--td-text-color-secondary);
+  max-width: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .graph-explorer__canvas {
   position: relative;

@@ -39,6 +39,18 @@
         <span class="graph-versions__remark">{{ row.remark || '—' }}</span>
       </template>
       <template #actions="{ row }">
+        <t-tooltip :content="$t('graphExplorer.versions.diffTip')">
+          <t-button
+            variant="text"
+            size="small"
+            theme="default"
+            :disabled="diffLoading"
+            @click="openDiff(row)"
+          >
+            <template #icon><t-icon name="compare" /></template>
+            {{ $t('graphExplorer.versions.diff') }}
+          </t-button>
+        </t-tooltip>
         <t-tooltip
           v-if="!demo && row.status === 'draft'"
           :content="$t('graphExplorer.versions.publishTip')"
@@ -75,11 +87,82 @@
         </t-tooltip>
       </template>
     </t-table>
+
+    <!-- 版本对比抽屉：该版本 → 最新（或选定目标版本）的节点/边增删改 -->
+    <t-drawer
+      v-model:visible="diffVisible"
+      :header="diffTitle"
+      size="560px"
+      :footer="null"
+      :close-btn="true"
+    >
+      <div v-if="diffLoading" class="graph-versions__diff-loading"><t-loading /></div>
+      <template v-else-if="diffData">
+        <!-- 汇总卡 -->
+        <div class="graph-versions__diff-summary">
+          <div class="graph-versions__diff-card">
+            <span class="graph-versions__diff-label">{{ $t('graphExplorer.versions.diffNodes') }}</span>
+            <span class="graph-versions__diff-nums">
+              {{ diffData.summary.nodes.from }} → {{ diffData.summary.nodes.to }}
+            </span>
+            <span class="graph-versions__diff-delta">
+              <t-tag v-if="diffData.summary.nodes.added" size="small" theme="success" variant="light">+{{ diffData.summary.nodes.added }}</t-tag>
+              <t-tag v-if="diffData.summary.nodes.removed" size="small" theme="danger" variant="light">-{{ diffData.summary.nodes.removed }}</t-tag>
+              <t-tag v-if="diffData.summary.nodes.changed" size="small" theme="warning" variant="light">~{{ diffData.summary.nodes.changed }}</t-tag>
+            </span>
+          </div>
+          <div class="graph-versions__diff-card">
+            <span class="graph-versions__diff-label">{{ $t('graphExplorer.versions.diffEdges') }}</span>
+            <span class="graph-versions__diff-nums">
+              {{ diffData.summary.edges.from }} → {{ diffData.summary.edges.to }}
+            </span>
+            <span class="graph-versions__diff-delta">
+              <t-tag v-if="diffData.summary.edges.added" size="small" theme="success" variant="light">+{{ diffData.summary.edges.added }}</t-tag>
+              <t-tag v-if="diffData.summary.edges.removed" size="small" theme="danger" variant="light">-{{ diffData.summary.edges.removed }}</t-tag>
+              <t-tag v-if="diffData.summary.edges.changed" size="small" theme="warning" variant="light">~{{ diffData.summary.edges.changed }}</t-tag>
+            </span>
+          </div>
+        </div>
+        <!-- 明细 -->
+        <p class="graph-versions__diff-section">{{ $t('graphExplorer.versions.diffDetail') }}</p>
+        <div class="graph-versions__diff-list">
+          <div v-for="n in diffData.nodes.added" :key="'na-' + n.id" class="graph-versions__diff-row is-added">
+            <t-tag size="small" theme="success" variant="light">{{ $t('graphExplorer.versions.diffAdded') }}</t-tag>
+            <span>{{ n.name || n.id }}</span>
+            <span class="graph-versions__diff-type">{{ n.type }}</span>
+          </div>
+          <div v-for="n in diffData.nodes.removed" :key="'nr-' + n.id" class="graph-versions__diff-row is-removed">
+            <t-tag size="small" theme="danger" variant="light">{{ $t('graphExplorer.versions.diffRemoved') }}</t-tag>
+            <span>{{ n.name || n.id }}</span>
+            <span class="graph-versions__diff-type">{{ n.type }}</span>
+          </div>
+          <div v-for="n in diffData.nodes.changed" :key="'nc-' + n.id" class="graph-versions__diff-row is-changed">
+            <t-tag size="small" theme="warning" variant="light">{{ $t('graphExplorer.versions.diffChanged') }}</t-tag>
+            <span>{{ n.name || n.id }}</span>
+            <span class="graph-versions__diff-type">{{ n.type }}</span>
+          </div>
+          <div v-for="e in diffData.edges.added" :key="'ea-' + e.id" class="graph-versions__diff-row is-added">
+            <t-tag size="small" theme="success" variant="light">{{ $t('graphExplorer.versions.diffAdded') }}</t-tag>
+            <span class="graph-versions__diff-edge">{{ e.source }} → {{ e.target }}</span>
+            <span class="graph-versions__diff-type">{{ e.type }}</span>
+          </div>
+          <div v-for="e in diffData.edges.removed" :key="'er-' + e.id" class="graph-versions__diff-row is-removed">
+            <t-tag size="small" theme="danger" variant="light">{{ $t('graphExplorer.versions.diffRemoved') }}</t-tag>
+            <span class="graph-versions__diff-edge">{{ e.source }} → {{ e.target }}</span>
+            <span class="graph-versions__diff-type">{{ e.type }}</span>
+          </div>
+        </div>
+      </template>
+      <p v-else class="graph-versions__diff-empty">
+        {{ $t('graphExplorer.versions.diffEmpty') }}
+      </p>
+    </t-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import { get as httpGet } from '@/utils/request';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { fetchGraphVersions, publishGraphVersion, rollbackGraphVersion, type GraphVersion } from '@/api/graph-builder';
@@ -235,6 +318,44 @@ const versionRowClass = ({ row }: { row: GraphVersion }) =>
   getSessionBuildVersion()?.version === row.version ? 'graph-versions__row--latest' : '';
 
 onMounted(loadVersions);
+
+/* ---------- 版本对比 ---------- */
+interface DiffSide { from: number; to: number; added: number; removed: number; changed: number }
+interface AssetDiff {
+  summary: { nodes: DiffSide; edges: DiffSide };
+  nodes: {
+    added: Array<{ id: string; type: string; name: string }>;
+    removed: Array<{ id: string; type: string; name: string }>;
+    changed: Array<{ id: string; type: string; name: string }>;
+  };
+  edges: {
+    added: Array<{ id: string; type: string; source: string; target: string }>;
+    removed: Array<{ id: string; type: string; source: string; target: string }>;
+  };
+}
+const diffVisible = ref(false);
+const diffLoading = ref(false);
+const diffData = ref<AssetDiff | null>(null);
+const diffTitle = ref('');
+
+const openDiff = async (row: GraphVersion) => {
+  if (!props.knowledgeBaseId) return;
+  diffVisible.value = true;
+  diffLoading.value = true;
+  diffData.value = null;
+  try {
+    const res = await httpGet<{ success?: boolean; data?: AssetDiff }>(
+      `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/diff/${encodeURIComponent(row.version)}`,
+    );
+    diffData.value = res?.data ?? null;
+    diffTitle.value = `${row.version} → ${t('graphExplorer.versions.diffLatest')}`;
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('graphExplorer.versions.diffFailed'));
+    diffVisible.value = false;
+  } finally {
+    diffLoading.value = false;
+  }
+};
 </script>
 
 <style lang="less" scoped>
@@ -270,5 +391,77 @@ onMounted(loadVersions);
       background-color: var(--td-brand-color-light, rgba(0, 82, 217, 0.06));
     }
   }
+}
+
+.graph-versions__diff-loading {
+  display: flex;
+  justify-content: center;
+  padding: 40px 0;
+}
+.graph-versions__diff-summary {
+  display: flex;
+  gap: 10px;
+}
+.graph-versions__diff-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: 12px;
+  background: var(--td-bg-color-container);
+}
+.graph-versions__diff-label {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-versions__diff-nums {
+  font-size: var(--app-text-xl);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.graph-versions__diff-delta {
+  display: flex;
+  gap: 6px;
+}
+.graph-versions__diff-section {
+  margin: 16px 0 8px;
+  font-size: var(--app-text-md);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+}
+.graph-versions__diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 420px;
+  overflow: auto;
+}
+.graph-versions__diff-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-sm);
+}
+.graph-versions__diff-row.is-added { background: var(--td-success-color-1); }
+.graph-versions__diff-row.is-removed { background: var(--td-error-color-1); }
+.graph-versions__diff-row.is-changed { background: var(--td-warning-color-1); }
+.graph-versions__diff-type {
+  margin-left: auto;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-versions__diff-edge {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-versions__diff-empty {
+  text-align: center;
+  color: var(--td-text-color-placeholder);
+  padding: 24px 0;
 }
 </style>

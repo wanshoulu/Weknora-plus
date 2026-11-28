@@ -118,6 +118,11 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.GetEnhanceTask(c, segs[1], segs[3])
 		return true
 	}
+	// /kbs/{id}/diff/{from}?to=... — version strings are upstream tokens.
+	if len(segs) == 4 && segs[0] == "kbs" && segs[1] != "" && segs[2] == "diff" && segs[3] != "" {
+		h.GetVersionDiff(c, segs[1], segs[3])
+		return true
+	}
 	if len(segs) != 3 || segs[0] != "kbs" || segs[1] == "" {
 		return false
 	}
@@ -155,6 +160,8 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.GetDraftHistory(c, kbId)
 	case action == "draft-restore" && c.Request.Method == http.MethodPost:
 		h.RestoreDraftSnapshot(c, kbId)
+	case action == "source-export" && c.Request.Method == http.MethodPost:
+		h.ExportSourceModel(c, kbId)
 	default:
 		return false
 	}
@@ -1684,6 +1691,115 @@ func (h *GraphBuilderProxyHandler) RestoreDraftSnapshot(c *gin.Context, kbId str
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// gbVersionPattern constrains version tokens (org-graph-v3, v0.4.0, draft).
+var gbVersionPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// GetVersionDiff proxies GET /assets/{asset}/diff?from=&to= for the KB's
+// asset. Both version tokens are validated before forwarding.
+func (h *GraphBuilderProxyHandler) GetVersionDiff(c *gin.Context, kbId, from string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	if !gbVersionPattern.MatchString(from) {
+		_ = c.Error(apperrors.NewBadRequestError("invalid from version"))
+		return
+	}
+	to := strings.TrimSpace(c.Query("to"))
+	if to != "" && !gbVersionPattern.MatchString(to) {
+		_ = c.Error(apperrors.NewBadRequestError("invalid to version"))
+		return
+	}
+	q := "/api/org-graph/assets/" + url.PathEscape(gbAssetKey(kbId)) + "/diff?from=" + url.QueryEscape(from)
+	if to != "" {
+		q += "&to=" + url.QueryEscape(to)
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodGet, q, nil, &out); err != nil {
+		_ = c.Error(gbReadError(err, "version diff unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// ExportSourceModel proxies POST /source-model/export and streams the xlsx
+// blob back with its Content-Disposition, so the browser download keeps the
+// upstream-provided filename.
+func (h *GraphBuilderProxyHandler) ExportSourceModel(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	var req struct {
+		Scope    string `json:"scope"`
+		Version  string `json:"version"`
+		FileName string `json:"fileName"`
+	}
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
+		req = struct {
+			Scope    string `json:"scope"`
+			Version  string `json:"version"`
+			FileName string `json:"fileName"`
+		}{}
+	}
+	if req.Version != "" && !gbVersionPattern.MatchString(req.Version) {
+		_ = c.Error(apperrors.NewBadRequestError("invalid version"))
+		return
+	}
+	if req.Scope == "" {
+		req.Scope = "draft"
+	}
+	// Raw request: the response is a binary spreadsheet, not the JSON
+	// envelope gbCall requires.
+	addr := strings.TrimSuffix(strings.TrimSpace(h.addr), "/")
+	if addr == "" {
+		_ = c.Error(apperrors.NewServiceUnavailableError("GRAPH_BUILDER_ADDR is not configured"))
+		return
+	}
+	body := gin.H{"asset": gbAssetKey(kbId), "scope": req.Scope}
+	if req.Version != "" {
+		body["version"] = req.Version
+	}
+	if req.FileName != "" {
+		body["fileName"] = req.FileName
+	}
+	buf, err := json.Marshal(body)
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError("encode export request"))
+		return
+	}
+	upReq, err := http.NewRequestWithContext(ctx, http.MethodPost, addr+"/api/org-graph/source-model/export", bytes.NewReader(buf))
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError("build export request"))
+		return
+	}
+	upReq.Header.Set("Content-Type", "application/json")
+	if h.serviceToken != "" {
+		upReq.Header.Set(graphBuilderTokenHeader, h.serviceToken)
+	}
+	resp, err := h.gbClient().Do(upReq)
+	if err != nil {
+		_ = c.Error(apperrors.NewServiceUnavailableError(fmt.Sprintf("source export upstream: %v", err)))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = c.Error(apperrors.NewServiceUnavailableError(fmt.Sprintf(
+			"source export upstream HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))))
+		return
+	}
+	for _, h2 := range []string{"Content-Disposition", "X-Source-Scope", "X-Source-Digest"} {
+		if v := resp.Header.Get(h2); v != "" {
+			c.Header(h2, v)
+		}
+	}
+	c.Status(http.StatusOK)
+	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	_, _ = io.Copy(c.Writer, resp.Body)
 }
 
 // gbLoadCanvasGraph fetches the asset graph from graph-builder and renders it
