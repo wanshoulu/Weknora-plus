@@ -57,6 +57,9 @@ var gbAssetKeyPattern = regexp.MustCompile(`[^a-z0-9-]+`)
 // gbTaskIDPattern constrains enhancement task ids passed to the upstream
 // task poller: opaque tokens, hex or uuid-ish, no traversal characters.
 var gbTaskIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+// gbSnapshotFilePattern constrains draft snapshot filenames upstream hands
+// out: draft-<timestamp>-<digest>.json shape, no traversal characters.
+var gbSnapshotFilePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,200}\\.json$`)
 
 // errGraphNotBuilt means the asset exists but carries no graph content yet.
 // It is the only read failure that maps to 404; an unreachable or failing
@@ -148,6 +151,10 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.ApplyReview(c, kbId)
 	case action == "node-review" && c.Request.Method == http.MethodPost:
 		h.NodeReview(c, kbId)
+	case action == "draft-history" && c.Request.Method == http.MethodGet:
+		h.GetDraftHistory(c, kbId)
+	case action == "draft-restore" && c.Request.Method == http.MethodPost:
+		h.RestoreDraftSnapshot(c, kbId)
 	default:
 		return false
 	}
@@ -1626,6 +1633,57 @@ func (h *GraphBuilderProxyHandler) NodeReview(c *gin.Context, kbId string) {
 		return
 	}
 	c.Data(http.StatusOK, "application/json", []byte(`{"success":true,"data":`+string(raw2)+`}`))
+}
+
+// GetDraftHistory proxies GET /draft-history: the archived snapshots taken
+// before every draft overwrite (graph-builder keeps the last 30).
+func (h *GraphBuilderProxyHandler) GetDraftHistory(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/draft-history?asset="+url.QueryEscape(asset), nil, &out); err != nil {
+		_ = c.Error(gbReadError(err, "draft history unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// RestoreDraftSnapshot proxies POST /draft-restore: the current draft is
+// archived first, then the chosen snapshot becomes the working draft.
+func (h *GraphBuilderProxyHandler) RestoreDraftSnapshot(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	var req struct {
+		File string `json:"file"`
+	}
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil || strings.TrimSpace(req.File) == "" {
+		_ = c.Error(apperrors.NewBadRequestError("file is required"))
+		return
+	}
+	// Snapshots are upstream-managed filenames; reject anything that could
+	// traverse or inject before forwarding.
+	if !gbSnapshotFilePattern.MatchString(req.File) {
+		_ = c.Error(apperrors.NewBadRequestError("invalid snapshot file name"))
+		return
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/draft-restore", gin.H{
+		"asset": gbAssetKey(kbId),
+		"file":  req.File,
+	}, &out); err != nil {
+		_ = c.Error(gbReadError(err, "draft restore unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
 
 // gbLoadCanvasGraph fetches the asset graph from graph-builder and renders it

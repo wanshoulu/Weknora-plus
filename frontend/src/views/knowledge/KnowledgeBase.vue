@@ -64,6 +64,14 @@ import EntityGraphTab from './graph/EntityGraphTab.vue';
    另一侧（页签互斥挂载）切回来时由 onMounted 自动重拉 */
 const graphExplorerRef = ref<InstanceType<typeof GraphExplorer> | null>(null);
 const graphVersionsRef = ref<InstanceType<typeof GraphVersionsTab> | null>(null);
+/** 质检问题定位：切回图谱 tab 并聚焦目标节点 */
+const onQualityLocate = (nodeId: string) => {
+  activeKbTab.value = 'graph';
+  nextTick(() => {
+    graphExplorerRef.value?.focusNode(nodeId);
+  });
+};
+
 const onGraphMutated = () => {
   graphVersionsRef.value?.refresh();
   graphExplorerRef.value?.reload();
@@ -2599,6 +2607,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           v-else-if="!isNativeGraphKB && activeKbTab === 'quality' && kbId"
           :key="'quality-' + kbId"
           :knowledge-base-id="kbId"
+          @locate="onQualityLocate"
         />
       </div>
 

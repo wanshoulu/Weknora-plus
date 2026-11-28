@@ -99,6 +99,16 @@
           {{ t('knowledgeEditor.graphExplorer.unsavedBadge') }}
         </t-tag>
       </template>
+      <t-button
+        v-if="draftArchivedCount > 0"
+        size="small"
+        variant="outline"
+        class="graph-explorer__history-btn"
+        @click="openDraftHistory"
+      >
+        <template #icon><t-icon name="history" /></template>
+        {{ t('knowledgeEditor.graphExplorer.draftHistoryButton', { n: draftArchivedCount }) }}
+      </t-button>
       <t-button theme="primary" size="small" class="graph-explorer__build" @click="openBuildDrawer">
         <template #icon><t-icon name="add" /></template>
         {{ t('knowledgeEditor.graphExplorer.buildButton') }}
@@ -300,6 +310,45 @@
     </aside>
     </div>
 
+    <!-- 草稿历史：每次覆盖保存前自动归档的快照（可恢复） -->
+    <t-drawer
+      v-model:visible="draftHistoryVisible"
+      :header="t('knowledgeEditor.graphExplorer.draftHistoryTitle')"
+      size="480px"
+      :footer="null"
+      :close-btn="true"
+    >
+      <div v-if="draftHistoryLoading" class="graph-explorer__history-loading">
+        <t-loading />
+      </div>
+      <template v-else-if="draftHistoryItems.length">
+        <p class="graph-explorer__history-hint">{{ t('knowledgeEditor.graphExplorer.draftHistoryHint') }}</p>
+        <div
+          v-for="item in draftHistoryItems"
+          :key="item.file"
+          class="graph-explorer__history-item"
+        >
+          <div class="graph-explorer__history-meta">
+            <span class="graph-explorer__history-time">{{ formatHistoryTime(item.savedAt) }}</span>
+            <span class="graph-explorer__history-counts">
+              {{ t('knowledgeEditor.graphExplorer.draftHistoryCounts', { n: item.nodes, m: item.edges }) }}
+            </span>
+          </div>
+          <t-popconfirm
+            :content="t('knowledgeEditor.graphExplorer.draftHistoryRestoreConfirm')"
+            @confirm="restoreDraftSnapshot(item.file)"
+          >
+            <t-button size="small" variant="outline" theme="primary" :loading="restoringFile === item.file">
+              {{ t('knowledgeEditor.graphExplorer.draftHistoryRestore') }}
+            </t-button>
+          </t-popconfirm>
+        </div>
+      </template>
+      <p v-else class="graph-explorer__history-empty">
+        {{ t('knowledgeEditor.graphExplorer.draftHistoryEmpty') }}
+      </p>
+    </t-drawer>
+
     <!-- 构建图谱抽屉：选文档 → 选模板 → 本地模拟抽取 → 结果摘要 -->
     <t-drawer
       v-model:visible="buildDrawerVisible"
@@ -433,7 +482,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { listKnowledgeFiles } from '@/api/knowledge-base';
-import { post as httpPost } from '@/utils/request';
+import { post as httpPost, get as httpGet } from '@/utils/request';
 import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 import {
   fetchGraphDocument,
@@ -1137,7 +1186,128 @@ const saveDraft = async () => {
   }
 };
 
-defineExpose({ reload: loadGraph });
+/* ---------- 自动保存（60s，仅编辑模式下的脏草稿） + 离开拦截 ---------- */
+let autoSaveTimer: ReturnType<typeof setInterval> | null = null;
+const autoSaveQuietly = async () => {
+  // 非编辑模式 / 无脏标记 / 保存中 / 画布未握手：跳过
+  if (!editMode.value || !dirty.value || savingDraft.value || !frameReady.value) return;
+  try {
+    const got = await requestCanvasData();
+    if (!got || (got.nodes.length === 0 && got.edges.length === 0)) return; // 空防护同 saveDraft
+    const doc = canvasToDocument(got.nodes, got.edges);
+    await saveGraphDraft(props.knowledgeBaseId, doc);
+    dirty.value = false;
+    MessagePlugin.info(t('knowledgeEditor.graphExplorer.autoSaved'));
+  } catch {
+    // 自动保存失败静默：下一轮重试；手动保存仍可用并报错
+  }
+};
+
+onMounted(() => {
+  autoSaveTimer = setInterval(autoSaveQuietly, 60_000);
+});
+onUnmounted(() => {
+  if (autoSaveTimer) clearInterval(autoSaveTimer);
+  autoSaveTimer = null;
+});
+
+// 离开拦截：编辑模式下有未保存修改时提醒（自动保存已降低风险，此处为最后防线）
+const onBeforeUnload = (e: BeforeUnloadEvent) => {
+  if (editMode.value && dirty.value) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+};
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload));
+onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload));
+
+/* ---------- 草稿历史 ---------- */
+interface DraftHistoryItem {
+  file: string;
+  savedAt: string;
+  nodes: number;
+  edges: number;
+  bytes?: number;
+}
+const draftHistoryVisible = ref(false);
+const draftHistoryLoading = ref(false);
+const draftHistoryItems = ref<DraftHistoryItem[]>([]);
+const restoringFile = ref('');
+const draftArchivedCount = ref(0);
+
+const formatHistoryTime = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+};
+
+const openDraftHistory = async () => {
+  draftHistoryVisible.value = true;
+  if (draftHistoryLoading.value) return;
+  draftHistoryLoading.value = true;
+  try {
+    const res = await httpGet<{ success?: boolean; data?: { items?: DraftHistoryItem[] } }>(
+      `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/draft-history`,
+    );
+    draftHistoryItems.value = res?.data?.items ?? [];
+    draftArchivedCount.value = draftHistoryItems.value.length;
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphExplorer.draftHistoryLoadFailed'));
+  } finally {
+    draftHistoryLoading.value = false;
+  }
+};
+
+const restoreDraftSnapshot = async (file: string) => {
+  if (restoringFile.value) return;
+  restoringFile.value = file;
+  try {
+    const res = await httpPost<{ success?: boolean; data?: { nodes?: number; edges?: number } }>(
+      `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/draft-restore`,
+      { file },
+    );
+    MessagePlugin.success(t('knowledgeEditor.graphExplorer.draftHistoryRestored', {
+      n: res?.data?.nodes ?? 0, m: res?.data?.edges ?? 0,
+    }));
+    draftHistoryVisible.value = false;
+    dirty.value = false;
+    editMode.value = false;
+    selectedNode.value = null;
+    selectedEdge.value = null;
+    await loadGraph();
+    emit('graph-saved');
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphExplorer.draftHistoryRestoreFailed'));
+  } finally {
+    restoringFile.value = '';
+  }
+};
+
+// 靘默预取归档数（工具栏按钮触发条件）
+const prefetchDraftCount = async () => {
+  if (!props.knowledgeBaseId) return;
+  try {
+    const res = await httpGet<{ success?: boolean; data?: { items?: DraftHistoryItem[] } }>(
+      `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/draft-history`,
+    );
+    draftArchivedCount.value = res?.data?.items?.length ?? 0;
+  } catch {
+    draftArchivedCount.value = 0;
+  }
+};
+onMounted(prefetchDraftCount);
+
+/* 定位节点：外部(质检问题清单)调用，画布聚焦并选中 */
+const focusNode = (nodeId: string) => {
+  if (!nodeId) return;
+  post({ type: 'focusNode', nodeId });
+  post({ type: 'highlightElements', nodes: [{ id: nodeId, color: '#ed7b2f', borderWidth: 4 }], edges: [] });
+  // 同步选中到侧栏
+  const n = graphDoc.value?.nodes.find(x => x.id === nodeId);
+  if (n) {
+    selectedNode.value = { id: n.id, name: n.name, type: n.type, description: n.description, props: n.props };
+  }
+};
+defineExpose({ reload: loadGraph, focusNode });
 
 /* ---------- 搜索高亮 ---------- */
 const matchedIds = computed(() => {
@@ -1147,6 +1317,8 @@ const matchedIds = computed(() => {
     .filter(n => n.name.toLowerCase().includes(q) || (n.description || '').toLowerCase().includes(q))
     .map(n => n.id);
 });
+
+
 
 const onSearch = () => {
   if (matchedIds.value.length === 0) {
@@ -1590,6 +1762,49 @@ onUnmounted(() => {
 .graph-explorer__ai-newvalue {
   display: flex;
   justify-content: flex-end;
+}
+.graph-explorer__history-btn {
+  flex-shrink: 0;
+}
+.graph-explorer__history-loading {
+  display: flex;
+  justify-content: center;
+  padding: 32px 0;
+}
+.graph-explorer__history-hint {
+  margin: 0 0 12px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  margin-bottom: 8px;
+}
+.graph-explorer__history-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.graph-explorer__history-time {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__history-counts {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__history-empty {
+  margin: 24px 0;
+  text-align: center;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
 }
 .graph-explorer__canvas {
   position: relative;

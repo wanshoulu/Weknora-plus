@@ -75,6 +75,15 @@
       >
         <template #operator="{ row }">
           <t-button
+            v-if="row.target?.nodeId"
+            size="small"
+            variant="text"
+            theme="default"
+            @click="emit('locate', row.target!.nodeId!)"
+          >
+            {{ t('knowledgeEditor.graphQuality.locate') }}
+          </t-button>
+          <t-button
             size="small"
             variant="text"
             theme="primary"
@@ -215,6 +224,7 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import { post, get } from '@/utils/request';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
+const emit = defineEmits<{ (e: 'locate', nodeId: string): void }>();
 const { t } = useI18n();
 
 interface QualityFinding {
@@ -225,6 +235,7 @@ interface QualityFinding {
   title?: string;
   message?: string;
   suggestion?: string;
+  target?: { nodeId?: string; edgeId?: string } | null;
 }
 interface QualityScanReport {
   scanId?: string;
