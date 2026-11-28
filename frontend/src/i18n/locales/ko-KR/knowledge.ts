@@ -256,6 +256,8 @@ export default {
       demoTip: 'graph-builder service not connected; showing built-in demo data',
       statNodes: '{n} nodes',
       statEdges: '{n} relations',
+      detailProps: '속성',
+      detailEdge: '관계',
       layoutForce: 'Force layout',
       layoutHierarchical: 'Hierarchical layout',
       layoutHierarchicalLR: '계층(가로)',

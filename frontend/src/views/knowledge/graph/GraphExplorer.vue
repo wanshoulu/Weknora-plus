@@ -134,6 +134,31 @@
         <p class="graph-explorer__detail-meta">
           {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
         </p>
+        <!-- 模板字段属性表：模仿 graph-builder 属性面板的展示形式（只读） -->
+        <div v-if="nodePropEntries(selectedNode).length" class="graph-explorer__detail-props">
+          <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
+          <dl class="graph-explorer__props-table">
+            <template v-for="[key, value] in nodePropEntries(selectedNode)" :key="key">
+              <dt>{{ key }}</dt>
+              <dd>{{ formatPropValue(value) }}</dd>
+            </template>
+          </dl>
+        </div>
+      </div>
+      <div v-else-if="selectedEdge" class="graph-explorer__detail">
+        <div class="graph-explorer__detail-head">
+          <t-icon name="link" size="14px" class="graph-explorer__detail-dot-icon" />
+          <span class="graph-explorer__detail-name">{{ selectedEdge.type }}</span>
+          <t-tag size="small" variant="light">{{ t('knowledgeEditor.graphExplorer.detailEdge') }}</t-tag>
+          <button type="button" class="graph-explorer__detail-close" @click="selectedEdge = null">
+            <t-icon name="close" size="14px" />
+          </button>
+        </div>
+        <div class="graph-explorer__detail-endpoints">
+          <span class="graph-explorer__endpoint" :title="selectedEdge.source">{{ nodeName(selectedEdge.source) }}</span>
+          <t-icon name="arrow-right" size="14px" class="graph-explorer__endpoint-arrow" />
+          <span class="graph-explorer__endpoint" :title="selectedEdge.target">{{ nodeName(selectedEdge.target) }}</span>
+        </div>
       </div>
     </div>
 
@@ -311,9 +336,24 @@ const graphMeta = ref<GraphMeta>({});
 const loadError = ref('');
 const layoutMode = ref<'force' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'clustered'>('force');
 const searchText = ref('');
-const selectedNode = ref<{ id: string; name: string; type: string; description?: string } | null>(null);
+const selectedNode = ref<{ id: string; name: string; type: string; description?: string; props?: Record<string, unknown> } | null>(null);
+const selectedEdge = ref<{ id: string; type: string; source: string; target: string } | null>(null);
 
 const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
+const nodeName = (id: string) => graphDoc.value?.nodes.find(n => n.id === id)?.name || id;
+
+/* 节点模板字段表（只读展示）：过滤内部字段（id/name 等已在头部展示），数组/对象转 JSON 字符串 */
+const PROP_HIDDEN_KEYS = new Set(['id', 'name', 'type', 'description', 'title']);
+const nodePropEntries = (node: { props?: Record<string, unknown> }): Array<[string, unknown]> => {
+  const entries = Object.entries(node.props ?? {}).filter(([k]) => !PROP_HIDDEN_KEYS.has(k));
+  return entries.slice(0, 30);
+};
+const formatPropValue = (v: unknown): string => {
+  if (v === null || v === undefined) return '-';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  try { return JSON.stringify(v); } catch { return String(v); }
+};
 const edgeCount = computed(() => graphDoc.value?.edges.length || 0);
 
 /* ---------- 画布编辑（仅草稿状态开放）：编辑/连线/撤销/重做/保存草稿 ---------- */
@@ -470,7 +510,21 @@ onCanvasMessage(msg => {
       name: source?.name || data.label || data.id,
       type: source?.type || data.nodeType || '',
       description: source?.description,
+      props: source?.props,
     };
+    selectedEdge.value = null;
+  } else if (msg.type === 'edgeSelected' && msg.edgeData) {
+    // 边详情：从 GraphEdge 源数据补全类型与两端节点（画布内部只有 from/to/label）
+    const data = msg.edgeData as { id?: string; from?: string; to?: string; label?: string };
+    const edgeId = String(data.id || msg.edgeId || '');
+    const source = graphDoc.value?.edges.find(e => e.id === edgeId || (e.source === data.from && e.target === data.to));
+    selectedEdge.value = {
+      id: edgeId,
+      type: source?.type || data.label || 'related_to',
+      source: String(data.from || source?.source || ''),
+      target: String(data.to || source?.target || ''),
+    };
+    selectedNode.value = null;
   } else if (msg.type === 'connectRequest' && editMode.value && connectMode.value) {
     // 连线模式：iframe 只上报请求，父页按默认关系类型回写画布；
     // 编辑期间不逐条记账，保存草稿时 getData 全量取
@@ -1160,6 +1214,58 @@ onUnmounted(() => {
   line-height: 1.5;
 }
 
+.graph-explorer__detail-props {
+  margin-top: 10px;
+  border-top: 1px dashed var(--td-component-stroke);
+  padding-top: 8px;
+}
+.graph-explorer__detail-props-title {
+  margin: 0 0 6px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  font-weight: 500;
+}
+.graph-explorer__props-table {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(90px, auto) 1fr;
+  gap: 4px 10px;
+  font-size: var(--app-text-xs);
+  dt {
+    color: var(--td-text-color-secondary);
+    word-break: break-all;
+  }
+  dd {
+    margin: 0;
+    color: var(--td-text-color-primary);
+    word-break: break-all;
+  }
+}
+.graph-explorer__detail-dot-icon {
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__detail-endpoints {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.graph-explorer__endpoint {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: var(--app-radius-sm);
+  padding: 2px 8px;
+}
+.graph-explorer__endpoint-arrow {
+  color: var(--td-text-color-placeholder);
+  flex-shrink: 0;
+}
 .graph-explorer__detail-meta {
   margin: 6px 0 0;
   font-size: 12px;

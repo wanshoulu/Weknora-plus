@@ -1140,6 +1140,8 @@ export default {
       refreshGraph: '刷新图谱',
       buildDoneMsg: '已生成 {version}，画布已切换到新版本',
       detailRelations: '关联 {n} 条关系',
+      detailProps: '属性',
+      detailEdge: '关系',
       nodeTypes: {
         product: '产品',
         share_class: '份额类别',

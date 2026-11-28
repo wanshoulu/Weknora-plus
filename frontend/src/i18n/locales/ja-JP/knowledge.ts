@@ -256,6 +256,8 @@ export default {
       demoTip: 'graph-builder service not connected; showing built-in demo data',
       statNodes: '{n} nodes',
       statEdges: '{n} relations',
+      detailProps: 'プロパティ',
+      detailEdge: 'リレーション',
       layoutForce: 'Force layout',
       layoutHierarchical: 'Hierarchical layout',
       layoutHierarchicalLR: '階層（横）',

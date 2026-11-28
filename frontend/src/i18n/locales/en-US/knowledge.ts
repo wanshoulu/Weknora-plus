@@ -1755,6 +1755,8 @@ export default {
       refreshGraph: 'Refresh graph',
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
+      detailProps: 'Properties',
+      detailEdge: 'Relation',
       nodeTypes: {
         product: 'Product',
         share_class: 'Share class',
