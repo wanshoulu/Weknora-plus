@@ -1588,13 +1588,44 @@ func (h *GraphBuilderProxyHandler) NodeReview(c *gin.Context, kbId string) {
 		}
 		body[k] = v
 	}
-	var out json.RawMessage
-	if err := h.gbCall(ctx, http.MethodPost, "/api/graph-builder/tools/node-review", body, &out); err != nil {
-		_ = c.Error(gbReadError(err, "node review unavailable"))
+	// The tools endpoint returns a bare payload (no {success,data} wrapper),
+	// which gbCall rejects; issue the raw request here instead.
+	addr := strings.TrimSuffix(strings.TrimSpace(h.addr), "/")
+	if addr == "" {
+		_ = c.Error(apperrors.NewServiceUnavailableError("GRAPH_BUILDER_ADDR is not configured"))
 		return
 	}
-	// The tools endpoint returns a bare payload (no {success,data} wrapper).
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+	buf, err := json.Marshal(body)
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError("encode node review request"))
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, addr+"/api/graph-builder/tools/node-review", bytes.NewReader(buf))
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError("build node review request"))
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if h.serviceToken != "" {
+		req.Header.Set(graphBuilderTokenHeader, h.serviceToken)
+	}
+	resp, err := h.gbClient().Do(req)
+	if err != nil {
+		_ = c.Error(apperrors.NewServiceUnavailableError(fmt.Sprintf("node review upstream: %v", err)))
+		return
+	}
+	defer resp.Body.Close()
+	raw2, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		_ = c.Error(apperrors.NewServiceUnavailableError("node review read body"))
+		return
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_ = c.Error(apperrors.NewServiceUnavailableError(fmt.Sprintf(
+			"node review upstream HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw2)))))
+		return
+	}
+	c.Data(http.StatusOK, "application/json", []byte(`{"success":true,"data":`+string(raw2)+`}`))
 }
 
 // gbLoadCanvasGraph fetches the asset graph from graph-builder and renders it
