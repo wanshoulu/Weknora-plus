@@ -1,0 +1,341 @@
+{
+  "template": "{\"template_id\":\"qt-test-v1\",\"node_types\":[{\"type\":\"INTENT\",\"label\":\"意图\",\"fields\":[{\"key\":\"name\",\"label\":\"名称\",\"type\":\"string\",\"required\":true},{\"key\":\"description\",\"label\":\"描述\",\"type\":\"text\",\"required\":true},{\"key\":\"keywords\",\"label\":\"关键词\",\"type\":\"multi_enum\",\"required\":false},{\"key\":\"tags\",\"label\":\"标签\",\"type\":\"tags\",\"required\":true}]},{\"type\":\"CAPABILITY\",\"label\":\"能力\",\"fields\":[{\"key\":\"name\",\"required\":true},{\"key\":\"owner\",\"label\":\"负责人\",\"type\":\"string\",\"required\":true}]},{\"type\":\"PLAIN\",\"label\":\"无字段\",\"fields\":[]}],\"edge_types\":[{\"type\":\"has_child\",\"label\":\"子节点\"}]}",
+  "routes": {
+    "resolveOk": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"\",\"tags\":\"待补充\"}},{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n3\",\"properties\":{}},{\"id\":\"e2\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]},\"merges\":[{\"keptId\":\"n2\",\"keptName\":\"张三。\",\"droppedId\":\"n1\",\"droppedName\":\"张三\",\"type\":\"INTENT\"}],\"stats\":{\"groups\":1,\"mergedNodes\":1,\"movedEdges\":1,\"droppedEdges\":1},\"warnings\":[\"1 个节点类型（LEAF_INTENT）不在当前模板中，未参与消解；类型漂移常来自 LLM 抽取，建议先校对节点类型\"]}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "resolveNoDuplicates": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\"}}],\"edges\":[]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\"}}],\"edges\":[]},\"merges\":[],\"stats\":{\"groups\":0,\"mergedNodes\":0,\"movedEdges\":0,\"droppedEdges\":0},\"warnings\":[]}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "resolveTemplateMissingSwallowed": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"asset-b\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"x1\",\"type\":\"GHOST\",\"properties\":{\"name\":\"张三\"}},{\"id\":\"x2\",\"type\":\"GHOST\",\"properties\":{\"name\":\"张三\",\"description\":\"d\"}}],\"edges\":[]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"x2\",\"type\":\"GHOST\",\"properties\":{\"name\":\"张三\",\"description\":\"d\"}}],\"edges\":[]},\"merges\":[{\"keptId\":\"x2\",\"keptName\":\"张三\",\"droppedId\":\"x1\",\"droppedName\":\"张三\",\"type\":\"GHOST\"}],\"stats\":{\"groups\":1,\"mergedNodes\":1,\"movedEdges\":0,\"droppedEdges\":0},\"warnings\":[]}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "resolveTemplateCorruptSwallowed": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"asset-c\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\"}},{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"d\"}}],\"edges\":[]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"d\"}}],\"edges\":[]},\"merges\":[{\"keptId\":\"n2\",\"keptName\":\"张三\",\"droppedId\":\"n1\",\"droppedName\":\"张三\",\"type\":\"INTENT\"}],\"stats\":{\"groups\":1,\"mergedNodes\":1,\"movedEdges\":0,\"droppedEdges\":0},\"warnings\":[]}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "resolveQueryAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities?asset=asset-a",
+      "requestBody": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"\",\"tags\":\"待补充\"}},{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n3\",\"properties\":{}},{\"id\":\"e2\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]},\"merges\":[{\"keptId\":\"n2\",\"keptName\":\"张三。\",\"droppedId\":\"n1\",\"droppedName\":\"张三\",\"type\":\"INTENT\"}],\"stats\":{\"groups\":1,\"mergedNodes\":1,\"movedEdges\":1,\"droppedEdges\":1},\"warnings\":[\"1 个节点类型（LEAF_INTENT）不在当前模板中，未参与消解；类型漂移常来自 LLM 抽取，建议先校对节点类型\"]}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "resolveDefaultAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"\",\"tags\":\"待补充\"}},{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n3\",\"properties\":{}},{\"id\":\"e2\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]},\"merges\":[{\"keptId\":\"n2\",\"keptName\":\"张三。\",\"droppedId\":\"n1\",\"droppedName\":\"张三\",\"type\":\"INTENT\"}],\"stats\":{\"groups\":1,\"mergedNodes\":1,\"movedEdges\":1,\"droppedEdges\":1},\"warnings\":[\"1 个节点类型（LEAF_INTENT）不在当前模板中，未参与消解；类型漂移常来自 LLM 抽取，建议先校对节点类型\"]}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "resolveBodyAssetWinsOverQuery": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities?asset=asset-b",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"\",\"tags\":\"待补充\"}},{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n3\",\"properties\":{}},{\"id\":\"e2\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]},\"merges\":[{\"keptId\":\"n2\",\"keptName\":\"张三。\",\"droppedId\":\"n1\",\"droppedName\":\"张三\",\"type\":\"INTENT\"}],\"stats\":{\"groups\":1,\"mergedNodes\":1,\"movedEdges\":1,\"droppedEdges\":1},\"warnings\":[\"1 个节点类型（LEAF_INTENT）不在当前模板中，未参与消解；类型漂移常来自 LLM 抽取，建议先校对节点类型\"]}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "resolveMissingDocument": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"asset-a\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_DOCUMENT_REQUIRED\",\"message\":\"缺少 document 字段（图文档）\"}",
+      "llmCalls": "[]"
+    },
+    "resolveDocumentNotObject": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":\"nope\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_DOCUMENT_REQUIRED\",\"message\":\"缺少 document 字段（图文档）\"}",
+      "llmCalls": "[]"
+    },
+    "resolveNodesNotArray": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"nodes\":\"nope\"}}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_DOCUMENT_REQUIRED\",\"message\":\"缺少 document 字段（图文档）\"}",
+      "llmCalls": "[]"
+    },
+    "resolveUnknownAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"nope\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"\",\"tags\":\"待补充\"}},{\"id\":\"n2\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三。\",\"description\":\"说明\",\"tags\":\"标签\"}},{\"id\":\"n3\",\"type\":\"INTENT\",\"properties\":{\"name\":\"李四\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{\"name\":\"漂移类型\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n3\",\"properties\":{}},{\"id\":\"e2\",\"type\":\"has_child\",\"source\":\"n2\",\"target\":\"n3\",\"properties\":{}}]}}",
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_ASSET_NOT_FOUND\",\"message\":\"图谱资产不存在：nope\"}",
+      "llmCalls": "[]"
+    },
+    "resolveDocumentCheckedBeforeAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{\"asset\":\"nope\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_DOCUMENT_REQUIRED\",\"message\":\"缺少 document 字段（图文档）\"}",
+      "llmCalls": "[]"
+    },
+    "resolveEmptyBody": {
+      "method": "POST",
+      "url": "/api/org-graph/resolve-entities",
+      "requestBody": "{}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_DOCUMENT_REQUIRED\",\"message\":\"缺少 document 字段（图文档）\"}",
+      "llmCalls": "[]"
+    },
+    "fillOk": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"sourceText\":\"张三负责余额查询。李四维护能力乙。\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"查询账户余额\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"李四\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"fills\":[{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"name\",\"before\":\"\",\"value\":\"张三\",\"evidence\":\"材料第一段写了张三负责余额查询\"},{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"description\",\"before\":\"待补充\",\"value\":\"查询账户余额\",\"evidence\":\"余额查询\"},{\"nodeId\":\"n2\",\"nodeType\":\"CAPABILITY\",\"nodeLabel\":\"能力乙\",\"field\":\"owner\",\"before\":\"\",\"value\":\"李四\",\"evidence\":\"李四维护能力乙\"}],\"rejected\":[{\"nodeId\":\"nope\",\"field\":\"name\",\"reason\":\"节点不存在\"},{\"nodeId\":\"n1\",\"field\":\"ghost\",\"reason\":\"字段 ghost 未在模板类型 INTENT 中声明\"}],\"warnings\":[],\"stats\":{\"gaps\":3,\"filled\":3,\"rejected\":2}}",
+      "error": null,
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n- CAPABILITY：name(必填), owner(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"待补充\\\" | 节点名=n1\\n3. nodeId=n2 | type=CAPABILITY | field=owner（负责人，string） | 当前值=\\\"\\\" | 节点名=能力乙\\n\\n来源材料（唯一取证依据）：\\n张三负责余额查询。李四维护能力乙。\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillNoGaps": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"说明\",\"tags\":\"甲\"}}],\"edges\":[]},\"sourceText\":\"材料\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"说明\",\"tags\":\"甲\"}}],\"edges\":[]},\"fills\":[],\"rejected\":[],\"warnings\":[],\"stats\":{\"gaps\":0,\"filled\":0,\"rejected\":0}}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "fillNoGapsUnknownTypeWarning": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"说明\",\"tags\":\"甲\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{}},{\"id\":\"x2\",\"type\":\"GHOST\",\"properties\":{}}],\"edges\":[]},\"sourceText\":\"材料\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"说明\",\"tags\":\"甲\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{}},{\"id\":\"x2\",\"type\":\"GHOST\",\"properties\":{}}],\"edges\":[]},\"fills\":[],\"rejected\":[],\"warnings\":[\"2 个节点类型（LEAF_INTENT, GHOST）不在当前模板中，无法识别其缺失字段；建议先校对节点类型再填充\"],\"stats\":{\"gaps\":0,\"filled\":0,\"rejected\":0}}",
+      "error": null,
+      "llmCalls": "[]"
+    },
+    "fillUnknownTypeWarningWithGaps": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{}}],\"edges\":[]},\"sourceText\":\"材料\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"查询账户余额\"}},{\"id\":\"x1\",\"type\":\"LEAF_INTENT\",\"properties\":{}}],\"edges\":[]},\"fills\":[{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"name\",\"before\":\"\",\"value\":\"张三\",\"evidence\":\"材料第一段写了张三负责余额查询\"},{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"description\",\"before\":\"\",\"value\":\"查询账户余额\",\"evidence\":\"余额查询\"}],\"rejected\":[{\"nodeId\":\"n2\",\"field\":\"owner\",\"reason\":\"节点不存在\"},{\"nodeId\":\"nope\",\"field\":\"name\",\"reason\":\"节点不存在\"},{\"nodeId\":\"n1\",\"field\":\"ghost\",\"reason\":\"字段 ghost 未在模板类型 INTENT 中声明\"}],\"warnings\":[\"1 个节点类型（LEAF_INTENT）不在当前模板中，无法识别其缺失字段；建议先校对节点类型再填充\"],\"stats\":{\"gaps\":3,\"filled\":2,\"rejected\":3}}",
+      "error": null,
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"\\\" | 节点名=n1\\n3. nodeId=n1 | type=INTENT | field=tags（标签，tags） | 当前值=\\\"\\\" | 节点名=n1\\n\\n来源材料（唯一取证依据）：\\n材料\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillWithoutSourceText": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"查询账户余额\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"李四\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"fills\":[{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"name\",\"before\":\"\",\"value\":\"张三\",\"evidence\":\"材料第一段写了张三负责余额查询\"},{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"description\",\"before\":\"待补充\",\"value\":\"查询账户余额\",\"evidence\":\"余额查询\"},{\"nodeId\":\"n2\",\"nodeType\":\"CAPABILITY\",\"nodeLabel\":\"能力乙\",\"field\":\"owner\",\"before\":\"\",\"value\":\"李四\",\"evidence\":\"李四维护能力乙\"}],\"rejected\":[{\"nodeId\":\"nope\",\"field\":\"name\",\"reason\":\"节点不存在\"},{\"nodeId\":\"n1\",\"field\":\"ghost\",\"reason\":\"字段 ghost 未在模板类型 INTENT 中声明\"}],\"warnings\":[],\"stats\":{\"gaps\":3,\"filled\":3,\"rejected\":2}}",
+      "error": null,
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n- CAPABILITY：name(必填), owner(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"待补充\\\" | 节点名=n1\\n3. nodeId=n2 | type=CAPABILITY | field=owner（负责人，string） | 当前值=\\\"\\\" | 节点名=能力乙\\n\\n来源材料（唯一取证依据）：\\n\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillSourceTextNumber": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"sourceText\":12345}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"查询账户余额\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"李四\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"fills\":[{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"name\",\"before\":\"\",\"value\":\"张三\",\"evidence\":\"材料第一段写了张三负责余额查询\"},{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"description\",\"before\":\"待补充\",\"value\":\"查询账户余额\",\"evidence\":\"余额查询\"},{\"nodeId\":\"n2\",\"nodeType\":\"CAPABILITY\",\"nodeLabel\":\"能力乙\",\"field\":\"owner\",\"before\":\"\",\"value\":\"李四\",\"evidence\":\"李四维护能力乙\"}],\"rejected\":[{\"nodeId\":\"nope\",\"field\":\"name\",\"reason\":\"节点不存在\"},{\"nodeId\":\"n1\",\"field\":\"ghost\",\"reason\":\"字段 ghost 未在模板类型 INTENT 中声明\"}],\"warnings\":[],\"stats\":{\"gaps\":3,\"filled\":3,\"rejected\":2}}",
+      "error": null,
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n- CAPABILITY：name(必填), owner(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"待补充\\\" | 节点名=n1\\n3. nodeId=n2 | type=CAPABILITY | field=owner（负责人，string） | 当前值=\\\"\\\" | 节点名=能力乙\\n\\n来源材料（唯一取证依据）：\\n12345\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillQueryAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps?asset=asset-a",
+      "requestBody": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"sourceText\":\"材料\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"查询账户余额\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"李四\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"fills\":[{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"name\",\"before\":\"\",\"value\":\"张三\",\"evidence\":\"材料第一段写了张三负责余额查询\"},{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"张三\",\"field\":\"description\",\"before\":\"待补充\",\"value\":\"查询账户余额\",\"evidence\":\"余额查询\"},{\"nodeId\":\"n2\",\"nodeType\":\"CAPABILITY\",\"nodeLabel\":\"能力乙\",\"field\":\"owner\",\"before\":\"\",\"value\":\"李四\",\"evidence\":\"李四维护能力乙\"}],\"rejected\":[{\"nodeId\":\"nope\",\"field\":\"name\",\"reason\":\"节点不存在\"},{\"nodeId\":\"n1\",\"field\":\"ghost\",\"reason\":\"字段 ghost 未在模板类型 INTENT 中声明\"}],\"warnings\":[],\"stats\":{\"gaps\":3,\"filled\":3,\"rejected\":2}}",
+      "error": null,
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n- CAPABILITY：name(必填), owner(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"待补充\\\" | 节点名=n1\\n3. nodeId=n2 | type=CAPABILITY | field=owner（负责人，string） | 当前值=\\\"\\\" | 节点名=能力乙\\n\\n来源材料（唯一取证依据）：\\n材料\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillFencedReply": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"sourceText\":\"材料\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"围栏里的张三\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"fills\":[{\"nodeId\":\"n1\",\"nodeType\":\"INTENT\",\"nodeLabel\":\"围栏里的张三\",\"field\":\"name\",\"before\":\"\",\"value\":\"围栏里的张三\",\"evidence\":\"e\"}],\"rejected\":[],\"warnings\":[],\"stats\":{\"gaps\":3,\"filled\":1,\"rejected\":0}}",
+      "error": null,
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n- CAPABILITY：name(必填), owner(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"待补充\\\" | 节点名=n1\\n3. nodeId=n2 | type=CAPABILITY | field=owner（负责人，string） | 当前值=\\\"\\\" | 节点名=能力乙\\n\\n来源材料（唯一取证依据）：\\n材料\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillUnparseableReply": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"sourceText\":\"材料\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"fills\":[],\"rejected\":[],\"warnings\":[],\"stats\":{\"gaps\":3,\"filled\":0,\"rejected\":0}}",
+      "error": null,
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n- CAPABILITY：name(必填), owner(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"待补充\\\" | 节点名=n1\\n3. nodeId=n2 | type=CAPABILITY | field=owner（负责人，string） | 当前值=\\\"\\\" | 节点名=能力乙\\n\\n来源材料（唯一取证依据）：\\n材料\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillEmptyFills": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"sourceText\":\"材料\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"fills\":[],\"rejected\":[],\"warnings\":[],\"stats\":{\"gaps\":3,\"filled\":0,\"rejected\":0}}",
+      "error": null,
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n- CAPABILITY：name(必填), owner(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"待补充\\\" | 节点名=n1\\n3. nodeId=n2 | type=CAPABILITY | field=owner（负责人，string） | 当前值=\\\"\\\" | 节点名=能力乙\\n\\n来源材料（唯一取证依据）：\\n材料\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillLlmThrows": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]},\"sourceText\":\"材料\"}",
+      "status": 503,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"LLM_UNAVAILABLE\",\"message\":\"LLM 返回 502: bad gateway\"}",
+      "llmCalls": "[{\"system\":\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\",\"opts\":null,\"prompt\":\"任务：为知识图谱节点的缺失/占位字段补全。只能依据下方「来源材料」取证填写，材料中没有依据的字段直接跳过（不要编造）。\\n\\n图谱 schema（节点类型 → 字段）：\\n- INTENT：name(必填), description(必填), keywords(可选), tags(必填)\\n- CAPABILITY：name(必填), owner(必填)\\n\\n待填充缺口（3 个）：\\n1. nodeId=n1 | type=INTENT | field=name（名称，string） | 当前值=\\\"\\\" | 节点名=n1\\n2. nodeId=n1 | type=INTENT | field=description（描述，text） | 当前值=\\\"待补充\\\" | 节点名=n1\\n3. nodeId=n2 | type=CAPABILITY | field=owner（负责人，string） | 当前值=\\\"\\\" | 节点名=能力乙\\n\\n来源材料（唯一取证依据）：\\n材料\\n\\n输出单个合法 JSON 对象（不要 markdown 围栏）：\\n{\\\"fills\\\":[{\\\"nodeId\\\":\\\"缺口中的 nodeId\\\",\\\"field\\\":\\\"缺口中的 field\\\",\\\"value\\\":\\\"依据材料填写的值（数组型字段用换行分隔多项）\\\",\\\"evidence\\\":\\\"来源材料中的原句依据（≤80 字）\\\"}]}\\nfills 只包含有材料依据的缺口；无依据的缺口不要出现在输出中。\"}]"
+    },
+    "fillMissingDocument": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_DOCUMENT_REQUIRED\",\"message\":\"缺少 document 字段\"}",
+      "llmCalls": "[]"
+    },
+    "fillNodesNotArray": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"nodes\":3}}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_DOCUMENT_REQUIRED\",\"message\":\"缺少 document 字段\"}",
+      "llmCalls": "[]"
+    },
+    "fillUnknownAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"nope\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]}}",
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_ASSET_NOT_FOUND\",\"message\":\"图谱资产不存在：nope\"}",
+      "llmCalls": "[]"
+    },
+    "fillTemplateMissing": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-b\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]}}",
+      "status": 500,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_TEMPLATE_MISSING\",\"message\":\"图谱模板缺失：<work>/data/graphs/org/custom/asset-b/template.json\"}",
+      "llmCalls": "[]"
+    },
+    "fillTemplateCorrupt": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-c\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]}}",
+      "status": 500,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_TEMPLATE_MISSING\",\"message\":\"图谱模板缺失：<work>/data/graphs/org/custom/asset-c/template.json\"}",
+      "llmCalls": "[]"
+    },
+    "fillDocumentCheckedBeforeAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"nope\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_DOCUMENT_REQUIRED\",\"message\":\"缺少 document 字段\"}",
+      "llmCalls": "[]"
+    },
+    "fillLlmUnavailable": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]}}",
+      "status": 503,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_LLM_UNAVAILABLE\",\"message\":\"未配置 LLM API Key\"}",
+      "llmCalls": "[]"
+    },
+    "fillLlmUnavailableNoGapsStillFails": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"张三\",\"description\":\"说明\",\"tags\":\"甲\"}}],\"edges\":[]}}",
+      "status": 503,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_LLM_UNAVAILABLE\",\"message\":\"未配置 LLM API Key\"}",
+      "llmCalls": "[]"
+    },
+    "fillLlmUnavailableTemplateMissingFirst": {
+      "method": "POST",
+      "url": "/api/org-graph/fill-gaps",
+      "requestBody": "{\"asset\":\"asset-b\",\"document\":{\"document_id\":\"qt-doc\",\"nodes\":[{\"id\":\"n1\",\"type\":\"INTENT\",\"properties\":{\"name\":\"\",\"description\":\"待补充\",\"tags\":\"甲\"}},{\"id\":\"n2\",\"type\":\"CAPABILITY\",\"properties\":{\"name\":\"能力乙\",\"owner\":\"\"}}],\"edges\":[{\"id\":\"e1\",\"type\":\"has_child\",\"source\":\"n1\",\"target\":\"n2\",\"properties\":{}}]}}",
+      "status": 500,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_TEMPLATE_MISSING\",\"message\":\"图谱模板缺失：<work>/data/graphs/org/custom/asset-b/template.json\"}",
+      "llmCalls": "[]"
+    }
+  },
+  "caseCounts": {
+    "routes": 33
+  },
+  "llmCallCount": "9",
+  "llmSystems": "[\"你是知识图谱补全专家。严格依据来源材料取证填值，材料中没有依据的缺口直接跳过，绝不编造。只输出单个合法 JSON 对象，不输出任何解释。\"]",
+  "llmOpts": "[\"null\"]"
+}

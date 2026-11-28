@@ -1,0 +1,82 @@
+table	0	General
+table	1	0
+table	2	0.00
+table	3	#,##0
+table	4	#,##0.00
+table	9	0%
+table	10	0.00%
+table	11	0.00E+00
+table	12	# ?/?
+table	13	# ??/??
+table	14	m/d/yy
+table	15	d-mmm-yy
+table	16	d-mmm
+table	17	mmm-yy
+table	18	h:mm AM/PM
+table	19	h:mm:ss AM/PM
+table	20	h:mm
+table	21	h:mm:ss
+table	22	m/d/yy h:mm
+table	37	#,##0 ;(#,##0)
+table	38	#,##0 ;[Red](#,##0)
+table	39	#,##0.00;(#,##0.00)
+table	40	#,##0.00;[Red](#,##0.00)
+table	45	mm:ss
+table	46	[h]:mm:ss
+table	47	mmss.0
+table	48	##0.0E+0
+table	49	@
+table	56	"上午/下午 "hh"時"mm"分"ss"秒 "
+implicit	5	"$"#,##0_);\\("$"#,##0\\)
+implicit	6	"$"#,##0_);[Red]\\("$"#,##0\\)
+implicit	7	"$"#,##0.00_);\\("$"#,##0.00\\)
+implicit	8	"$"#,##0.00_);[Red]\\("$"#,##0.00\\)
+implicit	23	General
+implicit	24	General
+implicit	25	General
+implicit	26	General
+implicit	27	m/d/yy
+implicit	28	m/d/yy
+implicit	29	m/d/yy
+implicit	30	m/d/yy
+implicit	31	m/d/yy
+implicit	32	h:mm:ss
+implicit	33	h:mm:ss
+implicit	34	h:mm:ss
+implicit	35	h:mm:ss
+implicit	36	m/d/yy
+implicit	41	_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)
+implicit	42	_("$"* #,##0_);_("$"* (#,##0);_("$"* "-"_);_(@_)
+implicit	43	_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)
+implicit	44	_("$"* #,##0.00_);_("$"* (#,##0.00);_("$"* "-"??_);_(@_)
+implicit	50	m/d/yy
+implicit	51	m/d/yy
+implicit	52	m/d/yy
+implicit	53	m/d/yy
+implicit	54	m/d/yy
+implicit	55	m/d/yy
+implicit	57	m/d/yy
+implicit	58	m/d/yy
+implicit	59	0
+implicit	60	0.00
+implicit	61	#,##0
+implicit	62	#,##0.00
+implicit	63	"$"#,##0_);\\("$"#,##0\\)
+implicit	64	"$"#,##0_);[Red]\\("$"#,##0\\)
+implicit	65	"$"#,##0.00_);\\("$"#,##0.00\\)
+implicit	66	"$"#,##0.00_);[Red]\\("$"#,##0.00\\)
+implicit	67	0%
+implicit	68	0.00%
+implicit	69	# ?/?
+implicit	70	# ??/??
+implicit	71	m/d/yy
+implicit	72	m/d/yy
+implicit	73	d-mmm-yy
+implicit	74	d-mmm
+implicit	75	mmm-yy
+implicit	76	h:mm
+implicit	77	h:mm:ss
+implicit	78	m/d/yy h:mm
+implicit	79	mm:ss
+implicit	80	[h]:mm:ss
+implicit	81	mmss.0

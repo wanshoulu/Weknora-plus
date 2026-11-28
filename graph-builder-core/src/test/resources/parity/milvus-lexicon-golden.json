@@ -1,0 +1,769 @@
+{
+  "caseCounts": {
+    "lexiconSchema": 3,
+    "lexiconEntity": 18
+  },
+  "lexiconSchema": {
+    "default": {
+      "collectionName": "graph_scene_text_lexicon",
+      "schema": {
+        "autoID": false,
+        "enableDynamicField": false,
+        "fields": [
+          {
+            "fieldName": "pk",
+            "dataType": "VarChar",
+            "isPrimary": true,
+            "elementTypeParams": {
+              "max_length": "200"
+            }
+          },
+          {
+            "fieldName": "graph_id",
+            "dataType": "VarChar",
+            "isPartitionKey": true,
+            "elementTypeParams": {
+              "max_length": "128"
+            }
+          },
+          {
+            "fieldName": "leaf_ref",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "200"
+            }
+          },
+          {
+            "fieldName": "scene_index",
+            "dataType": "Int32"
+          },
+          {
+            "fieldName": "title",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "func_id",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "64"
+            }
+          },
+          {
+            "fieldName": "menu",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "1024"
+            }
+          },
+          {
+            "fieldName": "scene_type",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "64"
+            }
+          },
+          {
+            "fieldName": "desc",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "65535"
+            }
+          },
+          {
+            "fieldName": "rp_aliases",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_recall_terms",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_recall_term_sets",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_negative_examples",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "placeholder_vector",
+            "dataType": "FloatVector",
+            "elementTypeParams": {
+              "dim": "4"
+            }
+          }
+        ]
+      },
+      "indexParams": [
+        {
+          "metricType": "L2",
+          "fieldName": "placeholder_vector",
+          "indexName": "placeholder_idx",
+          "params": {
+            "index_type": "FLAT"
+          }
+        }
+      ],
+      "params": {
+        "numPartitions": 16
+      }
+    },
+    "dimOverride": {
+      "collectionName": "graph_scene_text_lexicon",
+      "schema": {
+        "autoID": false,
+        "enableDynamicField": false,
+        "fields": [
+          {
+            "fieldName": "pk",
+            "dataType": "VarChar",
+            "isPrimary": true,
+            "elementTypeParams": {
+              "max_length": "200"
+            }
+          },
+          {
+            "fieldName": "graph_id",
+            "dataType": "VarChar",
+            "isPartitionKey": true,
+            "elementTypeParams": {
+              "max_length": "128"
+            }
+          },
+          {
+            "fieldName": "leaf_ref",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "200"
+            }
+          },
+          {
+            "fieldName": "scene_index",
+            "dataType": "Int32"
+          },
+          {
+            "fieldName": "title",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "func_id",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "64"
+            }
+          },
+          {
+            "fieldName": "menu",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "1024"
+            }
+          },
+          {
+            "fieldName": "scene_type",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "64"
+            }
+          },
+          {
+            "fieldName": "desc",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "65535"
+            }
+          },
+          {
+            "fieldName": "rp_aliases",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_recall_terms",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_recall_term_sets",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_negative_examples",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "placeholder_vector",
+            "dataType": "FloatVector",
+            "elementTypeParams": {
+              "dim": "8"
+            }
+          }
+        ]
+      },
+      "indexParams": [
+        {
+          "metricType": "L2",
+          "fieldName": "placeholder_vector",
+          "indexName": "placeholder_idx",
+          "params": {
+            "index_type": "FLAT"
+          }
+        }
+      ],
+      "params": {
+        "numPartitions": 16
+      }
+    },
+    "numPartitionsOverride": {
+      "collectionName": "graph_scene_text_lexicon",
+      "schema": {
+        "autoID": false,
+        "enableDynamicField": false,
+        "fields": [
+          {
+            "fieldName": "pk",
+            "dataType": "VarChar",
+            "isPrimary": true,
+            "elementTypeParams": {
+              "max_length": "200"
+            }
+          },
+          {
+            "fieldName": "graph_id",
+            "dataType": "VarChar",
+            "isPartitionKey": true,
+            "elementTypeParams": {
+              "max_length": "128"
+            }
+          },
+          {
+            "fieldName": "leaf_ref",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "200"
+            }
+          },
+          {
+            "fieldName": "scene_index",
+            "dataType": "Int32"
+          },
+          {
+            "fieldName": "title",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "func_id",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "64"
+            }
+          },
+          {
+            "fieldName": "menu",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "1024"
+            }
+          },
+          {
+            "fieldName": "scene_type",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "64"
+            }
+          },
+          {
+            "fieldName": "desc",
+            "dataType": "VarChar",
+            "elementTypeParams": {
+              "max_length": "65535"
+            }
+          },
+          {
+            "fieldName": "rp_aliases",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_recall_terms",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_recall_term_sets",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "rp_negative_examples",
+            "dataType": "Array",
+            "elementDataType": "VarChar",
+            "elementTypeParams": {
+              "max_capacity": "512",
+              "max_length": "512"
+            }
+          },
+          {
+            "fieldName": "placeholder_vector",
+            "dataType": "FloatVector",
+            "elementTypeParams": {
+              "dim": "4"
+            }
+          }
+        ]
+      },
+      "indexParams": [
+        {
+          "metricType": "L2",
+          "fieldName": "placeholder_vector",
+          "indexName": "placeholder_idx",
+          "params": {
+            "index_type": "FLAT"
+          }
+        }
+      ],
+      "params": {
+        "numPartitions": 32
+      }
+    }
+  },
+  "lexiconEntity": {
+    "leafRefFromAnchors": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:node:CATEGORY:mapped",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "QUERY",
+        "desc": "查卡号",
+        "rp_aliases": [
+          "查卡号",
+          "卡号是多少"
+        ],
+        "rp_recall_terms": [
+          "卡号"
+        ],
+        "rp_recall_term_sets": [
+          "查卡号"
+        ],
+        "rp_negative_examples": [
+          "查余额"
+        ],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "leafRefFallback": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "QUERY",
+        "desc": "查卡号",
+        "rp_aliases": [
+          "查卡号",
+          "卡号是多少"
+        ],
+        "rp_recall_terms": [
+          "卡号"
+        ],
+        "rp_recall_term_sets": [
+          "查卡号"
+        ],
+        "rp_negative_examples": [
+          "查余额"
+        ],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "emptyMenu": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:LEAF:nomenu:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:LEAF:nomenu",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "",
+        "menu": "",
+        "scene_type": "DO",
+        "desc": "转账说明",
+        "rp_aliases": [
+          "转账"
+        ],
+        "rp_recall_terms": [],
+        "rp_recall_term_sets": [],
+        "rp_negative_examples": [],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "descFromSceneBlock": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "QUERY",
+        "desc": "场景级说明",
+        "rp_aliases": [],
+        "rp_recall_terms": [],
+        "rp_recall_term_sets": [],
+        "rp_negative_examples": [],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "missingSceneId": {
+      "error": {
+        "message": "词表行缺少 sceneId",
+        "code": "MILVUS_ENTITY_INVALID",
+        "name": "MilvusError"
+      }
+    },
+    "rowNotObject": {
+      "error": {
+        "message": "词表行不是对象",
+        "code": "MILVUS_ENTITY_INVALID",
+        "name": "MilvusError"
+      }
+    },
+    "graphIdTooLong": {
+      "error": {
+        "message": "词表字段超长: pk=ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg:scene:F001:0 field=graph_id 字符=129 字节=129 上限=128",
+        "code": "MILVUS_LEXICON_VALUE_TOO_LONG",
+        "name": "MilvusError",
+        "body": {
+          "pk": "ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg:scene:F001:0",
+          "field": "graph_id",
+          "chars": 129,
+          "bytes": 129,
+          "max": 128
+        }
+      }
+    },
+    "arrayElementTooLong": {
+      "error": {
+        "message": "词表字段超长: pk=org/custom/asset-a/org-graph-v3:scene:F001:0 field=rp_aliases 字符=513 字节=513 上限=512",
+        "code": "MILVUS_LEXICON_VALUE_TOO_LONG",
+        "name": "MilvusError",
+        "body": {
+          "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+          "field": "rp_aliases",
+          "chars": 513,
+          "bytes": 513,
+          "max": 512
+        }
+      }
+    },
+    "duplicatesKept": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "QUERY",
+        "desc": "说明",
+        "rp_aliases": [
+          "查卡号",
+          "查卡号",
+          "卡号"
+        ],
+        "rp_recall_terms": [
+          "卡号",
+          "卡号"
+        ],
+        "rp_recall_term_sets": [
+          "卡号 查询"
+        ],
+        "rp_negative_examples": [],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "emptyArrays": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "DO",
+        "desc": "",
+        "rp_aliases": [],
+        "rp_recall_terms": [],
+        "rp_recall_term_sets": [],
+        "rp_negative_examples": [],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "sceneTypeNotNodeType": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "CANCEL",
+        "desc": "撤销说明",
+        "rp_aliases": [],
+        "rp_recall_terms": [],
+        "rp_recall_term_sets": [],
+        "rp_negative_examples": [],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "termSetsNotSplit": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "QUERY",
+        "desc": "医保定点药店",
+        "rp_aliases": [],
+        "rp_recall_terms": [],
+        "rp_recall_term_sets": [
+          "药店、定点",
+          "医保 定点 药店",
+          "定点,药店"
+        ],
+        "rp_negative_examples": [],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "tooManyElements": {
+      "error": {
+        "message": "词表数组元素个数超限: pk=org/custom/asset-a/org-graph-v3:scene:F001:0 field=rp_aliases 个数=513 上限=512",
+        "code": "MILVUS_LEXICON_ARRAY_TOO_LARGE",
+        "name": "MilvusError",
+        "body": {
+          "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+          "field": "rp_aliases",
+          "size": 513,
+          "max": 512
+        }
+      }
+    },
+    "boundary170Han": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "QUERY",
+        "desc": "说明",
+        "rp_aliases": [],
+        "rp_recall_terms": [],
+        "rp_recall_term_sets": [],
+        "rp_negative_examples": [],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "boundary512Ascii": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "QUERY",
+        "desc": "说明",
+        "rp_aliases": [],
+        "rp_recall_terms": [],
+        "rp_recall_term_sets": [],
+        "rp_negative_examples": [],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "tooLong171Han": {
+      "error": {
+        "message": "词表字段超长: pk=org/custom/asset-a/org-graph-v3:scene:F001:0 field=title 字符=171 字节=513 上限=512",
+        "code": "MILVUS_LEXICON_VALUE_TOO_LONG",
+        "name": "MilvusError",
+        "body": {
+          "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+          "field": "title",
+          "chars": 171,
+          "bytes": 513,
+          "max": 512
+        }
+      }
+    },
+    "tooLong513Ascii": {
+      "error": {
+        "message": "词表字段超长: pk=org/custom/asset-a/org-graph-v3:scene:F001:0 field=title 字符=513 字节=513 上限=512",
+        "code": "MILVUS_LEXICON_VALUE_TOO_LONG",
+        "name": "MilvusError",
+        "body": {
+          "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+          "field": "title",
+          "chars": 513,
+          "bytes": 513,
+          "max": 512
+        }
+      }
+    },
+    "full": {
+      "result": {
+        "pk": "org/custom/asset-a/org-graph-v3:scene:F001:0",
+        "graph_id": "org/custom/asset-a/org-graph-v3",
+        "leaf_ref": "org/custom/asset-a/org-graph-v3:leaf:F001",
+        "scene_index": 0,
+        "title": "查询卡号",
+        "func_id": "F001",
+        "menu": "账户管理",
+        "scene_type": "QUERY",
+        "desc": "查卡号",
+        "rp_aliases": [
+          "查卡号",
+          "卡号是多少"
+        ],
+        "rp_recall_terms": [
+          "卡号"
+        ],
+        "rp_recall_term_sets": [
+          "查卡号"
+        ],
+        "rp_negative_examples": [
+          "查余额"
+        ],
+        "placeholder_vector": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

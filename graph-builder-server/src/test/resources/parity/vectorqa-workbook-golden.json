@@ -1,0 +1,207 @@
+{
+  "generator": "dump-vectorqa.js",
+  "phase": "V2b",
+  "fixedNow": "2026-11-11T01:02:03.456Z",
+  "fixedMillis": 1794358923456,
+  "fixtureDir": "graph-builder-server/src/test/resources/fixtures",
+  "readWorkbookSource": "function readWorkbook(buffer) {\n  const wb = XLSX.read(buffer, { type: 'buffer' });\n  const sheets = wb.SheetNames.map((name) => {\n    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });\n    return { name, headers: (aoa[0] || []).map((v) => String(v).trim()), rows: aoa.slice(1) };\n  });\n  return { sheets };\n}\n",
+  "routeMagicGuardSource": "  if (ext === '.xlsx' && !buffer.subarray(0, 4).equals(XLSX_MAGIC)) throw fail('VECTOR_QA_PARSE_FAILED', '不是有效的 xlsx 文件');\n",
+  "routeDispatchSource": "    return ext === '.csv' ? readCsv(buffer) : readWorkbook(buffer);\n",
+  "firstByteBufferSource": "\t\tcase 'buffer': return [f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]];\n",
+  "readSyncDispatchSource": "\tswitch((n = firstbyte(d, o))[0]) {\n\t\tcase 0xD0: if(n[1] === 0xCF && n[2] === 0x11 && n[3] === 0xE0 && n[4] === 0xA1 && n[5] === 0xB1 && n[6] === 0x1A && n[7] === 0xE1) return read_cfb(CFB.read(d, o), o); break;\n\t\tcase 0x09: if(n[1] <= 0x08) return parse_xlscfb(d, o); break;\n\t\tcase 0x3C: return parse_xlml(d, o);\n\t\tcase 0x49:\n\t\t\tif(n[1] === 0x49 && n[2] === 0x2a && n[3] === 0x00) throw new Error(\"TIFF Image File is not a spreadsheet\");\n\t\t\tif(n[1] === 0x44) return read_wb_ID(d, o);\n\t\t\tbreak;\n\t\tcase 0x54: if(n[1] === 0x41 && n[2] === 0x42 && n[3] === 0x4C) return DIF.to_workbook(d, o); break;\n\t\tcase 0x50: return (n[1] === 0x4B && n[2] < 0x09 && n[3] < 0x09) ? read_zip(d, o) : read_prn(data, d, o, str);\n\t\tcase 0xEF: return n[3] === 0x3C ? parse_xlml(d, o) : read_prn(data, d, o, str);\n\t\tcase 0xFF:\n\t\t\tif(n[1] === 0xFE) { return read_utf16(d, o); }\n\t\t\telse if(n[1] === 0x00 && n[2] === 0x02 && n[3] === 0x00) return WK_.to_workbook(d, o);\n\t\t\tbreak;\n\t\tcase 0x00:\n\t\t\tif(n[1] === 0x00) {\n\t\t\t\tif(n[2] >= 0x02 && n[3] === 0x00) return WK_.to_workbook(d, o);\n\t\t\t\tif(n[2] === 0x00 && (n[3] === 0x08 || n[3] === 0x09)) return WK_.to_workbook(d, o);\n\t\t\t}\n\t\t\tbreak;\n\t\tcase 0x03: case 0x83: case 0x8B: case 0x8C: return DBF.to_workbook(d, o);\n\t\tcase 0x7B: if(n[1] === 0x5C && n[2] === 0x72 && n[3] === 0x74) return RTF.to_workbook(d, o); break;\n\t\tcase 0x0A: case 0x0D: case 0x20: return read_plaintext_raw(d, o);\n\t\tcase 0x89: if(n[1] === 0x50 && n[2] === 0x4E && n[3] === 0x47) throw new Error(\"PNG Image File is not a spreadsheet\"); break;\n\t}\n\tif(DBF_SUPPORTED_VERSIONS",
+  "jsonRowRawPickSource": "\t\t\t\trow[hdr[C]] = raw && (val.t !== \"n\" || (val.t === \"n\" && o.rawNumbers !== false)) ? v : format_cell(val,v,o);\n",
+  "jsonRowDefvalSource": "\t\t\tif(defval === undefined) continue;\n\t\t\tif(hdr[C] != null) { row[hdr[C]] = defval; }\n\t\t\tcontinue;\n",
+  "jsonRowErrorSource": "\t\t\tcase 'e': v = (v == 0 ? null : void 0); break;\n",
+  "jsonRowBlankrowsSource": "\t\tif((row.isempty === false) || (header === 1 ? o.blankrows !== false : !!o.blankrows)) out[outi++] = row.row;\n",
+  "sheetToJsonNoRefSource": "\tif(sheet == null || sheet[\"!ref\"] == null) return [];\n",
+  "headerTrimSource": "headers: (aoa[0] || []).map((v) => String(v).trim()), rows: aoa.slice(1) }",
+  "dsvTypeGuessSource": "\t\t\telse if(s == \"TRUE\") { cell.t = 'b'; cell.v = true; }\n\t\t\telse if(s == \"FALSE\") { cell.t = 'b'; cell.v = false; }\n\t\t\telse if(!isNaN(v = fuzzynum(s))) { cell.t = 'n'; if(o.cellText !== false) cell.w = s; cell.v = v; }\n\t\t\telse if(!isNaN(fuzzydate(s).getDate()) || _re && s.match(_re)) {\n\t\t\t\tcell.z = o.dateNF || table_fmt[14];\n\t\t\t\tvar k = 0;\n\t\t\t\tif(_re && s.match(_re)){ s=dateNF_fix(s, o.dateNF, (s.match(_re)||[])); k=1; }\n\t\t\t\tif(o.cellDates) { cell.t = 'd'; cell.v = parseDate(s, k); }\n\t\t\t\telse { cell.t = 'n'; cell.v = datenum(parseDate(s, k)); }\n\t\t\t\tif(o.cellText !== false) cell.w = SSF_format(cell.z, cell.v instanceof Date ? datenum(cell.v):cell.v);\n\t\t\t\tif(!o.cellNF) delete cell.z;\n\t\t\t} else {\n\t\t\t\tcell.t = 's';\n\t\t\t\tcell.v = s;\n\t\t\t}\n",
+  "setTextArrSource": "\tfunction set_text_arr(data, arr, R, C, o) {\n\t\tif(o.raw) arr[R][C] = data;\n\t\telse if(data === \"\"){/* empty */}\n\t\telse if(data === 'TRUE') arr[R][C] = true;\n\t\telse if(data === 'FALSE') arr[R][C] = false;\n\t\telse if(!isNaN(fuzzynum(data))) arr[R][C] = fuzzynum(data);\n\t\telse if(!isNaN(fuzzydate(data).getDate())) arr[R][C] = parseDate(data);\n\t\telse arr[R][C] = data;\n\t}\n",
+  "dimRegexSource": "var dimregex = /\"(\\w*:\\w*)\"/;\n",
+  "dimWindowSource": "\t\tvar ref = data1.slice(ridx,ridx+50).match(dimregex);\n\t\tif(ref) parse_ws_xml_dim(s, ref[1]);\n",
+  "dimValiditySource": "function parse_ws_xml_dim(ws, s) {\n\tvar d = safe_decode_range(s);\n\tif(d.s.r<=d.e.r && d.s.c<=d.e.c && d.s.r>=0 && d.s.c>=0) ws[\"!ref\"] = encode_range(d);\n}\n",
+  "xlsx": {
+    "readWorkbookSampleTree": {
+      "args": "{\"fixture\":\"sample-tree.xlsx\",\"note\":\"两张表、CJK、引号与逗号：ID 直连建树的典型语料\"}",
+      "result": "{\"sheets\":[{\"name\":\"功能树\",\"headers\":[\"功能ID\",\"功能名称\",\"上级功能ID\",\"业务功能说明/描述\"],\"rows\":[[\"10001\",\"余额查询\",\"10000\",\"客户可以在手机银行上查询账户余额\"],[\"10002\",\"明细查询\",\"10000\",\"按日期区间查询交易明细\"],[\"10003\",\"转账,汇款\",\"10000\",\"含\\\"同行\\\"与跨行两种\"],[\"10004\",\"定期存款\",\"10001\",\"说明里带换行\\n第二行\"],[10005,\"数字ID\",10000,\"这一行的 ID 是数字而不是字符串\"]]},{\"name\":\"关系\",\"headers\":[\"功能ID\",\"相同功能id\",\"关系类型\"],\"rows\":[[\"10001\",\"10002\",\"相似\"],[\"10003\",\"10004\",\"包含\"]]}]}"
+    },
+    "readWorkbookSampleFormats": {
+      "args": "{\"fixture\":\"sample-formats.xlsx\",\"note\":\"41 种数字格式 × 6 个值：raw 模式下 numFmt **完全不参与**，全是原始序列号/数值\"}",
+      "result": "{\"sheets\":[{\"name\":\"格式\",\"headers\":[\"格式\",\"1234.5678\",\"0.145\",\"-2500.25\",\"45000.5\",\"0\",\"60\"],\"rows\":[[\"General\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.00\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"#,##0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"#,##0.00\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"\\\"$\\\"#,##0_);(\\\"$\\\"#,##0)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"\\\"$\\\"#,##0_);[Red](\\\"$\\\"#,##0)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"\\\"$\\\"#,##0.00_);(\\\"$\\\"#,##0.00)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"\\\"$\\\"#,##0.00_);[Red](\\\"$\\\"#,##0.00)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0%\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.00%\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.00E+00\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.0E+0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"##0.0E+0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"# ?/?\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"# ??/??\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"m/d/yy\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"d-mmm-yy\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"d-mmm\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"mmm-yy\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"m/d/yy h:mm\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"h:mm AM/PM\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"h:mm:ss AM/PM\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"h:mm\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"h:mm:ss\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"mm:ss\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"[h]:mm:ss\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"mm:ss.0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"(#,##0_);(#,##0)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"(#,##0_);[Red](#,##0)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"(#,##0.00_);(#,##0.00)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"(#,##0.00_);[Red](#,##0.00)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"_(* #,##0_);_(* (#,##0);_(* \\\"-\\\"_);_(@_)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"_(\\\"$\\\"* #,##0_);_(\\\"$\\\"* (#,##0);_(\\\"$\\\"* \\\"-\\\"_);_(@_)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"#,##0.00_)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.00_)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"#,##0,, \\\"M\\\"\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"@\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"yyyy\\\"年\\\"m\\\"月\\\"d\\\"日\\\"\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"yyyy-mm-dd hh:mm:ss\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"[<100]\\\"低\\\";[>=100]\\\"高\\\"\",1234.5678,0.145,-2500.25,45000.5,0,60]]}]}"
+    },
+    "readWorkbookSampleEdge": {
+      "args": "{\"fixture\":\"sample-edge.xlsx\",\"note\":\"错误格（#NULL! → JSON null，其余 → defval）/ 只有公式没缓存值（整格丢弃）/ 超长单元格 / 空表 / 隐藏行列\"}",
+      "result": "{\"sheets\":[{\"name\":\"错误单元格\",\"headers\":[\"错误码\",\"渲染\"],\"rows\":[[null,0],[\"\",7],[\"\",15],[\"\",23],[\"\",29],[\"\",36],[\"\",42],[\"\",43]]},{\"name\":\"公式\",\"headers\":[\"公式\",\"缓存值\",\"渲染\"],\"rows\":[[2,2,\"数值公式\"],[\"a,bc\",2000,\"含逗号的公式结果\"],[\"\",0.145,\"只有公式没有缓存值（读回后整格消失）\"]]},{\"name\":\"缺格与超长\",\"headers\":[\"A\",\"B\",\"C\",\"D\"],\"rows\":[[\"1\",\"\",\"3\",\"\"],[\"\",\"\",\"\",\"4\"],[\"很长的单元格\",\"\",\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"\"]]},{\"name\":\"空表\",\"headers\":[],\"rows\":[]},{\"name\":\"隐藏行列\",\"headers\":[\"可见列\",\"第二列\",\"隐藏列\"],\"rows\":[[\"r1\",\"a\",\"x\"],[\"r2\",\"b\",\"y\"],[\"r3\",\"c\",\"z\"],[\"r4\",\"d\",\"w\"]]}]}"
+    },
+    "readWorkbookSampleNoDim": {
+      "args": "{\"fixture\":\"sample-nodim.xlsx\",\"note\":\"每张表都没有 <dimension> ⇒ 走 SheetJS 的 refguess 包围盒\"}",
+      "result": "{\"sheets\":[{\"name\":\"偏移\",\"headers\":[\"功能ID\",\"功能名称\",\"上级功能ID\"],\"rows\":[[\"30001\",\"\",\"30000\"],[\"\",\"\",\"\"],[30002,\"最后一行\",\"\"]]},{\"name\":\"常规\",\"headers\":[\"编号\",\"备注\"],\"rows\":[[\"1\",\"常规 A1 起\"]]}]}"
+    },
+    "readWorkbookSampleDate1904KeepsSerial": {
+      "args": "{\"fixture\":\"sample-date1904.xlsx\",\"note\":\"date1904 在 raw 模式下**不可观察**：序列号原样输出（1904 只影响 cell.w）\"}",
+      "result": "{\"sheets\":[{\"name\":\"格式\",\"headers\":[\"格式\",\"1234.5678\",\"0.145\",\"-2500.25\",\"45000.5\",\"0\",\"60\"],\"rows\":[[\"General\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.00\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"#,##0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"#,##0.00\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"\\\"$\\\"#,##0_);(\\\"$\\\"#,##0)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"\\\"$\\\"#,##0_);[Red](\\\"$\\\"#,##0)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"\\\"$\\\"#,##0.00_);(\\\"$\\\"#,##0.00)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"\\\"$\\\"#,##0.00_);[Red](\\\"$\\\"#,##0.00)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0%\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.00%\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.00E+00\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.0E+0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"##0.0E+0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"# ?/?\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"# ??/??\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"m/d/yy\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"d-mmm-yy\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"d-mmm\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"mmm-yy\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"m/d/yy h:mm\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"h:mm AM/PM\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"h:mm:ss AM/PM\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"h:mm\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"h:mm:ss\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"mm:ss\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"[h]:mm:ss\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"mm:ss.0\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"(#,##0_);(#,##0)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"(#,##0_);[Red](#,##0)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"(#,##0.00_);(#,##0.00)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"(#,##0.00_);[Red](#,##0.00)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"_(* #,##0_);_(* (#,##0);_(* \\\"-\\\"_);_(@_)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"_(\\\"$\\\"* #,##0_);_(\\\"$\\\"* (#,##0);_(\\\"$\\\"* \\\"-\\\"_);_(@_)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"#,##0.00_)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"0.00_)\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"#,##0,, \\\"M\\\"\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"@\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"yyyy\\\"年\\\"m\\\"月\\\"d\\\"日\\\"\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"yyyy-mm-dd hh:mm:ss\",1234.5678,0.145,-2500.25,45000.5,0,60],[\"[<100]\\\"低\\\";[>=100]\\\"高\\\"\",1234.5678,0.145,-2500.25,45000.5,0,60]]}]}"
+    },
+    "readWorkbookSampleLegacyXls": {
+      "args": "{\"fixture\":\"sample-legacy.xls\",\"note\":\"BIFF8 与 xlsx 同一条路、同一种产物形状\"}",
+      "result": "{\"sheets\":[{\"name\":\"旧表\",\"headers\":[\"功能ID\",\"功能名称\",\"金额\",\"占比\"],\"rows\":[[\"20001\",\"旧系统功能\",1500.5,0.25],[\"20002\",\"第二行,带逗号\",-30,1]]},{\"name\":\"附表\",\"headers\":[\"编号\",\"备注\"],\"rows\":[[\"1\",\"BIFF8\"]]}]}"
+    },
+    "readWorkbookSampleCorruptXlsxThrows": {
+      "args": "{\"fixture\":\"sample-corrupt.xlsx\",\"note\":\"截断的 ZIP：Node 抛「Unsupported ZIP file」（底层库措辞，Java 侧只比「抛了没有」）\"}",
+      "throws": {
+        "name": "Error",
+        "message": "Unsupported ZIP file"
+      }
+    },
+    "readWorkbookSampleLargeProjection": {
+      "args": "{\"fixture\":\"sample-large.xlsx\",\"note\":\"2005 行大表，只比投影：表名 / 表头 / 行数 / 首末行 / summarizeSheets 摘要\"}",
+      "result": "{\"sheetCount\":1,\"names\":[\"功能树\"],\"headers\":[\"功能ID\",\"功能名称\",\"上级功能ID\",\"业务功能说明/描述\"],\"rowCount\":2005,\"firstRow\":[\"10001\",\"功能1\",\"10000\",\"说明1\"],\"secondRow\":[\"10002\",\"功能2\",\"10001\",\"说明2\"],\"lastRow\":[\"12005\",\"功能2005\",\"12004\",\"说明2005\"],\"summary\":[{\"name\":\"功能树\",\"headers\":[\"功能ID\",\"功能名称\",\"上级功能ID\",\"业务功能说明/描述\"],\"rowCount\":2005}]}"
+    },
+    "readWorkbookNumericKindsKeepsRawTypes": {
+      "args": "{\"fixture\":\"vq-numbers.xlsx\",\"note\":\"raw 默认 true ⇒ 数字是 JSON 数字、布尔是布尔；-0 经 JSON.stringify 丢符号位成 0；9007199254740993 在写盘时就已丢精度；文本 \\\"1\\\" / \\\"TRUE\\\" **不会**被猜成数字\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"n1\",\"n2\",\"n3\",\"n4\",\"b1\",\"b2\",\"s1\"],\"rows\":[[0,1e+21,1e-7,0.30000000000000004,true,false,\"1\"],[1.2345678901234568e+29,1.7976931348623157e+308,5e-324,9007199254740992,45306.33383101852,-1e+21,\"TRUE\"]]}]}"
+    },
+    "readWorkbookHeaderRowStringifiedAndTrimmed": {
+      "args": "{\"fixture\":\"vq-headers.xlsx\",\"note\":\"表头是 String(v).trim() 作用在 **raw 值**上：1 → \\\"1\\\"、true → \\\"true\\\"；null 在 aoa_to_sheet 里根本不落格子 ⇒ 走 defval 成 \\\"\\\"（不是 \\\"null\\\"）；JS trim 吃 U+00A0\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"1\",\"2.5\",\"true\",\"false\",\"\",\"pad\",\"nbsp\",\"line\\nbreak\"],\"rows\":[[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\"]]}]}"
+    },
+    "readWorkbookDataRowNotTrimmed": {
+      "args": "{\"fixture\":\"vq-datarow.xlsx\",\"note\":\"数据行**不 trim**：前后空格、U+00A0、换行、引号原样保留\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"h\"],\"rows\":[[\"  spaced  \"],[\" nbsp \"],[\"line\\nbreak\"],[\"\\\"quoted\\\"\"]]}]}"
+    },
+    "readWorkbookShortRowsPaddedToRangeWidth": {
+      "args": "{\"fixture\":\"vq-shortrows.xlsx\",\"note\":\"!ref 的宽度决定行长：短行用 defval \\\"\\\" 补齐\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"a\",\"b\",\"c\"],\"rows\":[[1,\"\",\"\"],[1,2,\"\"],[1,2,3]]}]}"
+    },
+    "readWorkbookBlankRowInsideRangeKept": {
+      "args": "{\"fixture\":\"vq-blankrow.xlsx\",\"note\":\"blankrows 默认不是 false ⇒ 范围内的空行照样出一行（全是 defval \\\"\\\"）\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"a\",\"b\"],\"rows\":[[1,2],[\"\",\"\"],[3,4]]}]}"
+    },
+    "readWorkbookRefWithoutCellsIsAllEmpty": {
+      "args": "{\"fixture\":\"vq-nocells.xlsx\",\"note\":\"!ref 指到一格都没有的区域 ⇒ headers [\\\"\\\",\\\"\\\"]、rows [[\\\"\\\",\\\"\\\"]]\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"\",\"\"],\"rows\":[[\"\",\"\"]]}]}"
+    },
+    "readWorkbookRefPointingAwayFromCells": {
+      "args": "{\"fixture\":\"vq-refaway.xlsx\",\"note\":\"!ref 与实际格子**错位**时以 !ref 为准：读到的全是不存在的格子 ⇒ 全 \\\"\\\"\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"\",\"\"],\"rows\":[[\"\",\"\"]]}]}"
+    },
+    "readWorkbookSheetWithoutRefHasNoHeaders": {
+      "args": "{\"fixture\":\"vq-noref.xlsx\",\"note\":\"没有 !ref 的空表 ⇒ { name, headers: [], rows: [] }（sheet_to_json 的第一行短路）\"}",
+      "result": "{\"sheets\":[{\"name\":\"Empty\",\"headers\":[],\"rows\":[]},{\"name\":\"Has\",\"headers\":[\"a\"],\"rows\":[[1]]}]}"
+    },
+    "readWorkbookFormulaCachedValueWins": {
+      "args": "{\"fixture\":\"vq-formulas.xlsx\",\"note\":\"有缓存值取缓存值（n/s/b 各一例）；**只有 <f> 没有 <v>** 的那格 SheetJS 读回后整格丢弃 ⇒ defval \\\"\\\"\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"f1\",\"f2\",\"f3\",\"f4\"],\"rows\":[[0,\"\",\"xy\",true]]}]}"
+    },
+    "readWorkbookErrorCodeCells": {
+      "args": "{\"fixture\":\"vq-errors.xlsx\",\"note\":\"v = (v == 0 ? null : undefined)：只有 #NULL!（码 0）落 JSON null，其余 7 个码落 defval \\\"\\\"\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"e0\",\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\",\"e7\"],\"rows\":[[null,\"\",\"\",\"\",\"\",\"\",\"\",\"\"]]}]}"
+    },
+    "readWorkbookNanCellBecomesJsonNull": {
+      "args": "{\"fixture\":\"vq-nan.xlsx\",\"note\":\"NaN 写进 <v>NaN</v> 读回还是 NaN；NaN == null 为假 ⇒ 原样进 row，JSON.stringify(NaN) = null\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"a\",\"b\"],\"rows\":[[null,1]]}]}"
+    },
+    "readWorkbookDateSerialNotFormatted": {
+      "args": "{\"fixture\":\"vq-dates.xlsx\",\"note\":\"显式 numFmt（z）也不影响 raw 取值 ⇒ SSF 整段不参与（与 2D-2 的 sheet_to_csv 出口相反）\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"d1\",\"d2\",\"d3\"],\"rows\":[[45306.33383101852,45306,0.5]]}]}"
+    },
+    "readWorkbookTextLikeCellsStayStrings": {
+      "args": "{\"fixture\":\"vq-textlike.xlsx\",\"note\":\"xlsx 里 t=\\\"s\\\" 的格子永远是字符串：\\\"007\\\" 不会变成 7（前导零风险由 texts.js 的告警负责）\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"a\",\"b\",\"c\",\"d\",\"e\"],\"rows\":[[\"007\",\"1e5\",\"  12  \",\"中文值\",\"\"]]}]}"
+    },
+    "readWorkbookMultiSheetOrderAndNames": {
+      "args": "{\"fixture\":\"vq-multisheet.xlsx\",\"note\":\"SheetNames 的顺序就是产物顺序；表名**原样**（不 trim、不去空格）\"}",
+      "result": "{\"sheets\":[{\"name\":\"第一张\",\"headers\":[\"a\"],\"rows\":[[1]]},{\"name\":\"Second\",\"headers\":[\"b\"],\"rows\":[[2]]},{\"name\":\" 前后空格 \",\"headers\":[\"c\"],\"rows\":[[3]]}]}"
+    },
+    "readWorkbookHiddenRowsAndColumnsKept": {
+      "args": "{\"fixture\":\"vq-hidden.xlsx\",\"note\":\"路由没传 skipHidden ⇒ 隐藏行列照样进结果（POI 提供了跳过的 API，这里刻意不用）\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"a\",\"b\",\"c\"],\"rows\":[[1,2,3],[4,5,6]]}]}"
+    },
+    "readWorkbookHeaderRawValuesStringified": {
+      "args": "{\"fixture\":\"vq-headerraw.xlsx\",\"note\":\"表头行本身是错误格 / NaN / 布尔 / 1e21 / -0 ⇒ String(rawV).trim() 的六种输入：#NULL! 的 null → \\\"null\\\"（**不是** \\\"\\\"），其余错误码走 defval → \\\"\\\"，NaN → \\\"NaN\\\"，1e21 → \\\"1e+21\\\"\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"null\",\"\",\"NaN\",\"true\",\"1e+21\",\"0\",\"0.5\"],\"rows\":[[0,0,0,0,0,0,0]]}]}"
+    },
+    "readWorkbookBiff8SameShape": {
+      "args": "{\"fixture\":\"vq-legacy.xls\",\"note\":\".xls（BIFF8）与 xlsx 同形：数字仍是数字、布尔仍是布尔\"}",
+      "result": "{\"sheets\":[{\"name\":\"S\",\"headers\":[\"a\",\"b\",\"c\"],\"rows\":[[1,true,\"x\"]]}]}"
+    },
+    "readWorkbookChainWithSummarizeAndGetSheet": {
+      "args": "{\"fixture\":\"vq-chain.xlsx\",\"note\":\"readWorkbook → summarizeSheets → getSheet 的三段链路：摘要里 headers 过滤掉空串、只有 rowCount 没有 rows；getSheet 按名精确匹配、找不到返回 null\"}",
+      "result": "{\"summary\":[{\"name\":\"功能树\",\"headers\":[\"功能ID\",\"功能名称\"],\"rowCount\":2},{\"name\":\"关系表\",\"headers\":[\"from\",\"to\"],\"rowCount\":1}],\"found\":{\"name\":\"关系表\",\"headers\":[\"from\",\"to\"],\"rows\":[[\"A1\",\"A2\"]]},\"missingIsNull\":true}"
+    },
+    "readWorkbookCsvBytesFallsBackToDsvWithTypes": {
+      "args": "{\"bytes\":[97,44,98,44,99,10,49,44,84,82,85,69,44,120,10],\"note\":\"首字节 0x61 不在任何魔数上 ⇒ read_prn 的 DSV 回落，且**带类型猜测**（1 → 数字、TRUE → 布尔）：与 C 段 readCsv 的全字符串口径相反\"}",
+      "result": "{\"sheets\":[{\"name\":\"Sheet1\",\"headers\":[\"a\",\"b\",\"c\"],\"rows\":[[1,true,\"x\"]]}]}"
+    },
+    "readWorkbookTsvBytesSniffsTab": {
+      "args": "{\"bytes\":[97,9,98,10,49,9,50,10],\"note\":\"分隔符嗅探在回落支里同样生效\"}",
+      "result": "{\"sheets\":[{\"name\":\"Sheet1\",\"headers\":[\"a\",\"b\"],\"rows\":[[1,2]]}]}"
+    },
+    "readWorkbookBomCsvBytesStripsBom": {
+      "args": "{\"bytes\":[239,187,191,97,44,98,10,49,44,50,10],\"note\":\"0xEF 且第 4 字节不是 0x3C ⇒ 仍走 read_prn，BOM 由 prn_to_sheet 剥掉\"}",
+      "result": "{\"sheets\":[{\"name\":\"Sheet1\",\"headers\":[\"a\",\"b\"],\"rows\":[[1,2]]}]}"
+    },
+    "readWorkbookHtmlBytesParsesTable": {
+      "args": "{\"bytes\":[60,116,97,98,108,101,62,60,116,114,62,60,116,100,62,97,60,47,116,100,62,60,47,116,114,62,60,116,114,62,60,116,100,62,49,60,47,116,100,62,60,47,116,114,62,60,47,116,97,98,108,101,62],\"note\":\"0x3C ⇒ parse_xlml；opening 里有 <table> ⇒ html_to_workbook **成功**（C 段同名分支是找不到 table 才抛）\"}",
+      "result": "{\"sheets\":[{\"name\":\"Sheet1\",\"headers\":[\"a\"],\"rows\":[[1]]}]}"
+    },
+    "readWorkbookXlmlBytesYieldsNoSheets": {
+      "args": "{\"bytes\":[60,63,120,109,108,32,118,101,114,115,105,111,110,61,34,49,46,48,34,63,62,10,60,87,111,114,107,98,111,111,107,32,120,109,108,110,115,61,34,117,114,110,58,115,99,104,101,109,97,115,45,109,105,99,114,111,115,111,102,116,45,99,111,109,58,111,102,102,105,99,101,58,115,112,114,101,97,100,115,104,101,101,116,34,62,60,47,87,111,114,107,98,111,111,107,62],\"note\":\"合法 XLML 但没有 Worksheet ⇒ { sheets: [] }（**空数组**，不是抛）\"}",
+      "result": "{\"sheets\":[]}"
+    },
+    "readWorkbookUtf16BytesDecoded": {
+      "args": "{\"bytes\":[255,254,97,0,44,0,98,0,10,0,49,0,44,0,50,0,10,0],\"note\":\"0xFF 0xFE ⇒ read_utf16 解码后同样走 DSV\"}",
+      "result": "{\"sheets\":[{\"name\":\"Sheet1\",\"headers\":[\"a\",\"b\"],\"rows\":[[1,2]]}]}"
+    },
+    "readWorkbookPdfBytesReadAsPrn": {
+      "args": "{\"fixture\":\"sample.pdf\",\"note\":\"PDF 不是任何已知魔数 ⇒ 被当 PRN 文本读进来（每行按第一个空格切首列，其余按 10 字符宽切）\"}",
+      "result": "{\"sheets\":[{\"name\":\"Sheet1\",\"headers\":[\"%PDF-1.4\",\"\"],\"rows\":[[\"1 0 obj\",\"\"],[\"<< /Type /Catalog /Pages 2 0 R >>\",\"\"],[\"endobj\",\"\"],[\"2 0 obj\",\"\"],[\"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>\",\"\"],[\"endobj\",\"\"],[\"3 0 obj\",\"\"],[\"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>\",\"\"],[\"endobj\",\"\"],[\"4 0 obj\",\"\"],[\"<< /Length 201 >>\",\"\"],[\"stream\",\"\"],[\"BT /F1 14 Tf 72 720 Td (Chapter 1 Overview) Tj ET\",\"\"],[\"BT /F1 11 Tf 72 696 Td (The customer can query the account balance.) Tj ET\",\"\"],[\"BT /F1 11 Tf 72 680 Td (Line with a comma\",\" a quote and 10001 numbers.) Tj ET\"],[\"endstream\",\"\"],[\"endobj\",\"\"],[\"5 0 obj\",\"\"],[\"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>\",\"\"],[\"endobj\",\"\"],[\"6 0 obj\",\"\"],[\"<< /Length 67 >>\",\"\"],[\"stream\",\"\"],[\"BT /F1 11 Tf 72 720 Td (Second page: transfer feature 10002.) Tj ET\",\"\"],[\"endstream\",\"\"],[\"endobj\",\"\"],[\"7 0 obj\",\"\"],[\"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\",\"\"],[\"endobj\",\"\"],[\"xref\",\"\"],[36739.000497685185,\"\"],[\"0000000000 65535 f \",\"\"],[\"0000000009 00000 n \",\"\"],[\"0000000058 00000 n \",\"\"],[\"0000000121 00000 n \",\"\"],[\"0000000247 00000 n \",\"\"],[\"0000000499 00000 n \",\"\"],[\"0000000625 00000 n \",\"\"],[\"0000000742 00000 n \",\"\"],[\"trailer\",\"\"],[\"<< /Size 8 /Root 1 0 R >>\",\"\"],[\"startxref\",\"\"],[839,\"\"],[\"%%EOF\",\"\"]]}]}"
+    },
+    "readWorkbookDocxBytesThrows": {
+      "args": "{\"fixture\":\"sample.docx\",\"note\":\"docx 也是 zip，但没有 xl/workbook.xml ⇒ Node 抛「Could not find workbook」（库措辞，只比「抛了没有」）\"}",
+      "throws": {
+        "name": "Error",
+        "message": "Could not find workbook"
+      }
+    },
+    "readWorkbookEmptyBufferSingleEmptyHeader": {
+      "args": "{\"bytes\":[],\"note\":\"空 Buffer ⇒ firstbyte 全是 undefined，分发落到 read_prn ⇒ 单表 Sheet1、headers [\\\"\\\"]\"}",
+      "result": "{\"sheets\":[{\"name\":\"Sheet1\",\"headers\":[\"\"],\"rows\":[]}]}"
+    },
+    "readWorkbookNullThrows": {
+      "args": "{\"nonString\":null,\"note\":\"null 不是 Buffer ⇒ firstbyte 里 f[0] 读不到属性，抛 TypeError（Java 侧签名是 byte[]，用 NPE 对位）\"}",
+      "throws": {
+        "name": "TypeError",
+        "message": "Cannot read properties of null (reading '0')"
+      }
+    },
+    "readCsvOnXlsxBytesThrows": {
+      "args": "{\"fixture\":\"sample-tree.xlsx\",\"note\":\"Buffer→utf8 字符串→bstrify 的往返把 deflate 流打烂 ⇒ Node 抛「Bad compressed size」（库措辞）\"}",
+      "throws": {
+        "name": "Error",
+        "message": "Bad compressed size: 0 != 54667068"
+      }
+    },
+    "readCsvOnCorruptXlsxBytesThrows": {
+      "args": "{\"fixture\":\"sample-corrupt.xlsx\",\"note\":\"截断 ZIP ⇒ Node 抛「Unsupported ZIP file」，与 readWorkbook 同一句\"}",
+      "throws": {
+        "name": "Error",
+        "message": "Unsupported ZIP file"
+      }
+    },
+    "readCsvOnDocxBytesThrows": {
+      "args": "{\"fixture\":\"sample.docx\",\"note\":\"docx 的压缩方式 SheetJS 不认 ⇒ 抛「Unsupported ZIP Compression method NaN」\"}",
+      "throws": {
+        "name": "Error",
+        "message": "Unsupported ZIP Compression method NaN"
+      }
+    },
+    "readCsvOnLegacyXlsBytesProjection": {
+      "args": "{\"fixture\":\"sample-legacy.xls\",\"projection\":\"readCsvXls\",\"note\":\"CFB 支 Node **成功**了，但产物是 UTF-8 往返后的乱码（20KB 量级）⇒ 只记投影。转交 POI 会得到**干净**的解析结果，与这份乱码不同 ⇒ 同样是分叉，且更远离 Node\"}",
+      "result": "{\"sheetCount\":1,\"name\":\"Sheet1\",\"headerCount\":4,\"rowCount\":16,\"firstHeaderLength\":28,\"asciiOnly\":false}"
+    }
+  },
+  "caseCounts": {
+    "xlsx": 40,
+    "total": 40
+  }
+}

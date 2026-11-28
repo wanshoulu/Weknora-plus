@@ -1,0 +1,220 @@
+# graph-builder Java 服务配置。
+# 环境变量名沿用 Node 版（对照表见 GraphBuilderProperties 类注释），
+# 但 ⚠ **Spring Boot 不读 .env**：下面这些 ${VAR:default} 只从
+# 「命令行 --key=value ＞ -D 系统属性 ＞ 真环境变量 ＞ config/config.yml」这几个来源解析。
+# 想复用 Node 那份 .env，得由外部把它灌进环境（docker run --env-file /
+# systemd EnvironmentFile= / `set -a; source .env; set +a` 后再 exec java）。
+# 独立部署推荐直接写 config/config.yml，见下面 spring.config.import 与 config/config.yml.example。
+server:
+  port: ${PORT:3000}
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+  tomcat:
+    # 返回 413 之后仍要把客户端剩余请求体吞掉，否则连接被 RST、前端拿不到错误体
+    max-swallow-size: -1
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  # 外置配置：config/config.yml（相对**进程工作目录**）存在就加载，不存在也不报错。
+  # 用法见 config/config.yml.example —— 拷一份成 config/config.yml，每套部署环境写自己的值。
+  # ⚠ Spring Boot 默认只扫 config/application.yml，config.yml 这个名字必须靠这条 import 才生效。
+  # ⚠ 宿主以 starter 方式集成时这条 import 同样生效（宿主 cwd 下若有 config/config.yml 会被读进来）；
+  #   optional: 保证没这个文件时零影响，宿主嫌多余可在自己的配置里覆盖 spring.config.import。
+  config:
+    import: "optional:file:config/config.yml"
+  application:
+    name: graph-builder
+  # 纯 API 服务：不托管前端产物（前端仍由 Node 版 / nginx / 宿主平台提供）。
+  # 关掉静态资源映射，未匹配路径才会走 GlobalExceptionHandler 的 404 契约。
+  web:
+    resources:
+      add-mappings: false
+  mvc:
+    throw-exception-if-no-handler-found: true
+  jackson:
+    default-property-inclusion: always
+    serialization:
+      write-dates-as-timestamps: false
+      indent-output: false
+    generator:
+      # JSON.stringify 不转义非 ASCII：中文按原字符输出，保证与 Node 产物逐字节一致
+      escape-non-ascii: false
+  servlet:
+    multipart:
+      max-file-size: 64MB
+      max-request-size: 64MB
+
+graph-builder:
+  # data/ 已随 web/ 一起迁入本仓（Node 版 graph-builder 仓待废弃），默认就是仓内 ./data。
+  # 相对路径按**进程工作目录**解析 ⇒ 从仓库根起服务即 <repo>/data；
+  # 在别处起（容器 / systemd / 宿主平台）请用 DATA_DIR 给绝对路径。
+  data-dir: ${DATA_DIR:data}
+  publish-approval-required: ${REQUIRE_PUBLISH_APPROVAL:true}
+  # Node 侧为硬编码常量 DRAFT_HISTORY_KEEP = 10，这里开放成可配置项（默认同值）
+  draft-history-keep: 10
+  # 业务日志级别（AppLog）：留空即不接管，由 AppLog 自己读真环境变量 LOG_LEVEL 并回落 info。
+  # 非空时在装配期桥接进去 ⇒ config.yml 里写与导出环境变量两种写法等价。
+  log-level: ${LOG_LEVEL:}
+  # 单个请求超过该毫秒数记一条「慢请求」warn（Node 侧是 server.js 的 SLOW_REQUEST_MS）
+  slow-request-ms: ${SLOW_REQUEST_MS:5000}
+  # 对应 routes/org-graph.js 的 LARGE_BODY_PATHS（64MB）与 parseBody 默认值（1MB）
+  large-body-limit-bytes: 67108864
+  default-body-limit-bytes: 1048576
+  # 前端产物托管（web/ 已迁入本仓，`npm run build:web` 出 web/dist）。
+  # 判据是目录里有没有 index.html：有就同源托管（SPA 深链回落 index.html、/tools/* 静态出），
+  # 没有则整体退避 ⇒ 仍是纯 API 服务，404 契约与宿主 starter 集成行为完全不变
+  # （详见 docs/04-integration-guide.md §5.3 与 WebStaticConfiguration）。
+  # 宿主自己有前端网关时用 WEB_DIST_DIR=（空串）显式关掉。
+  web:
+    dist-dir: ${WEB_DIST_DIR:web/dist}
+    # 文档静态托管（/docs/*）：Node 版固定托管仓内 docs/，这里同口径；
+    # 宿主 starter 集成时 yml 里的默认值同样生效，不需要就显式置空 DOCS_DIR=
+    docs-dir: ${DOCS_DIR:docs}
+    # 独立工具页（/tools/*）：托管 web/public/tools/ 源目录（不依赖 dist 构建）
+    tools-dir: ${TOOLS_DIR:web/public/tools}
+  # 模板库
+  template:
+    # jar 内置模板库的 classpath 目录。构建期由 graph-builder-server/pom.xml 从仓内
+    # data/graph-builder-templates/ 拷进 jar，启动时把数据目录里**缺的**同名文件补出来
+    # （幂等、绝不覆盖 ⇒ 你在 data/ 里改过的模板不会被 jar 里那份顶掉）。
+    # 于是全新空数据目录起来就带着 template.intent.v4.json，注册资产弹窗直接有模板可选。
+    # 置空即整个播种关掉。
+    builtin-dir: ${BUILTIN_TEMPLATE_DIR:graph-builder-templates}
+    # 注册资产未给 templateKey / template / copyFrom 时的兜底模板 key（= 文件名去掉 .json）。
+    # **默认空 = 关闭**：Node 版此时是 400 ORG_GRAPH_TEMPLATE_REQUIRED，开启即刻意偏离该契约。
+    # 纯 Java 部署（Node 版已下线）想省事就打开：DEFAULT_TEMPLATE_KEY=template.intent.v4
+    default-key: ${DEFAULT_TEMPLATE_KEY:}
+  # 模型通道：内置实现只有公网 / OpenAI 兼容网关两种。私有化部署的私有模型接口
+  # 不在这里配：由对接团队注册 LlmClient（chat）、GraphExtractor.LlmCall（/extract）、
+  # EmbeddingClient + EmbeddingRoute 伪路由（向量化）这几个 Bean 整体接管，内置默认一律
+  # @ConditionalOnMissingBean 让位（接缝清单见 GraphBuilderServerConfiguration 的类注释）。
+  # 原内网 ccbNewClient 信封（MODEL_MODE=offline 与 offline-* 四个配置项）已整体删除。
+  llm:
+    base-url: ${LLM_ENDPOINT:}
+    api-key: ${LLM_KEY:}
+    model: ${LLM_MODEL:}
+    path: ${LLM_PATH:/chat/completions}
+    reasoning-effort: ${LLM_REASONING_EFFORT:low}
+    max-tokens: ${LLM_MAX_TOKENS:8192}
+    timeout-millis: ${LLM_TIMEOUT_MILLIS:300000}
+    # 各厂商密钥与 embedding 端点的直传表：键名就是 Node 的环境变量名，LlmRoutes 的路由表
+    # 认的就是这些键（逐个建字段等于把 17 条路由的密钥槽位再抄一遍，漏一个就静默降级）。
+    # 空串等价于未配置——modelEnv 的 putIfFilled 会把空值整个跳过，不会写成 ""。
+    provider-keys:
+      DEEPSEEK_KEY: ${DEEPSEEK_KEY:}
+      QWEN_KEY: ${QWEN_KEY:}
+      KIMI_KEY: ${KIMI_KEY:}
+      GLM_KEY: ${GLM_KEY:}
+      VOLCANO_KEY: ${VOLCANO_KEY:}
+      SILICONFLOW_KEY: ${SILICONFLOW_KEY:}
+      QWEN_EMBEDDING_API_KEY: ${QWEN_EMBEDDING_API_KEY:}
+      QWEN_EMBEDDING_ENDPOINT: ${QWEN_EMBEDDING_ENDPOINT:}
+      QWEN_EMBEDDING_MODEL: ${QWEN_EMBEDDING_MODEL:}
+      QWEN_EMBEDDING_API_STYLE: ${QWEN_EMBEDDING_API_STYLE:}
+      SILICONFLOW_EMBEDDING_MODEL: ${SILICONFLOW_EMBEDDING_MODEL:}
+      INTENT_EMBEDDING_ROUTE: ${INTENT_EMBEDDING_ROUTE:}
+      # 向量缓存条数上限（EmbeddingService 认的就是这个键名，不是厂商密钥，但同样只能靠直传表进来）。
+      # ⚠ 它同时决定 data/embeddings-cache.json 的体积与**常驻堆**：1024 维单条 JSON 约 21KB，
+      # 常驻约 29KB（Java 的向量是装箱 DoubleNode，比 Node 的紧凑数组更吃堆）。
+      # 经验公式：条数 × 29KB × 1.4 < -Xmx。不配 = 默认 20000（≈580MB 常驻）；
+      # 4GB 内存的机器（JVM 默认最大堆约物理内存的 1/4 ≈ 930MB）建议 3000~5000，或显式给 -Xmx。
+      EMBEDDING_CACHE_MAX_ENTRIES: ${EMBEDDING_CACHE_MAX_ENTRIES:}
+  # ── 向量质检（/api/vector-qa/*，批次 V6/V7）──────────────────────────────
+  vector-qa:
+    # 任务根目录，对应 Node 的 tools/vector-qa/store.js:20 的 VECTOR_QA_DATA_DIR。
+    # 留空即落在 <data-dir>/vector-qa/tasks——两边可以共用同一份数据目录。
+    data-dir: ${VECTOR_QA_DATA_DIR:}
+    worker:
+      # 计算子进程的 JVM 参数（Node 侧没有对应物：spawn(process.execPath, …) 不吃 JVM 参数）。
+      # 缺省压启动时间：Spring 的 CDS 归档 + 只跑 C1 编译。
+      jvm-args: ${VECTOR_QA_WORKER_JVM_ARGS:-Xshare:auto -XX:TieredStopAtLevel=1}
+      # SIGTERM 之后等多久升级到 SIGKILL，对应 routes/vector-qa.js:32 的 KILL_WAIT_MS。
+      kill-wait-millis: ${VECTOR_QA_KILL_WAIT_MILLIS:5000}
+  deploy:
+    # 部署时强制使用的 graphId；留空回落到「资产解析出的 graphId」
+    scene-vector-graph-id: ${SCENE_VECTOR_GRAPH_ID:}
+    # 部署内容级闭合校验（Scene 字段 / SceneText 文本 / 关系边端点身份逐条比对）：
+    #   fail（默认）= 不一致计入闭合失败；warn = 只告警不阻断；skip = 不采集不校验
+    # 存量库观察期已结束，默认 fail；出现需要应急降噪的存量误差时显式改 warn。
+    closure-content-strict: ${CLOSURE_CONTENT_STRICT:}
+    # FunctionLeaf 严格相等（少写始终失败）：
+    #   fail（默认）= 多出的历史 FunctionLeaf 也计入闭合失败；warn = 多出只告警
+    closure-strict-leaf: ${CLOSURE_STRICT_LEAF:}
+    # 增量闭合加固的五类新检查，各自独立灰度（off / warn / fail）：
+    #   warn（默认）= 只告警不阻断；fail = 计入闭合失败；off = 不采集不校验
+    closure-hash-mode: ${CLOSURE_HASH_MODE:}
+    closure-id-set-mode: ${CLOSURE_ID_SET_MODE:}
+    closure-vector-scalars: ${CLOSURE_VECTOR_SCALARS:}
+    closure-vector-freshness: ${CLOSURE_VECTOR_FRESHNESS:}
+    closure-props-mode: ${CLOSURE_PROPS_MODE:}
+    # 部署清单（L1）文件路径；留空回落 <工作目录>/data/deploy-manifests.json
+    graph-manifest-path: ${ORG_GRAPH_MANIFEST_PATH:}
+    # SSH 隧道三件套的口径与 Node 版 tools/*-ssh-tunnel.js 一致：
+    # host 留空即不建隧道（此时只有配了直连 URL 的目标算 available）；
+    # listen-port / forward-port 非正数时回落各自默认值（Node 是 Number(x) || 默认）。
+    neo4j:
+      url: ${NEO4J_DEPLOY_URL:}
+      username: ${NEO4J_DEPLOY_USER:neo4j}
+      password: ${NEO4J_DEPLOY_PASSWORD:}
+      database: ${NEO4J_DEPLOY_DATABASE:neo4j}
+      ssh:
+        host: ${NEO4J_SSH_HOST:}
+        port: ${NEO4J_SSH_PORT:22}
+        username: ${NEO4J_SSH_USER:root}
+        password: ${NEO4J_SSH_PASSWORD:}
+        key-file: ${NEO4J_SSH_KEY_FILE:}
+        listen-port: ${NEO4J_SSH_LISTEN_PORT:17687}
+        forward-host: ${NEO4J_SSH_FORWARD_HOST:127.0.0.1}
+        forward-port: ${NEO4J_SSH_FORWARD_PORT:7687}
+        # 原始文本（不是 boolean）：Node 的判据是 NEO4J_SSH_DEBUG === 'true' 严格相等，
+        # Spring 的宽松绑定会把 yes/on/1 也当成真。只有 Neo4j 通道有这个开关。
+        debug: ${NEO4J_SSH_DEBUG:}
+    hugegraph:
+      url: ${HUGEGRAPH_DEPLOY_URL:}
+      graph: ${HUGEGRAPH_DEPLOY_GRAPH:hugegraph}
+      graphspace: ${HUGEGRAPH_DEPLOY_GRAPHSPACE:DEFAULT}
+      username: ${HUGEGRAPH_DEPLOY_USER:}
+      password: ${HUGEGRAPH_DEPLOY_PASSWORD:}
+      api-style: ${HUGEGRAPH_API_STYLE:legacy}
+      # 整库清理的单批顶点数。留空 = 未配置，core 回落 100（与 Node 同口径）；
+      # 别调大：服务端 evaluationTimeout=30s，实测（33k 顶点库）300≈29.5s、500 直接超时并整批回滚。
+      clean-batch: ${HUGEGRAPH_CLEAN_BATCH:}
+      ssh:
+        host: ${HUGEGRAPH_SSH_HOST:}
+        port: ${HUGEGRAPH_SSH_PORT:22}
+        username: ${HUGEGRAPH_SSH_USER:root}
+        password: ${HUGEGRAPH_SSH_PASSWORD:}
+        key-file: ${HUGEGRAPH_SSH_KEY_FILE:}
+        listen-port: ${HUGEGRAPH_SSH_LISTEN_PORT:18080}
+        forward-host: ${HUGEGRAPH_SSH_FORWARD_HOST:127.0.0.1}
+        forward-port: ${HUGEGRAPH_SSH_FORWARD_PORT:8080}
+    milvus:
+      url: ${MILVUS_URL:}
+      collection: ${MILVUS_COLLECTION:graph_scene_text}
+      db-name: ${MILVUS_DB:}
+      index-type: ${MILVUS_INDEX:HNSW}
+      metric: ${MILVUS_METRIC:COSINE}
+      dimension: ${MILVUS_DIM:1024}
+      upsert-batch: ${MILVUS_UPSERT_BATCH:500}
+      prune-batch: ${MILVUS_PRUNE_BATCH:500}
+      token: ${MILVUS_TOKEN:}
+      username: ${MILVUS_USER:}
+      password: ${MILVUS_PASSWORD:}
+      ssh:
+        host: ${MILVUS_SSH_HOST:}
+        port: ${MILVUS_SSH_PORT:22}
+        username: ${MILVUS_SSH_USER:root}
+        password: ${MILVUS_SSH_PASSWORD:}
+        key-file: ${MILVUS_SSH_KEY_FILE:}
+        listen-port: ${MILVUS_SSH_LISTEN_PORT:19531}
+        forward-host: ${MILVUS_SSH_FORWARD_HOST:127.0.0.1}
+        forward-port: ${MILVUS_SSH_FORWARD_PORT:19530}
+
+logging:
+  level:
+    com.graphbuilder: INFO

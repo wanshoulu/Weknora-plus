@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.graphbuilder</groupId>
+    <artifactId>graph-builder-parent</artifactId>
+    <version>1.0.0</version>
+  </parent>
+
+  <artifactId>graph-builder-server</artifactId>
+  <name>graph-builder-server</name>
+  <description>REST 服务层（Spring Boot 3 / JDK 17）：资产存储、发布门禁、部署适配；也可作为 starter 引入宿主平台</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.graphbuilder</groupId>
+      <artifactId>graph-builder-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-configuration-processor</artifactId>
+      <optional>true</optional>
+    </dependency>
+
+    <!-- 文档解码：docx / xlsx / xls 走 POI，pdf 走 PDFBox。
+         标 optional 是刻意的——本模块自己编译与打 fat jar 都用得上，但宿主以 starter 方式
+         引入 graph-builder-server 时不会被动继承这两个体积大、CVE 多的依赖；
+         宿主若不提供，DocumentTextExtractor 的两个 @Configuration 会因 @ConditionalOnClass
+         整体退避，POST /parse-document 的二进制通道回到条件性 501（见 docs/04 §4）。 -->
+    <dependency>
+      <groupId>org.apache.poi</groupId>
+      <artifactId>poi-ooxml</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.pdfbox</groupId>
+      <artifactId>pdfbox</artifactId>
+      <optional>true</optional>
+    </dependency>
+
+    <!-- SSH 隧道：POST /deploy-graph 与 GET /deploy-preview 在目标只配了 *_SSH_HOST
+         （没有直连 URL）时，需要进程内本地端口转发才能连上远端图库。
+         同样标 optional：宿主若用平台自己的网络出口（VPC peering / 网关代理），
+         不提供本依赖时 SshTunnelConfiguration 会因 @ConditionalOnClass 整体退避，
+         SshTunnels 落到「无隧道实现」分支——语义与 Node 侧「未配置 SSH」一致，
+         端点按 ORG_GRAPH_DEPLOY_*_TUNNEL_FAILED(502) 或静默降级返回。 -->
+    <dependency>
+      <groupId>org.apache.sshd</groupId>
+      <artifactId>sshd-core</artifactId>
+      <optional>true</optional>
+      <exclusions>
+        <!-- sshd 的父 POM 给所有子模块强塞了 commons-logging 桥（jcl-over-slf4j），
+             版本钉在 1.7.32，与 Spring Boot 3 管理的 2.0.16 冲突；Spring 侧本来就用
+             spring-jcl 做桥接，这个依赖既多余又会把宿主的日志桥版本拽下来，直接排掉。 -->
+        <exclusion>
+          <groupId>org.slf4j</groupId>
+          <artifactId>jcl-over-slf4j</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- 内置模板库：唯一源是仓内 data/graph-builder-templates/，构建时打进 jar 的
+           graph-builder-templates/ 下；启动时 BuiltinTemplateLibrary 把数据目录里**缺的**
+           同名文件拷出来（幂等、绝不覆盖已有文件）。
+           用构建期拷贝而不是再放一份进 src/main/resources，是因为 template.intent.v4.json
+           在本仓已经有 3 份必须逐字节同步的副本（data/graph-builder-templates/ 与两个模块的
+           src/test/resources/fixtures/），不该再多第 4 份手维护的。
+           改一处必须同步另外两处：jar 里那份 ⇄ server 夹具由 BuiltinTemplateLibraryTest 钉住，
+           core 夹具那一份没有自动比对，只能靠人。 -->
+      <resource>
+        <directory>${project.basedir}/../data/graph-builder-templates</directory>
+        <targetPath>graph-builder-templates</targetPath>
+      </resource>
+    </resources>
+  </build>
+
+  <profiles>
+    <!-- 可执行 fat jar 默认照打（`mvn package` 的行为与从前完全一致）。
+         收进 profile 只为给离线环境一个出口：repackage 这个 goal 自己要拉
+         spring-boot-loader-tools / spring-boot-buildpack-platform / maven-shade-plugin 等
+         七八个构件，本地仓库缺件时**整个 package 阶段都会失败**（连普通 jar 也出不来），
+         而 `-Dspring-boot.repackage.skip=true` 救不了——Maven 得先解析插件才读得到这个参数。
+         用 `-DskipBootJar` 关掉本 profile 就完全不解析该插件 ⇒ 只出普通 jar；
+         宿主以 starter 方式集成时本来就只需要普通 jar。 -->
+    <profile>
+      <id>boot-jar</id>
+      <activation>
+        <property>
+          <name>!skipBootJar</name>
+        </property>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-maven-plugin</artifactId>
+            <configuration>
+              <mainClass>com.graphbuilder.server.GraphBuilderApplication</mainClass>
+            </configuration>
+            <executions>
+              <execution>
+                <goals>
+                  <goal>repackage</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>

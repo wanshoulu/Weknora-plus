@@ -1,0 +1,182 @@
+{
+  "fixedNow": "2026-11-08T09:10:11.123Z",
+  "targets": {
+    "nothing": "{\"env\":{},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[],\"remote\":null,\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "neo4jDirect": "{\"env\":{\"NEO4J_DEPLOY_URL\":\"  bolt://10.0.0.1:7687//  \",\"NEO4J_DEPLOY_USER\":\"golden-user\",\"NEO4J_DEPLOY_PASSWORD\":\"golden-password\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[\"remote\"],\"remote\":{\"id\":\"remote\",\"backend\":\"neo4j\",\"vector\":{\"provider\":\"neo4j-native\"},\"uri\":\"bolt://10.0.0.1:7687\",\"user\":\"golden-user\",\"password\":\"golden-password\"},\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "neo4jDirectNoCreds": "{\"env\":{\"NEO4J_DEPLOY_URL\":\"bolt://10.0.0.1:7687\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[\"remote\"],\"remote\":{\"id\":\"remote\",\"backend\":\"neo4j\",\"vector\":{\"provider\":\"neo4j-native\"},\"uri\":\"bolt://10.0.0.1:7687\",\"user\":\"neo4j\",\"password\":\"\"},\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "neo4jSsh": "{\"env\":{\"NEO4J_SSH_HOST\":\"10.0.0.9\",\"NEO4J_SSH_LISTEN_PORT\":\"17999\",\"NEO4J_DEPLOY_USER\":\"golden-user\",\"NEO4J_DEPLOY_PASSWORD\":\"golden-password\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[\"remote\"],\"remote\":{\"id\":\"remote\",\"backend\":\"neo4j\",\"vector\":{\"provider\":\"neo4j-native\"},\"uri\":\"bolt://127.0.0.1:17999\",\"user\":\"golden-user\",\"password\":\"golden-password\"},\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "neo4jSshDefaultPort": "{\"env\":{\"NEO4J_SSH_HOST\":\"10.0.0.9\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[\"remote\"],\"remote\":{\"id\":\"remote\",\"backend\":\"neo4j\",\"vector\":{\"provider\":\"neo4j-native\"},\"uri\":\"bolt://127.0.0.1:17687\",\"user\":\"neo4j\",\"password\":\"\"},\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "neo4jSshBadPort": "{\"env\":{\"NEO4J_SSH_HOST\":\"10.0.0.9\",\"NEO4J_SSH_LISTEN_PORT\":\"abc\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[\"remote\"],\"remote\":{\"id\":\"remote\",\"backend\":\"neo4j\",\"vector\":{\"provider\":\"neo4j-native\"},\"uri\":\"bolt://127.0.0.1:17687\",\"user\":\"neo4j\",\"password\":\"\"},\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "neo4jSshZeroPort": "{\"env\":{\"NEO4J_SSH_HOST\":\"10.0.0.9\",\"NEO4J_SSH_LISTEN_PORT\":\"0\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[\"remote\"],\"remote\":{\"id\":\"remote\",\"backend\":\"neo4j\",\"vector\":{\"provider\":\"neo4j-native\"},\"uri\":\"bolt://127.0.0.1:17687\",\"user\":\"neo4j\",\"password\":\"\"},\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "neo4jDirectWins": "{\"env\":{\"NEO4J_DEPLOY_URL\":\"bolt://direct:7687\",\"NEO4J_SSH_HOST\":\"10.0.0.9\",\"NEO4J_DEPLOY_USER\":\"golden-user\",\"NEO4J_DEPLOY_PASSWORD\":\"golden-password\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[\"remote\"],\"remote\":{\"id\":\"remote\",\"backend\":\"neo4j\",\"vector\":{\"provider\":\"neo4j-native\"},\"uri\":\"bolt://direct:7687\",\"user\":\"golden-user\",\"password\":\"golden-password\"},\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "neo4jBlankHost": "{\"env\":{\"NEO4J_SSH_HOST\":\"   \"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[],\"remote\":null,\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "hugeDirect": "{\"env\":{\"HUGEGRAPH_DEPLOY_URL\":\"http://hg:8080\",\"MILVUS_URL\":\"http://mv:19530\",\"HUGEGRAPH_DEPLOY_GRAPH\":\"mygraph\",\"HUGEGRAPH_DEPLOY_GRAPHSPACE\":\"myspace\",\"HUGEGRAPH_API_STYLE\":\"modern\",\"MILVUS_DB\":\"mydb\",\"MILVUS_COLLECTION\":\"my_coll\",\"MILVUS_DIM\":\"768\",\"MILVUS_METRIC\":\"L2\",\"MILVUS_INDEX\":\"IVF_FLAT\",\"MILVUS_UPSERT_BATCH\":\"128\",\"MILVUS_PRUNE_BATCH\":\"64\",\"HUGEGRAPH_DEPLOY_USER\":\"hg-user\",\"HUGEGRAPH_DEPLOY_PASSWORD\":\"hg-password\",\"MILVUS_TOKEN\":\"mv-token\",\"MILVUS_USER\":\"mv-user\",\"MILVUS_PASSWORD\":\"mv-password\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}],\"available\":[\"hg-remote\"],\"remote\":null,\"hgRemote\":{\"id\":\"hg-remote\",\"backend\":\"hugegraph\",\"url\":\"http://hg:8080\",\"graphName\":\"mygraph\",\"graphspace\":\"myspace\",\"user\":\"hg-user\",\"password\":\"hg-password\",\"apiStyle\":\"modern\",\"vector\":{\"provider\":\"milvus\",\"url\":\"http://mv:19530\",\"token\":\"mv-token\",\"user\":\"mv-user\",\"password\":\"mv-password\",\"dbName\":\"mydb\",\"collection\":\"my_coll\",\"dim\":768,\"metric\":\"L2\",\"indexType\":\"IVF_FLAT\",\"upsertBatch\":128,\"pruneBatch\":64}},\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "hugeSshDefaults": "{\"env\":{\"HUGEGRAPH_SSH_HOST\":\"10.0.0.9\",\"MILVUS_SSH_HOST\":\"10.0.0.9\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}],\"available\":[\"hg-remote\"],\"remote\":null,\"hgRemote\":{\"id\":\"hg-remote\",\"backend\":\"hugegraph\",\"url\":\"http://127.0.0.1:18080\",\"graphName\":\"hugegraph\",\"graphspace\":\"DEFAULT\",\"user\":\"\",\"password\":\"\",\"apiStyle\":\"legacy\",\"vector\":{\"provider\":\"milvus\",\"url\":\"http://127.0.0.1:19531\",\"token\":\"\",\"user\":\"\",\"password\":\"\",\"dbName\":\"\",\"collection\":\"graph_scene_text\",\"dim\":1024,\"metric\":\"COSINE\",\"indexType\":\"HNSW\",\"upsertBatch\":500,\"pruneBatch\":500}},\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "hugeSshPorts": "{\"env\":{\"HUGEGRAPH_SSH_HOST\":\"10.0.0.9\",\"HUGEGRAPH_SSH_LISTEN_PORT\":\"28080\",\"MILVUS_SSH_HOST\":\"10.0.0.10\",\"MILVUS_SSH_LISTEN_PORT\":\"29531\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}],\"available\":[\"hg-remote\"],\"remote\":null,\"hgRemote\":{\"id\":\"hg-remote\",\"backend\":\"hugegraph\",\"url\":\"http://127.0.0.1:28080\",\"graphName\":\"hugegraph\",\"graphspace\":\"DEFAULT\",\"user\":\"\",\"password\":\"\",\"apiStyle\":\"legacy\",\"vector\":{\"provider\":\"milvus\",\"url\":\"http://127.0.0.1:29531\",\"token\":\"\",\"user\":\"\",\"password\":\"\",\"dbName\":\"\",\"collection\":\"graph_scene_text\",\"dim\":1024,\"metric\":\"COSINE\",\"indexType\":\"HNSW\",\"upsertBatch\":500,\"pruneBatch\":500}},\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "hugeMissingMilvus": "{\"env\":{\"HUGEGRAPH_DEPLOY_URL\":\"http://hg:8080\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[],\"remote\":null,\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "hugeMissingGraph": "{\"env\":{\"MILVUS_URL\":\"http://mv:19530\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}],\"available\":[],\"remote\":null,\"hgRemote\":null,\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "hugeBlankOverrides": "{\"env\":{\"HUGEGRAPH_DEPLOY_URL\":\"http://hg:8080/\",\"MILVUS_URL\":\"http://mv:19530/\",\"HUGEGRAPH_DEPLOY_GRAPH\":\"   \",\"HUGEGRAPH_DEPLOY_GRAPHSPACE\":\"  \",\"MILVUS_COLLECTION\":\"   \",\"MILVUS_DB\":\"   \"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}],\"available\":[\"hg-remote\"],\"remote\":null,\"hgRemote\":{\"id\":\"hg-remote\",\"backend\":\"hugegraph\",\"url\":\"http://hg:8080\",\"graphName\":\"hugegraph\",\"graphspace\":\"DEFAULT\",\"user\":\"\",\"password\":\"\",\"apiStyle\":\"legacy\",\"vector\":{\"provider\":\"milvus\",\"url\":\"http://mv:19530\",\"token\":\"\",\"user\":\"\",\"password\":\"\",\"dbName\":\"\",\"collection\":\"graph_scene_text\",\"dim\":1024,\"metric\":\"COSINE\",\"indexType\":\"HNSW\",\"upsertBatch\":500,\"pruneBatch\":500}},\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "hugeZeroNumbers": "{\"env\":{\"HUGEGRAPH_DEPLOY_URL\":\"http://hg:8080\",\"MILVUS_URL\":\"http://mv:19530\",\"MILVUS_DIM\":\"0\",\"MILVUS_UPSERT_BATCH\":\"abc\",\"MILVUS_PRUNE_BATCH\":\"0\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}],\"available\":[\"hg-remote\"],\"remote\":null,\"hgRemote\":{\"id\":\"hg-remote\",\"backend\":\"hugegraph\",\"url\":\"http://hg:8080\",\"graphName\":\"hugegraph\",\"graphspace\":\"DEFAULT\",\"user\":\"\",\"password\":\"\",\"apiStyle\":\"legacy\",\"vector\":{\"provider\":\"milvus\",\"url\":\"http://mv:19530\",\"token\":\"\",\"user\":\"\",\"password\":\"\",\"dbName\":\"\",\"collection\":\"graph_scene_text\",\"dim\":1024,\"metric\":\"COSINE\",\"indexType\":\"HNSW\",\"upsertBatch\":500,\"pruneBatch\":500}},\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}",
+    "both": "{\"env\":{\"NEO4J_DEPLOY_URL\":\"bolt://direct:7687\",\"HUGEGRAPH_DEPLOY_URL\":\"http://hg:8080\",\"MILVUS_URL\":\"http://mv:19530\",\"NEO4J_DEPLOY_USER\":\"golden-user\",\"NEO4J_DEPLOY_PASSWORD\":\"golden-password\",\"HUGEGRAPH_DEPLOY_USER\":\"hg-user\",\"HUGEGRAPH_DEPLOY_PASSWORD\":\"hg-password\",\"MILVUS_TOKEN\":\"mv-token\",\"MILVUS_USER\":\"mv-user\",\"MILVUS_PASSWORD\":\"mv-password\"},\"info\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}],\"available\":[\"remote\",\"hg-remote\"],\"remote\":{\"id\":\"remote\",\"backend\":\"neo4j\",\"vector\":{\"provider\":\"neo4j-native\"},\"uri\":\"bolt://direct:7687\",\"user\":\"golden-user\",\"password\":\"golden-password\"},\"hgRemote\":{\"id\":\"hg-remote\",\"backend\":\"hugegraph\",\"url\":\"http://hg:8080\",\"graphName\":\"hugegraph\",\"graphspace\":\"DEFAULT\",\"user\":\"hg-user\",\"password\":\"hg-password\",\"apiStyle\":\"legacy\",\"vector\":{\"provider\":\"milvus\",\"url\":\"http://mv:19530\",\"token\":\"mv-token\",\"user\":\"mv-user\",\"password\":\"mv-password\",\"dbName\":\"\",\"collection\":\"graph_scene_text\",\"dim\":1024,\"metric\":\"COSINE\",\"indexType\":\"HNSW\",\"upsertBatch\":500,\"pruneBatch\":500}},\"unknownId\":null,\"meta\":{\"remote\":{\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\"},\"hg-remote\":{\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\"}}}"
+  },
+  "routes": {
+    "targetsNothing": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-targets",
+      "env": {},
+      "status": 200,
+      "data": "{\"targets\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}]}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "targetsNeo4jDirect": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-targets",
+      "env": {
+        "NEO4J_DEPLOY_URL": "  bolt://10.0.0.1:7687//  ",
+        "NEO4J_DEPLOY_USER": "golden-user",
+        "NEO4J_DEPLOY_PASSWORD": "golden-password"
+      },
+      "status": 200,
+      "data": "{\"targets\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}]}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "targetsNeo4jSsh": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-targets",
+      "env": {
+        "NEO4J_SSH_HOST": "10.0.0.9",
+        "NEO4J_SSH_LISTEN_PORT": "17999",
+        "NEO4J_DEPLOY_USER": "golden-user",
+        "NEO4J_DEPLOY_PASSWORD": "golden-password"
+      },
+      "status": 200,
+      "data": "{\"targets\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}]}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "targetsHugeSshDefaults": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-targets",
+      "env": {
+        "HUGEGRAPH_SSH_HOST": "10.0.0.9",
+        "MILVUS_SSH_HOST": "10.0.0.9"
+      },
+      "status": 200,
+      "data": "{\"targets\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}]}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "targetsHugeMissingMilvus": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-targets",
+      "env": {
+        "HUGEGRAPH_DEPLOY_URL": "http://hg:8080"
+      },
+      "status": 200,
+      "data": "{\"targets\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":false}]}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "targetsBoth": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-targets",
+      "env": {
+        "NEO4J_DEPLOY_URL": "bolt://direct:7687",
+        "HUGEGRAPH_DEPLOY_URL": "http://hg:8080",
+        "MILVUS_URL": "http://mv:19530",
+        "NEO4J_DEPLOY_USER": "golden-user",
+        "NEO4J_DEPLOY_PASSWORD": "golden-password",
+        "HUGEGRAPH_DEPLOY_USER": "hg-user",
+        "HUGEGRAPH_DEPLOY_PASSWORD": "hg-password",
+        "MILVUS_TOKEN": "mv-token",
+        "MILVUS_USER": "mv-user",
+        "MILVUS_PASSWORD": "mv-password"
+      },
+      "status": 200,
+      "data": "{\"targets\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":true},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}]}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "targetsSshHostOnly": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-targets",
+      "env": {
+        "HUGEGRAPH_DEPLOY_GRAPH": "hugegraph",
+        "HUGEGRAPH_DEPLOY_GRAPHSPACE": "DEFAULT",
+        "HUGEGRAPH_SSH_HOST": "120.46.58.146",
+        "MILVUS_SSH_HOST": "120.46.58.146",
+        "MILVUS_COLLECTION": "graph_scene_text",
+        "MILVUS_DIM": "1024"
+      },
+      "status": 200,
+      "data": "{\"targets\":[{\"id\":\"remote\",\"label\":\"远程 Neo4j\",\"backend\":\"neo4j\",\"vector\":\"neo4j-native\",\"available\":false},{\"id\":\"hg-remote\",\"label\":\"远程 HugeGraph + Milvus\",\"backend\":\"hugegraph\",\"vector\":\"milvus\",\"available\":true}]}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "progressMissingAsset": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-progress",
+      "env": {},
+      "status": 400,
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_ASSET_REQUIRED\",\"message\":\"缺少 asset 参数\"}",
+      "envelopeKeys": "[\"success\",\"error\"]"
+    },
+    "progressBlankAsset": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-progress?asset=%20%20",
+      "env": {},
+      "status": 200,
+      "data": "{\"status\":\"idle\",\"asset\":\"  \",\"deployId\":\"\"}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "progressEmptyAsset": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-progress?asset=",
+      "env": {},
+      "status": 400,
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_ASSET_REQUIRED\",\"message\":\"缺少 asset 参数\"}",
+      "envelopeKeys": "[\"success\",\"error\"]"
+    },
+    "progressUnknownDeployId": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-progress?asset=asset-a&deployId=deploy-nope",
+      "env": {},
+      "status": 200,
+      "data": "{\"status\":\"idle\",\"asset\":\"asset-a\",\"deployId\":\"deploy-nope\"}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "progressNoDeployId": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-progress?asset=asset-a",
+      "env": {},
+      "status": 200,
+      "data": "{\"status\":\"idle\",\"asset\":\"asset-a\",\"deployId\":\"\"}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "progressEmptyDeployId": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-progress?asset=asset-a&deployId=",
+      "env": {},
+      "status": 200,
+      "data": "{\"status\":\"idle\",\"asset\":\"asset-a\",\"deployId\":\"\"}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    },
+    "progressPrefixIsolation": {
+      "method": "GET",
+      "url": "/api/org-graph/deploy-progress?asset=asset-ab",
+      "env": {},
+      "status": 200,
+      "data": "{\"status\":\"idle\",\"asset\":\"asset-ab\",\"deployId\":\"\"}",
+      "error": null,
+      "envelopeKeys": "[\"success\",\"data\"]"
+    }
+  }
+}

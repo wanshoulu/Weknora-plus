@@ -1,0 +1,295 @@
+{
+  "fixedNow": "2026-11-07T08:09:10.123Z",
+  "llmReplies": {
+    "E01": "{\"nodes\":[{\"func_id\":\"10001\",\"aliases\":[\"查余额\",\"账户余额\"],\"termSets\":[\"余额查询\",\"实时余额\"]}]}",
+    "E06": "{\"nodes\":[{\"func_id\":\"10001\",\"aliases\":[\"账户余额\",\"可用余额\"]}]}"
+  },
+  "routes": {
+    "proposalsSync": {
+      "method": "POST",
+      "url": "/api/org-graph/enhance/proposals",
+      "requestBody": "{\"asset\":\"asset-a\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"proposalId\":\"ep-mw64gxd7-i\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"llm\":{\"available\":false,\"calls\":0,\"failed\":0},\"summary\":{\"findings\":4,\"covered\":3,\"uncovered\":1,\"uncoveredByRule\":{\"G01\":1},\"proposals\":3,\"byTask\":{\"E02\":2,\"E05\":1},\"byLayer\":{\"source\":3},\"byAction\":{\"remove\":2,\"manual\":1},\"autoCount\":2,\"manualCount\":1,\"deferred\":[],\"skipped\":[]},\"proposals\":[{\"id\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"field\":\"negatives\",\"action\":\"remove\",\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"status\":\"proposed\",\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"negatives\",\"op\":\"remove\",\"value\":[\"怎么转账\"]}},{\"id\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"field\":\"negatives\",\"action\":\"remove\",\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"status\":\"proposed\",\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"negatives\",\"op\":\"remove\",\"value\":[\"转账\"]}},{\"id\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"field\":\"aliases\",\"action\":\"manual\",\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"status\":\"manual\",\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"aliases\",\"op\":\"manual\",\"value\":null}}],\"filters\":null,\"findings\":4,\"scan\":{\"scanId\":\"qs-mw64gxd7-i\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\",\"summary\":{\"findingCount\":4,\"errorCount\":1,\"warningCount\":3,\"infoCount\":0,\"enhancedCount\":3,\"byLayer\":{\"source\":3,\"graph\":1},\"byCategory\":{\"recall\":3,\"structure\":1},\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\"},\"session\":{\"reviewId\":\"rv-mw64gxd7-ababab\",\"stats\":{\"total\":3,\"pending\":3,\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0}}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "proposalsWithDocument": {
+      "method": "POST",
+      "url": "/api/org-graph/enhance/proposals",
+      "requestBody": "{\"asset\":\"asset-a\",\"document\":{\"document_id\":\"fixture\",\"nodes\":[{\"id\":\"n1\",\"type\":\"ROOT\",\"properties\":{\"title\":\"手机银行\",\"func_id\":\"00000\",\"node_role\":\"root\",\"scope_in\":\"x\"}}],\"edges\":[]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"proposalId\":\"ep-mw64gxd7-i\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"llm\":{\"available\":false,\"calls\":0,\"failed\":0},\"summary\":{\"findings\":4,\"covered\":3,\"uncovered\":1,\"uncoveredByRule\":{\"G01\":1},\"proposals\":3,\"byTask\":{\"E02\":2,\"E05\":1},\"byLayer\":{\"source\":3},\"byAction\":{\"remove\":2,\"manual\":1},\"autoCount\":2,\"manualCount\":1,\"deferred\":[],\"skipped\":[]},\"proposals\":[{\"id\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"field\":\"negatives\",\"action\":\"remove\",\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"status\":\"proposed\",\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"negatives\",\"op\":\"remove\",\"value\":[\"怎么转账\"]}},{\"id\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"field\":\"negatives\",\"action\":\"remove\",\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"status\":\"proposed\",\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"negatives\",\"op\":\"remove\",\"value\":[\"转账\"]}},{\"id\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"field\":\"aliases\",\"action\":\"manual\",\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"status\":\"manual\",\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"aliases\",\"op\":\"manual\",\"value\":null}}],\"filters\":null,\"findings\":4,\"scan\":{\"scanId\":\"qs-mw64gxd7-i\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\",\"summary\":{\"findingCount\":4,\"errorCount\":1,\"warningCount\":3,\"infoCount\":0,\"enhancedCount\":3,\"byLayer\":{\"source\":3,\"graph\":1},\"byCategory\":{\"recall\":3,\"structure\":1},\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\"},\"session\":{\"reviewId\":\"rv-mw64gxd7-ababab\",\"stats\":{\"total\":3,\"pending\":3,\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0}}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "proposalsScopedFilters": {
+      "method": "POST",
+      "url": "/api/org-graph/enhance/proposals",
+      "requestBody": "{\"asset\":\"asset-a\",\"filters\":{\"severity\":[\"error\"],\"ruleId\":[\"R02\"]}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"proposalId\":\"ep-mw64gxd7-i\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"llm\":{\"available\":false,\"calls\":0,\"failed\":0},\"summary\":{\"findings\":0,\"covered\":0,\"uncovered\":0,\"uncoveredByRule\":{},\"proposals\":0,\"byTask\":{},\"byLayer\":{},\"byAction\":{},\"autoCount\":0,\"manualCount\":0,\"deferred\":[],\"skipped\":[]},\"proposals\":[],\"filters\":{\"severity\":[\"error\"],\"ruleId\":[\"R02\"]},\"findings\":0,\"scan\":{\"scanId\":\"qs-mw64gxd7-i\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\",\"summary\":{\"findingCount\":4,\"errorCount\":1,\"warningCount\":3,\"infoCount\":0,\"enhancedCount\":3,\"byLayer\":{\"source\":3,\"graph\":1},\"byCategory\":{\"recall\":3,\"structure\":1},\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\"},\"session\":{\"reviewId\":\"rv-mw64gxd7-ababab\",\"stats\":{\"total\":0,\"pending\":0,\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":0,\"manual\":0,\"applied\":0,\"failed\":0}}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "proposalsVersionScope": {
+      "method": "POST",
+      "url": "/api/org-graph/enhance/proposals",
+      "requestBody": "{\"asset\":\"asset-a\",\"scope\":\"version\",\"version\":\"org-graph-v1\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_QUALITY_DRAFT_ONLY\",\"message\":\"质检与增强只针对草稿：已发布版本请先「回滚为草稿」（覆盖草稿）再处理\"}",
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "proposalsNoData": {
+      "method": "POST",
+      "url": "/api/org-graph/enhance/proposals",
+      "requestBody": "{\"asset\":\"asset-b\"}",
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_QUALITY_NO_DATA\",\"message\":\"没有可增强的源模型或图谱\"}",
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "proposalsUnknownAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/enhance/proposals",
+      "requestBody": "{\"asset\":\"nope\"}",
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_ASSET_NOT_FOUND\",\"message\":\"图谱资产不存在：nope\"}"
+    },
+    "proposalsWithOperator": {
+      "method": "POST",
+      "url": "/api/org-graph/enhance/proposals",
+      "requestBody": "{\"asset\":\"asset-a\",\"operator\":\"王五\",\"options\":{\"maxLlmTargets\":1}}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"proposalId\":\"ep-mw64gxd7-i\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"llm\":{\"available\":false,\"calls\":0,\"failed\":0},\"summary\":{\"findings\":4,\"covered\":3,\"uncovered\":1,\"uncoveredByRule\":{\"G01\":1},\"proposals\":3,\"byTask\":{\"E02\":2,\"E05\":1},\"byLayer\":{\"source\":3},\"byAction\":{\"remove\":2,\"manual\":1},\"autoCount\":2,\"manualCount\":1,\"deferred\":[],\"skipped\":[]},\"proposals\":[{\"id\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"field\":\"negatives\",\"action\":\"remove\",\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"status\":\"proposed\",\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"negatives\",\"op\":\"remove\",\"value\":[\"怎么转账\"]}},{\"id\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"field\":\"negatives\",\"action\":\"remove\",\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"status\":\"proposed\",\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"negatives\",\"op\":\"remove\",\"value\":[\"转账\"]}},{\"id\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"field\":\"aliases\",\"action\":\"manual\",\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"status\":\"manual\",\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"aliases\",\"op\":\"manual\",\"value\":null}}],\"filters\":null,\"findings\":4,\"scan\":{\"scanId\":\"qs-mw64gxd7-i\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\",\"summary\":{\"findingCount\":4,\"errorCount\":1,\"warningCount\":3,\"infoCount\":0,\"enhancedCount\":3,\"byLayer\":{\"source\":3,\"graph\":1},\"byCategory\":{\"recall\":3,\"structure\":1},\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\"},\"session\":{\"reviewId\":\"rv-mw64gxd7-ababab\",\"stats\":{\"total\":3,\"pending\":3,\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0}}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "proposalsAsync": {
+      "method": "POST",
+      "url": "/api/org-graph/enhance/proposals",
+      "requestBody": "{\"asset\":\"asset-a\",\"async\":true}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"taskId\":\"ep-mw64gxd7-ababab\",\"status\":\"running\"}",
+      "error": null
+    },
+    "taskImmediate": {
+      "method": "GET",
+      "url": "/api/org-graph/enhance/proposals/task?taskId=ep-mw64gxd7-ababab",
+      "requestBody": null,
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"taskId\":\"ep-mw64gxd7-ababab\",\"status\":\"running\",\"assetId\":\"asset-a\",\"elapsedMs\":0,\"progress\":{\"percent\":6,\"phase\":\"semantic\",\"taskId\":null,\"task\":\"\",\"done\":0,\"total\":0,\"message\":\"正在执行 LLM 语义质检\"},\"result\":null,\"error\":null}",
+      "error": null
+    },
+    "taskDone": {
+      "method": "GET",
+      "url": "/api/org-graph/enhance/proposals/task?taskId=ep-mw64gxd7-ababab",
+      "requestBody": null,
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"taskId\":\"ep-mw64gxd7-ababab\",\"status\":\"done\",\"assetId\":\"asset-a\",\"elapsedMs\":0,\"progress\":{\"percent\":100,\"phase\":\"done\",\"taskId\":null,\"task\":\"\",\"done\":0,\"total\":0,\"message\":\"增强提议生成完成\"},\"result\":{\"proposalId\":\"ep-mw64gxd7-i\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"llm\":{\"available\":false,\"calls\":0,\"failed\":0},\"summary\":{\"findings\":4,\"covered\":3,\"uncovered\":1,\"uncoveredByRule\":{\"G01\":1},\"proposals\":3,\"byTask\":{\"E02\":2,\"E05\":1},\"byLayer\":{\"source\":3},\"byAction\":{\"remove\":2,\"manual\":1},\"autoCount\":2,\"manualCount\":1,\"deferred\":[],\"skipped\":[]},\"proposals\":[{\"id\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"field\":\"negatives\",\"action\":\"remove\",\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"status\":\"proposed\",\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"negatives\",\"op\":\"remove\",\"value\":[\"怎么转账\"]}},{\"id\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"field\":\"negatives\",\"action\":\"remove\",\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"status\":\"proposed\",\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"negatives\",\"op\":\"remove\",\"value\":[\"转账\"]}},{\"id\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"field\":\"aliases\",\"action\":\"manual\",\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"status\":\"manual\",\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"patch\":{\"kind\":\"source-row\",\"field\":\"aliases\",\"op\":\"manual\",\"value\":null}}],\"filters\":null,\"findings\":4,\"scan\":{\"scanId\":\"qs-mw64gxd7-i\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\",\"summary\":{\"findingCount\":4,\"errorCount\":1,\"warningCount\":3,\"infoCount\":0,\"enhancedCount\":3,\"byLayer\":{\"source\":3,\"graph\":1},\"byCategory\":{\"recall\":3,\"structure\":1},\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\"},\"session\":{\"reviewId\":\"rv-mw64gxd7-ababab\",\"stats\":{\"total\":3,\"pending\":3,\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0}}},\"error\":null}",
+      "error": null
+    },
+    "taskMissingId": {
+      "method": "GET",
+      "url": "/api/org-graph/enhance/proposals/task",
+      "requestBody": null,
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_TASK_ID_REQUIRED\",\"message\":\"缺少 taskId 参数\"}"
+    },
+    "taskBlankId": {
+      "method": "GET",
+      "url": "/api/org-graph/enhance/proposals/task?taskId=%20",
+      "requestBody": null,
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_TASK_NOT_FOUND\",\"message\":\"任务不存在或已过期： \"}"
+    },
+    "taskUnknown": {
+      "method": "GET",
+      "url": "/api/org-graph/enhance/proposals/task?taskId=ep-nope",
+      "requestBody": null,
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_TASK_NOT_FOUND\",\"message\":\"任务不存在或已过期：ep-nope\"}"
+    },
+    "reviewsList": {
+      "method": "GET",
+      "url": "/api/org-graph/reviews?asset=asset-a",
+      "requestBody": null,
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"asset\":\"asset-a\",\"reviews\":[{\"reviewId\":\"rv-mw64gxd7-ababab\",\"createdAt\":\"2026-11-07T08:09:10.123Z\",\"updatedAt\":\"2026-11-07T08:09:10.123Z\",\"scanId\":\"qs-mw64gxd7-i\",\"stats\":{\"total\":3,\"pending\":3,\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0},\"bytes\":6103}]}",
+      "error": null,
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "reviewsListEmpty": {
+      "method": "GET",
+      "url": "/api/org-graph/reviews?asset=asset-b",
+      "requestBody": null,
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"asset\":\"asset-b\",\"reviews\":[]}",
+      "error": null
+    },
+    "reviewSession": {
+      "method": "GET",
+      "url": "/api/org-graph/review-session?asset=asset-a&reviewId=rv-mw64gxd7-ababab",
+      "requestBody": null,
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"schema\":1,\"reviewId\":\"rv-mw64gxd7-ababab\",\"assetId\":\"asset-a\",\"createdAt\":\"2026-11-07T08:09:10.123Z\",\"updatedAt\":\"2026-11-07T08:09:10.123Z\",\"operator\":\"local\",\"scanId\":\"qs-mw64gxd7-i\",\"proposalId\":\"ep-mw64gxd7-i\",\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\",\"baseline\":{\"scanId\":\"qs-mw64gxd7-i\",\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"findingCount\":4},\"items\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"pending\",\"editedValue\":null,\"note\":\"\",\"operator\":\"\",\"decidedAt\":\"\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"pending\",\"editedValue\":null,\"note\":\"\",\"operator\":\"\",\"decidedAt\":\"\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"action\":\"manual\",\"field\":\"aliases\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"status\":\"manual\",\"decision\":\"pending\",\"editedValue\":null,\"note\":\"\",\"operator\":\"\",\"decidedAt\":\"\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"log\":[{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"created\",\"operator\":\"local\",\"proposals\":3}],\"stats\":{\"total\":3,\"pending\":3,\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0}}",
+      "error": null
+    },
+    "reviewSessionMissingId": {
+      "method": "GET",
+      "url": "/api/org-graph/review-session?asset=asset-a",
+      "requestBody": null,
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_REVIEW_ID_REQUIRED\",\"message\":\"缺少 reviewId 参数\"}"
+    },
+    "reviewSessionUnknown": {
+      "method": "GET",
+      "url": "/api/org-graph/review-session?asset=asset-a&reviewId=rv-nope",
+      "requestBody": null,
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_REVIEW_NOT_FOUND\",\"message\":\"审核会话不存在：rv-nope\"}"
+    },
+    "decide": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/decide",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"operator\":\"赵六\",\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"accept\",\"note\":\"同意\"},{\"proposalId\":\"pp-1b7af33e983928a3\",\"action\":\"reject\"},{\"proposalId\":\"pp-nope\",\"action\":\"accept\"}]}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"reviewId\":\"rv-mw64gxd7-ababab\",\"session\":{\"schema\":1,\"reviewId\":\"rv-mw64gxd7-ababab\",\"assetId\":\"asset-a\",\"createdAt\":\"2026-11-07T08:09:10.123Z\",\"updatedAt\":\"2026-11-07T08:09:10.123Z\",\"operator\":\"赵六\",\"scanId\":\"qs-mw64gxd7-i\",\"proposalId\":\"ep-mw64gxd7-i\",\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\",\"baseline\":{\"scanId\":\"qs-mw64gxd7-i\",\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"findingCount\":4},\"items\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"accepted\",\"editedValue\":null,\"note\":\"同意\",\"operator\":\"赵六\",\"decidedAt\":\"2026-11-07T08:09:10.123Z\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"rejected\",\"editedValue\":null,\"note\":\"\",\"operator\":\"赵六\",\"decidedAt\":\"2026-11-07T08:09:10.123Z\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"action\":\"manual\",\"field\":\"aliases\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"status\":\"manual\",\"decision\":\"pending\",\"editedValue\":null,\"note\":\"\",\"operator\":\"\",\"decidedAt\":\"\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"log\":[{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"created\",\"operator\":\"local\",\"proposals\":3},{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"decide\",\"operator\":\"赵六\",\"updated\":2,\"byDecision\":{\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0},\"ignored\":1}],\"stats\":{\"total\":3,\"pending\":1,\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":0}},\"updated\":2,\"ignored\":[{\"index\":2,\"proposalId\":\"pp-nope\",\"reason\":\"PROPOSAL_NOT_FOUND\"}],\"byDecision\":{\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0},\"stats\":{\"total\":3,\"pending\":1,\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":0}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "decideNoDecisions": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/decide",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"reviewId\":\"rv-mw64gxd7-ababab\",\"session\":{\"schema\":1,\"reviewId\":\"rv-mw64gxd7-ababab\",\"assetId\":\"asset-a\",\"createdAt\":\"2026-11-07T08:09:10.123Z\",\"updatedAt\":\"2026-11-07T08:09:10.123Z\",\"operator\":\"local\",\"scanId\":\"qs-mw64gxd7-i\",\"proposalId\":\"ep-mw64gxd7-i\",\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\",\"baseline\":{\"scanId\":\"qs-mw64gxd7-i\",\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"findingCount\":4},\"items\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"accepted\",\"editedValue\":null,\"note\":\"同意\",\"operator\":\"赵六\",\"decidedAt\":\"2026-11-07T08:09:10.123Z\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"rejected\",\"editedValue\":null,\"note\":\"\",\"operator\":\"赵六\",\"decidedAt\":\"2026-11-07T08:09:10.123Z\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"action\":\"manual\",\"field\":\"aliases\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"status\":\"manual\",\"decision\":\"pending\",\"editedValue\":null,\"note\":\"\",\"operator\":\"\",\"decidedAt\":\"\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"log\":[{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"created\",\"operator\":\"local\",\"proposals\":3},{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"decide\",\"operator\":\"赵六\",\"updated\":2,\"byDecision\":{\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0},\"ignored\":1}],\"stats\":{\"total\":3,\"pending\":1,\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":0}},\"updated\":0,\"ignored\":[],\"byDecision\":{\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0},\"stats\":{\"total\":3,\"pending\":1,\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":0}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    },
+    "decideDecisionsNotArray": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/decide",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"decisions\":\"nope\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"reviewId\":\"rv-mw64gxd7-ababab\",\"session\":{\"schema\":1,\"reviewId\":\"rv-mw64gxd7-ababab\",\"assetId\":\"asset-a\",\"createdAt\":\"2026-11-07T08:09:10.123Z\",\"updatedAt\":\"2026-11-07T08:09:10.123Z\",\"operator\":\"local\",\"scanId\":\"qs-mw64gxd7-i\",\"proposalId\":\"ep-mw64gxd7-i\",\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\",\"baseline\":{\"scanId\":\"qs-mw64gxd7-i\",\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"findingCount\":4},\"items\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"accepted\",\"editedValue\":null,\"note\":\"同意\",\"operator\":\"赵六\",\"decidedAt\":\"2026-11-07T08:09:10.123Z\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"rejected\",\"editedValue\":null,\"note\":\"\",\"operator\":\"赵六\",\"decidedAt\":\"2026-11-07T08:09:10.123Z\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"action\":\"manual\",\"field\":\"aliases\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"status\":\"manual\",\"decision\":\"pending\",\"editedValue\":null,\"note\":\"\",\"operator\":\"\",\"decidedAt\":\"\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"log\":[{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"created\",\"operator\":\"local\",\"proposals\":3},{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"decide\",\"operator\":\"赵六\",\"updated\":2,\"byDecision\":{\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0},\"ignored\":1}],\"stats\":{\"total\":3,\"pending\":1,\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":0}},\"updated\":0,\"ignored\":[],\"byDecision\":{\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0},\"stats\":{\"total\":3,\"pending\":1,\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":0}}",
+      "error": null
+    },
+    "decideMissingReviewId": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/decide",
+      "requestBody": "{\"asset\":\"asset-a\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_REVIEW_ID_REQUIRED\",\"message\":\"缺少 reviewId 字段\"}"
+    },
+    "decideUnknownReview": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/decide",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-nope\"}",
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_REVIEW_NOT_FOUND\",\"message\":\"审核会话不存在：rv-nope\"}"
+    },
+    "decideDefaultOperator": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/decide",
+      "requestBody": "{\"reviewId\":\"rv-mw64gxd7-ababab\",\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"skip\"}]}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"reviewId\":\"rv-mw64gxd7-ababab\",\"session\":{\"schema\":1,\"reviewId\":\"rv-mw64gxd7-ababab\",\"assetId\":\"asset-a\",\"createdAt\":\"2026-11-07T08:09:10.123Z\",\"updatedAt\":\"2026-11-07T08:09:10.123Z\",\"operator\":\"local\",\"scanId\":\"qs-mw64gxd7-i\",\"proposalId\":\"ep-mw64gxd7-i\",\"sourceDigest\":\"sha256:b25eccb326881aced096d3d8d674f0efedd0088a6428bb4279887556bda0f544\",\"semanticDigest\":\"sha256:fed9bb4c717489bae96ee77b8e6e2ef5c4c2d23d138e5c6260b939589d16683c\",\"baseline\":{\"scanId\":\"qs-mw64gxd7-i\",\"byRule\":{\"R02\":2,\"R04\":1,\"G01\":1},\"findingCount\":4},\"items\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"怎么转账\"],\"proposed\":[\"怎么转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：怎么转账\",\"problems\":[{\"findingId\":\"qf-6c5cd6dc9f894c29\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：怎么转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"skipped\",\"editedValue\":null,\"note\":\"\",\"operator\":\"local\",\"decidedAt\":\"2026-11-07T08:09:10.123Z\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"title\":\"负例清理\",\"layer\":\"source\",\"action\":\"remove\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5},\"ruleIds\":[\"R02\"],\"ruleCodes\":[\"RECALL_NEGATIVE_ALIAS_CONFLICT\"],\"current\":[\"转账\",\"不要转账\"],\"proposed\":[\"转账\"],\"source\":\"rule\",\"confidence\":0.95,\"auto\":true,\"evidence\":\"负例与别名完全相同：转账\",\"problems\":[{\"findingId\":\"qf-6ee6f77977484b87\",\"ruleId\":\"R02\",\"code\":\"RECALL_NEGATIVE_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"负例与别名重复或语义冲突\",\"message\":\"负例与别名重复：转账\",\"suggestion\":\"删除冲突负例，保持别名与负例互斥。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"}}],\"involvedFunctions\":[],\"status\":\"proposed\",\"decision\":\"rejected\",\"editedValue\":null,\"note\":\"\",\"operator\":\"赵六\",\"decidedAt\":\"2026-11-07T08:09:10.123Z\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"title\":\"别名去重裁决\",\"layer\":\"source\",\"action\":\"manual\",\"field\":\"aliases\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3},\"ruleIds\":[\"R04\"],\"ruleCodes\":[\"CROSS_ALIAS_CONFLICT\"],\"current\":[\"查余额\",\"怎么转账\"],\"proposed\":null,\"source\":\"manual\",\"confidence\":0.9,\"auto\":false,\"evidence\":\"别名完全相同：去重并裁决归属，或确认同一功能后采纳 same_as 关系。 问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"problems\":[{\"findingId\":\"qf-ee03b80c7de1d404\",\"ruleId\":\"R04\",\"code\":\"CROSS_ALIAS_CONFLICT\",\"severity\":\"warning\",\"title\":\"别名跨功能重复或语义冲突\",\"message\":\"问法「查余额」同时被 2 个功能认领：余额查询、明细查询\",\"suggestion\":\"别名完全相同：去重并裁决归属，或确认二者为同一功能后建立 same_as 关系。\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}}],\"involvedFunctions\":[{\"funcId\":\"10001\",\"name\":\"余额查询\",\"path\":\"手机银行>账户>余额查询\"},{\"funcId\":\"10002\",\"name\":\"明细查询\",\"path\":\"\"}],\"status\":\"manual\",\"decision\":\"pending\",\"editedValue\":null,\"note\":\"\",\"operator\":\"\",\"decidedAt\":\"\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"log\":[{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"created\",\"operator\":\"local\",\"proposals\":3},{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"decide\",\"operator\":\"赵六\",\"updated\":2,\"byDecision\":{\"accepted\":1,\"rejected\":1,\"edited\":0,\"skipped\":0},\"ignored\":1},{\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"decide\",\"operator\":\"local\",\"updated\":1,\"byDecision\":{\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":1},\"ignored\":0}],\"stats\":{\"total\":3,\"pending\":1,\"accepted\":0,\"rejected\":1,\"edited\":0,\"skipped\":1,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0}},\"updated\":1,\"ignored\":[],\"byDecision\":{\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":1},\"stats\":{\"total\":3,\"pending\":1,\"accepted\":0,\"rejected\":1,\"edited\":0,\"skipped\":1,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "proposals/ep-mw64gxd7-i.json",
+          "reviews/rv-mw64gxd7-ababab.json",
+          "scans/latest.json"
+        ]
+      }
+    }
+  }
+}

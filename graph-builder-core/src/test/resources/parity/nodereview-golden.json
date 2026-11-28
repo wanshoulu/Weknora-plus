@@ -1,0 +1,154 @@
+{
+  "generatedBy": "parity/dump-nodereview.js",
+  "fixedNow": "2026-01-02T03:04:05.678Z",
+  "fieldLines": {
+    "emptyData": {
+      "data": "{}",
+      "fieldKeys": "[]",
+      "result": ""
+    },
+    "nullData": {
+      "data": "null",
+      "fieldKeys": "null",
+      "result": ""
+    },
+    "undefinedData": {
+      "data": "__undef__",
+      "fieldKeys": "__undef__",
+      "result": ""
+    },
+    "allTopLevelKeys": {
+      "data": "{\"name\":\"余额查询\",\"description\":\"查询余额\",\"raw\":\"应被排除\"}",
+      "fieldKeys": "[]",
+      "result": "- name：余额查询\n- description：查询余额"
+    },
+    "nullFieldKeysFallsBack": {
+      "data": "{\"a\":\"1\",\"b\":\"2\"}",
+      "fieldKeys": "null",
+      "result": "- a：1\n- b：2"
+    },
+    "emptyArrayFallsBack": {
+      "data": "{\"a\":\"1\"}",
+      "fieldKeys": "[]",
+      "result": "- a：1"
+    },
+    "explicitKeys": {
+      "data": "{\"name\":\"甲\",\"description\":\"乙\",\"tags\":\"丙\"}",
+      "fieldKeys": "[\"name\",\"tags\"]",
+      "result": "- name：甲\n- tags：丙"
+    },
+    "explicitKeysIncludeRaw": {
+      "data": "{\"raw\":\"原始\",\"name\":\"甲\"}",
+      "fieldKeys": "[\"raw\",\"name\"]",
+      "result": "- raw：原始\n- name：甲"
+    },
+    "missingKeyBecomesEmpty": {
+      "data": "{\"name\":\"甲\"}",
+      "fieldKeys": "[\"name\",\"ghost\"]",
+      "result": "- name：甲\n- ghost：（空）"
+    },
+    "duplicateKeysRepeat": {
+      "data": "{\"name\":\"甲\"}",
+      "fieldKeys": "[\"name\",\"name\"]",
+      "result": "- name：甲\n- name：甲"
+    },
+    "arrayValueJoins": {
+      "data": "{\"aliases\":[\"查余额\",\"看余额\"]}",
+      "fieldKeys": "[]",
+      "result": "- aliases：查余额, 看余额"
+    },
+    "emptyArrayValue": {
+      "data": "{\"aliases\":[]}",
+      "fieldKeys": "[]",
+      "result": "- aliases：（空）"
+    },
+    "arrayOfObjects": {
+      "data": "{\"aliases\":[{\"a\":1},{\"b\":2}]}",
+      "fieldKeys": "[]",
+      "result": "- aliases：[object Object], [object Object]"
+    },
+    "objectValueStringified": {
+      "data": "{\"meta\":{\"x\":1,\"y\":\"z\"}}",
+      "fieldKeys": "[]",
+      "result": "- meta：{\"x\":1,\"y\":\"z\"}"
+    },
+    "nullValue": {
+      "data": "{\"name\":null}",
+      "fieldKeys": "[]",
+      "result": "- name：（空）"
+    },
+    "undefinedValue": {
+      "data": "{\"name\":\"__undef__\"}",
+      "fieldKeys": "[]",
+      "result": "- name：（空）"
+    },
+    "emptyStringValue": {
+      "data": "{\"name\":\"\"}",
+      "fieldKeys": "[]",
+      "result": "- name：（空）"
+    },
+    "whitespaceStringValue": {
+      "data": "{\"name\":\"   甲   \"}",
+      "fieldKeys": "[]",
+      "result": "- name：甲"
+    },
+    "zeroValue": {
+      "data": "{\"count\":0}",
+      "fieldKeys": "[]",
+      "result": "- count：0"
+    },
+    "falseValue": {
+      "data": "{\"enabled\":false}",
+      "fieldKeys": "[]",
+      "result": "- enabled：false"
+    },
+    "numberValue": {
+      "data": "{\"count\":12.5}",
+      "fieldKeys": "[]",
+      "result": "- count：12.5"
+    },
+    "keyOrderIsInsertionOrder": {
+      "data": "{\"z\":\"1\",\"a\":\"2\",\"m\":\"3\"}",
+      "fieldKeys": "[]",
+      "result": "- z：1\n- a：2\n- m：3"
+    },
+    "chineseKeyAndColon": {
+      "data": "{\"名称\":\"甲\"}",
+      "fieldKeys": "[]",
+      "result": "- 名称：甲"
+    },
+    "newlineInValue": {
+      "data": "{\"name\":\"甲\\n乙\"}",
+      "fieldKeys": "[]",
+      "result": "- name：甲\n乙"
+    },
+    "dataIsString": {
+      "data": "\"abc\"",
+      "fieldKeys": "[]",
+      "result": "- 0：a\n- 1：b\n- 2：c"
+    },
+    "dataIsArray": {
+      "data": "[\"甲\",\"乙\"]",
+      "fieldKeys": "[]",
+      "result": "- 0：甲\n- 1：乙"
+    },
+    "dataIsNumberHasNoKeys": {
+      "data": "42",
+      "fieldKeys": "[]",
+      "result": ""
+    },
+    "dataIsBooleanHasNoKeys": {
+      "data": "true",
+      "fieldKeys": "[]",
+      "result": ""
+    },
+    "integerLikeKeysCanonicalized": {
+      "data": "{\"1\":\"a\",\"2\":\"b\",\"z\":\"1\",\"a\":\"3\"}",
+      "fieldKeys": "[]",
+      "result": "- 1：a\n- 2：b\n- z：1\n- a：3"
+    }
+  },
+  "caseCounts": {
+    "fieldLines": 29
+  }
+}
