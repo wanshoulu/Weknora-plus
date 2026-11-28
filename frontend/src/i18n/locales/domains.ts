@@ -80,6 +80,7 @@ export const DOMAIN_BY_NAMESPACE: Readonly<Record<string, LocaleDomain>> = {
   knowledgeBase: 'knowledge',
   knowledgeList: 'knowledge',
   knowledgeEditor: 'knowledge',
+  graphExplorer: 'knowledge',
   knowledgeStages: 'knowledge',
   kbSettings: 'knowledge',
   upload: 'knowledge',

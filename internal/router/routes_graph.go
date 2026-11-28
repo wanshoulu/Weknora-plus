@@ -20,21 +20,29 @@ func RegisterGraphSearchRoutes(r *gin.RouterGroup, h *handler.GraphSearchHandler
 		apiKeyRetrieve(apiKeyFullAccess()), g.Viewer(), g.KBAccessRead("id"), h.GetEntityGraph)
 }
 
-// RegisterGraphBuilderRoutes mounts the graph-builder reverse proxy under
-// /api/v1/graph-builder. All methods run behind the same Auth middleware
-// chain as every other /api/v1 route: JWT sessions pass the API-key gate,
-// X-API-Key callers are admitted via apiKeyAny() because the proxied surface
-// mixes reads and writes, and JWT role guards demand Viewer for reads and
-// Contributor for mutations. No KBAccess guard here — proxy paths are
-// arbitrary; a recoverable KB id is forwarded to graph-builder via the
-// X-WeKnora-KB-Id header instead.
+// RegisterGraphBuilderRoutes mounts the graph-builder proxy under
+// /api/v1/graph-builder.
+//
+// The guard choice follows the repo matrix in rbac.go ("CHOOSING THE RIGHT
+// GUARD"): reads need Viewer + a retrieve-capable API key, mutations need
+// Contributor + a knowledge-base-management key. The catch-all has no :id
+// path param, so the exact KB grant is resolved in
+// GraphBuilderProxyHandler.Handle with resolveHandlerKBAccessFor — the same
+// helper the six in-process orchestration endpoints already use.
+//
+// Only GET and POST are registered on purpose. The upstream exposes ~50
+// endpoints, including DELETE /assets/{id}, /publish and /deploy-graph;
+// exposing them through a transparent catch-all would let any Contributor
+// rewrite a graph that is not theirs. Every mutation the UI needs is carried
+// by build / save-draft / publish / rollback, which resolve the KB grant
+// before touching graph-builder. PUT/PATCH/DELETE therefore have no WeKnora
+// route and return 404 from gin instead of reaching the upstream.
 func RegisterGraphBuilderRoutes(r *gin.RouterGroup, h *handler.GraphBuilderProxyHandler, g *rbacGuards) {
 	if h == nil {
 		return
 	}
-	g.apiKeyRoute(r, http.MethodGet, "/graph-builder/*path", apiKeyAny(), g.Viewer(), h.Handle)
-	g.apiKeyRoute(r, http.MethodPost, "/graph-builder/*path", apiKeyAny(), g.Contributor(), h.Handle)
-	g.apiKeyRoute(r, http.MethodPut, "/graph-builder/*path", apiKeyAny(), g.Contributor(), h.Handle)
-	g.apiKeyRoute(r, http.MethodPatch, "/graph-builder/*path", apiKeyAny(), g.Contributor(), h.Handle)
-	g.apiKeyRoute(r, http.MethodDelete, "/graph-builder/*path", apiKeyAny(), g.Contributor(), h.Handle)
+	g.apiKeyRoute(r, http.MethodGet, "/graph-builder/*path",
+		apiKeyRetrieve(apiKeyFullAccess()), g.Viewer(), h.Handle)
+	g.apiKeyRoute(r, http.MethodPost, "/graph-builder/*path",
+		apiKeyManageKnowledgeBases(apiKeyFullAccess()), g.Contributor(), h.Handle)
 }

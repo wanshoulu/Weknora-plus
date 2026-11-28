@@ -10,6 +10,8 @@
       </t-button>
     </div>
 
+    <t-alert v-if="loadError" theme="error" :message="loadError" />
+
     <t-table
       row-key="version"
       :data="versions"
@@ -82,6 +84,7 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { fetchGraphVersions, publishGraphVersion, rollbackGraphVersion, type GraphVersion } from '@/api/graph-builder';
 import { demoVersionsWithSession, getSessionBuildVersion, mergeRealSessionVersions } from '@/api/graph-builder/mock';
+import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
 const emit = defineEmits<{ (e: 'rolled-back', payload: { version: string }): void }>();
@@ -90,6 +93,8 @@ const { t } = useI18n();
 
 const loading = ref(true);
 const demo = ref(false);
+const loadError = ref('');
+const demoEnabled = isGraphDemoEnabled(import.meta.env.VITE_GRAPH_DEMO_MODE);
 const publishing = ref(false);
 const rollbacking = ref('');
 const versions = ref<GraphVersion[]>([]);
@@ -115,13 +120,23 @@ const formatTime = (value?: string) => {
 
 const loadVersions = async () => {
   loading.value = true;
+  loadError.value = '';
   try {
     versions.value = mergeRealSessionVersions(await fetchGraphVersions(props.knowledgeBaseId));
     demo.value = false;
-  } catch {
-    // graph-builder 未接入或无数据：回退内置演示版本（含会话内模拟构建产生的版本）
-    versions.value = demoVersionsWithSession();
-    demo.value = true;
+  } catch (error) {
+    const status = (error as { status?: number })?.status;
+    versions.value = [];
+    demo.value = false;
+    loadError.value = status === 404
+      ? t('graphExplorer.versions.noVersions')
+      : t('graphExplorer.versions.serviceUnavailable');
+    if (demoEnabled) {
+      // 仅显式开启的演示构建才展示内置版本行，且保留「演示数据」标签。
+      versions.value = demoVersionsWithSession();
+      demo.value = true;
+      loadError.value = '';
+    }
   } finally {
     loading.value = false;
   }
@@ -134,6 +149,12 @@ type PublishBlocker = {
   topRules?: Array<{ rule?: string; count?: number }>;
 };
 
+type PublishDetails = {
+  blockers?: PublishBlocker[];
+  pending_approval?: boolean;
+  request_id?: string;
+};
+
 /**
  * 发布失败提示：后端 409（发布门禁阻断）响应携带 blockers 明细
  * （code/message/topRules），转成可读文案；其他错误保留通用失败提示。
@@ -142,10 +163,16 @@ const publishFailureMessage = (error: unknown): string => {
   const e = error as {
     status?: number;
     message?: string;
-    error?: { details?: { blockers?: PublishBlocker[] } };
-    details?: { blockers?: PublishBlocker[] };
+    error?: { details?: PublishDetails };
+    details?: PublishDetails;
   };
-  const blockers = e?.error?.details?.blockers || e?.details?.blockers;
+  const details = e?.error?.details || e?.details;
+  if (e?.status === 409 && details?.pending_approval) {
+    return t('graphExplorer.versions.publishPendingApproval', {
+      id: details.request_id || '—',
+    });
+  }
+  const blockers = details?.blockers;
   if (e?.status === 409 && Array.isArray(blockers) && blockers.length > 0) {
     const summary = blockers
       .map((blocker) => {
@@ -193,9 +220,9 @@ const rollback = async (row: GraphVersion) => {
     // 通知父组件刷新画布与版本列表（画布/版本页签互斥挂载，切换页签时也会自动重拉）
     emit('rolled-back', { version: row.version });
     await loadVersions();
-  } catch {
-    // graph-builder 未接入或不可达（演示数据/503）：保留预览版提示
-    MessagePlugin.warning(t('graphExplorer.versions.rollbackPreviewOnly', { version: row.version }));
+  } catch (error) {
+    const detail = (error as { message?: string })?.message || '';
+    MessagePlugin.error(`${t('graphExplorer.versions.rollbackFailed')}${detail ? `: ${detail}` : ''}`);
   } finally {
     rollbacking.value = '';
   }

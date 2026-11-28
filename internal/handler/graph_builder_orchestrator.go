@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -48,6 +49,40 @@ const (
 
 // gbAssetKeyPattern folds KB ids into graph-builder asset ids.
 var gbAssetKeyPattern = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// errGraphNotBuilt means the asset exists but carries no graph content yet.
+// It is the only read failure that maps to 404; an unreachable or failing
+// graph-builder must surface as 503 so callers never mistake an outage for
+// "the user has not built a graph yet".
+var errGraphNotBuilt = errors.New("graph not built yet for this knowledge base")
+
+// gbTruncateUTF8 cuts s to at most maxBytes without splitting a multi-byte
+// rune. len(s) is a byte count, so slicing at maxBytes used to be able to
+// emit an invalid UTF-8 tail into the generated docx.
+func gbTruncateUTF8(s string, maxBytes int) (string, bool) {
+	if len(s) <= maxBytes {
+		return s, false
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut], true
+}
+
+// gbReadError maps a graph-builder read failure onto the WeKnora error
+// contract. Only "no graph yet" / "unknown asset" are 404; an upstream
+// outage or a 5xx is 503 and must stay visible to the frontend.
+func gbReadError(err error, what string) error {
+	if errors.Is(err, errGraphNotBuilt) {
+		return apperrors.NewNotFoundError(what + ": " + err.Error())
+	}
+	var upstream *gbUpstreamError
+	if errors.As(err, &upstream) && upstream.Status == http.StatusNotFound {
+		return apperrors.NewNotFoundError(what + ": " + err.Error())
+	}
+	return apperrors.NewServiceUnavailableError(what + ": " + err.Error())
+}
 
 type gbExtractedEntity struct {
 	Name        string         `json:"name"`
@@ -555,10 +590,10 @@ func (h *GraphBuilderProxyHandler) gbCall(ctx context.Context, method, path stri
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if h.client == nil {
-		h.client = &http.Client{Timeout: gbHTTPTimeout}
+	if h.serviceToken != "" {
+		req.Header.Set(graphBuilderTokenHeader, h.serviceToken)
 	}
-	resp, err := h.client.Do(req)
+	resp, err := h.gbClient().Do(req)
 	if err != nil {
 		return apperrors.NewServiceUnavailableError(fmt.Sprintf("graph-builder %s %s unreachable: %v", method, path, err))
 	}
@@ -602,6 +637,11 @@ func (h *GraphBuilderProxyHandler) gbCall(ctx context.Context, method, path stri
 
 func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 	ctx := c.Request.Context()
+	// graph-builder keeps draft/version state on disk; two builds on the same
+	// asset can otherwise interleave and produce duplicate draft versions.
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
 	grant, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor)
 	if !ok {
 		return
@@ -644,7 +684,15 @@ func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 	// 1. Pull chunk text for every document, ordered by chunk index.
 	var builder strings.Builder
 	totalDocs := 0
+	skippedDocs := 0
 	for _, docID := range req.DocumentIDs {
+		// Reaching the source cap means the remaining documents cannot be
+		// represented. Count them and report them instead of silently
+		// dropping them with a bare break.
+		if builder.Len() >= gbMaxSourceChars {
+			skippedDocs++
+			continue
+		}
 		chunks, err := h.chunkRepo.ListChunksByKnowledgeID(ctx, grant.EffectiveTenantID, docID)
 		if err != nil {
 			_ = c.Error(apperrors.NewInternalServerError(fmt.Sprintf("load chunks of document %s: %v", docID, err)))
@@ -670,17 +718,18 @@ func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 		builder.WriteString(fmt.Sprintf("## 文档 %s\n\n", docID))
 		builder.WriteString(strings.Join(texts, "\n\n"))
 		builder.WriteString("\n\n")
-		if builder.Len() >= gbMaxSourceChars {
-			break
-		}
 	}
 	sourceText := strings.TrimSpace(builder.String())
 	if sourceText == "" || totalDocs == 0 {
 		_ = c.Error(apperrors.NewBadRequestError("no text chunks found for the given documents"))
 		return
 	}
-	if len(sourceText) > gbMaxSourceChars {
-		sourceText = sourceText[:gbMaxSourceChars]
+	var sourceTruncated bool
+	sourceText, sourceTruncated = gbTruncateUTF8(sourceText, gbMaxSourceChars)
+	if sourceTruncated || skippedDocs > 0 {
+		logger.Warnf(ctx,
+			"[graph-builder orchestration] source truncated kb_id=%s skipped_documents=%d chars=%d",
+			kbId, skippedDocs, len(sourceText))
 	}
 
 	// 2. Assemble a minimal OOXML docx and hand it to parse-document (the
@@ -710,7 +759,7 @@ func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 
 	// 3. Real LLM extraction.
 	var extracted struct {
-		Entities  []gbExtractedEntity  `json:"entities"`
+		Entities  []gbExtractedEntity   `json:"entities"`
 		Relations []gbExtractedRelation `json:"relations"`
 	}
 	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/extract", gin.H{
@@ -753,13 +802,14 @@ func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"entity_count":   savedNodes,
-			"relation_count": savedEdges,
-			"version_hint":   versionHint,
-			"asset":          asset,
-			"documents":      totalDocs,
-			"chars":          len(parsed.Text),
-			"truncated":      parsed.Truncated,
+			"entity_count":      savedNodes,
+			"relation_count":    savedEdges,
+			"version_hint":      versionHint,
+			"asset":             asset,
+			"documents":         totalDocs,
+			"chars":             len(parsed.Text),
+			"truncated":         parsed.Truncated || sourceTruncated,
+			"skipped_documents": skippedDocs,
 		},
 	})
 }
@@ -814,10 +864,10 @@ func gbBuildDocument(entities []gbExtractedEntity, relations []gbExtractedRelati
 		}
 		edgeType := schema.canonEdge(r.Type)
 		edges = append(edges, gin.H{
-			"id":     fmt.Sprintf("edge-%d", edgeCount),
-			"type":   edgeType,
-			"source": source,
-			"target": target,
+			"id":         fmt.Sprintf("edge-%d", edgeCount),
+			"type":       edgeType,
+			"source":     source,
+			"target":     target,
 			"properties": gin.H{},
 		})
 		edgeCount++
@@ -1105,10 +1155,10 @@ func gbNormalizeDocument(document gin.H, schema *gbTemplateSchema) gin.H {
 		for _, n := range nodes {
 			if id := gbNodeString(n["id"]); unreachable[id] && !hasIncoming[id] {
 				edges = append(edges, map[string]any{
-					"id":     fmt.Sprintf("edge-%d", next),
-					"type":   schema.treeEdgeType,
-					"source": rootID,
-					"target": id,
+					"id":         fmt.Sprintf("edge-%d", next),
+					"type":       schema.treeEdgeType,
+					"source":     rootID,
+					"target":     id,
 					"properties": map[string]any{},
 				})
 				next++
@@ -1222,10 +1272,10 @@ func gbDraftHistoryLen(ctx context.Context, h *GraphBuilderProxyHandler, asset s
 }
 
 type gbDraftHistoryItem struct {
-	File     string `json:"file"`
-	SavedAt  string `json:"savedAt"`
-	Nodes    int    `json:"nodes"`
-	Edges    int    `json:"edges"`
+	File    string `json:"file"`
+	SavedAt string `json:"savedAt"`
+	Nodes   int    `json:"nodes"`
+	Edges   int    `json:"edges"`
 }
 
 // ---------------------------------------------------------------------------
@@ -1240,7 +1290,7 @@ func (h *GraphBuilderProxyHandler) GetKBGraphData(c *gin.Context, kbId string) {
 	}
 	data, err := h.gbLoadCanvasGraph(ctx, kbId, gbAssetKey(kbId))
 	if err != nil {
-		_ = c.Error(apperrors.NewNotFoundError(err.Error()))
+		_ = c.Error(gbReadError(err, "graph data unavailable"))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
@@ -1252,19 +1302,22 @@ func (h *GraphBuilderProxyHandler) GetKBGraphData(c *gin.Context, kbId string) {
 // through as "props" so canvas edits round-trip without data loss.
 func (h *GraphBuilderProxyHandler) gbLoadCanvasGraph(ctx context.Context, kbId, asset string) (gin.H, error) {
 	var loaded struct {
-		Nodes      []json.RawMessage `json:"nodes"`
-		Edges      []json.RawMessage `json:"edges"`
-		Metadata   map[string]any    `json:"metadata"`
-		TemplateRef map[string]any   `json:"template_ref"`
-		IsStarter  bool              `json:"is_starter"`
-		LoadedFrom string            `json:"loaded_from"`
+		Nodes       []json.RawMessage `json:"nodes"`
+		Edges       []json.RawMessage `json:"edges"`
+		Metadata    map[string]any    `json:"metadata"`
+		TemplateRef map[string]any    `json:"template_ref"`
+		IsStarter   bool              `json:"is_starter"`
+		LoadedFrom  string            `json:"loaded_from"`
 	}
+	// Propagate upstream failures verbatim: gbReadError distinguishes a real
+	// outage (503) from an asset that simply has no graph yet (404). The old
+	// wrapper labelled every error "graph not built yet" and made the
+	// frontend render demo data during an outage.
 	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/load?asset="+asset, nil, &loaded); err != nil {
-		return nil, fmt.Errorf("graph not built yet: %v", err)
+		return nil, err
 	}
-	// Starter / empty graph -> error so the frontend falls back to the demo data.
 	if loaded.IsStarter || (len(loaded.Nodes) == 0 && len(loaded.Edges) == 0) {
-		return nil, fmt.Errorf("graph not built yet")
+		return nil, errGraphNotBuilt
 	}
 
 	nodes := make([]gin.H, 0, len(loaded.Nodes))
@@ -1364,10 +1417,10 @@ func (h *GraphBuilderProxyHandler) gbLoadCanvasGraph(ctx context.Context, kbId, 
 // ---------------------------------------------------------------------------
 
 type gbVersionEntry struct {
-	Version    string `json:"version"`
+	Version     string `json:"version"`
 	PublishedAt string `json:"published_at"`
-	Note       string `json:"note"`
-	Stats      struct {
+	Note        string `json:"note"`
+	Stats       struct {
 		Nodes int `json:"nodes"`
 		Edges int `json:"edges"`
 	} `json:"stats"`
@@ -1392,9 +1445,9 @@ func (h *GraphBuilderProxyHandler) ListKBGraphVersions(c *gin.Context, kbId stri
 	}
 	err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/status?asset="+asset, nil, &status)
 	if err != nil {
-		// Unknown asset (or graph-builder down) -> 404 so the frontend keeps
-		// its demo version list.
-		_ = c.Error(apperrors.NewNotFoundError("no graph-builder versions: " + err.Error()))
+		// Only an unknown asset is 404 ("no versions yet"); an unreachable
+		// graph-builder is 503 and the UI shows an error, not demo rows.
+		_ = c.Error(gbReadError(err, "graph versions unavailable"))
 		return
 	}
 
@@ -1407,12 +1460,12 @@ func (h *GraphBuilderProxyHandler) ListKBGraphVersions(c *gin.Context, kbId stri
 			remark = "graph-builder 发布"
 		}
 		rows = append(rows, gin.H{
-			"version":     v.Version,
-			"status":      "published",
-			"node_count":  v.Stats.Nodes,
-			"edge_count":  v.Stats.Edges,
-			"created_at":  v.PublishedAt,
-			"remark":      remark,
+			"version":    v.Version,
+			"status":     "published",
+			"node_count": v.Stats.Nodes,
+			"edge_count": v.Stats.Edges,
+			"created_at": v.PublishedAt,
+			"remark":     remark,
 		})
 	}
 	// Draft rows: archived drafts (oldest first -> v0.1.0 ...), then the
@@ -1420,23 +1473,23 @@ func (h *GraphBuilderProxyHandler) ListKBGraphVersions(c *gin.Context, kbId stri
 	items, n := gbDraftHistoryLen(ctx, h, asset)
 	for i := len(items) - 1; i >= 0; i-- {
 		rows = append(rows, gin.H{
-			"version":     fmt.Sprintf("v0.%d.0", len(items)-i),
-			"status":      "draft",
-			"node_count":  items[i].Nodes,
-			"edge_count":  items[i].Edges,
-			"created_at":  items[i].SavedAt,
-			"remark":      "graph-builder 历史草稿",
-			"file":        items[i].File,
+			"version":    fmt.Sprintf("v0.%d.0", len(items)-i),
+			"status":     "draft",
+			"node_count": items[i].Nodes,
+			"edge_count": items[i].Edges,
+			"created_at": items[i].SavedAt,
+			"remark":     "graph-builder 历史草稿",
+			"file":       items[i].File,
 		})
 	}
 	if status.Draft.Nodes+status.Draft.Edges > 0 {
 		rows = append(rows, gin.H{
-			"version":     fmt.Sprintf("v0.%d.0", n+1),
-			"status":      "draft",
-			"node_count":  status.Draft.Nodes,
-			"edge_count":  status.Draft.Edges,
-			"created_at":  status.Draft.UpdatedAt,
-			"remark":      "graph-builder 当前草稿",
+			"version":    fmt.Sprintf("v0.%d.0", n+1),
+			"status":     "draft",
+			"node_count": status.Draft.Nodes,
+			"edge_count": status.Draft.Edges,
+			"created_at": status.Draft.UpdatedAt,
+			"remark":     "graph-builder 当前草稿",
 		})
 	}
 	if len(rows) == 0 {
@@ -1526,6 +1579,11 @@ func firstNonEmpty(values ...string) string {
 
 func (h *GraphBuilderProxyHandler) SaveKBGraphDraft(c *gin.Context, kbId string) {
 	ctx := c.Request.Context()
+	// All four write endpoints share one asset on disk; serialise per KB so
+	// build/save/publish/rollback cannot interleave (see gbLockFor).
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
 		return
 	}
@@ -1599,6 +1657,11 @@ func gbParseDraftSeq(version string) (int, bool) {
 
 func (h *GraphBuilderProxyHandler) RollbackKBGraph(c *gin.Context, kbId string) {
 	ctx := c.Request.Context()
+	// All four write endpoints share one asset on disk; serialise per KB so
+	// build/save/publish/rollback cannot interleave (see gbLockFor).
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
 		return
 	}
@@ -1724,6 +1787,11 @@ func (h *GraphBuilderProxyHandler) RollbackKBGraph(c *gin.Context, kbId string) 
 
 func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 	ctx := c.Request.Context()
+	// All four write endpoints share one asset on disk; serialise per KB so
+	// build/save/publish/rollback cannot interleave (see gbLockFor).
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
 		return
 	}
@@ -1731,16 +1799,16 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 
 	// The published document is the current draft.
 	var loaded struct {
-		Nodes      []json.RawMessage `json:"nodes"`
-		Edges      []json.RawMessage `json:"edges"`
-		Document   json.RawMessage   `json:"document"`
-		Metadata   map[string]any    `json:"metadata"`
-		TemplateRef map[string]any   `json:"template_ref"`
-		IsStarter  bool              `json:"is_starter"`
-		LoadedFrom string            `json:"loaded_from"`
+		Nodes       []json.RawMessage `json:"nodes"`
+		Edges       []json.RawMessage `json:"edges"`
+		Document    json.RawMessage   `json:"document"`
+		Metadata    map[string]any    `json:"metadata"`
+		TemplateRef map[string]any    `json:"template_ref"`
+		IsStarter   bool              `json:"is_starter"`
+		LoadedFrom  string            `json:"loaded_from"`
 	}
 	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/load?asset="+asset, nil, &loaded); err != nil {
-		_ = c.Error(apperrors.NewNotFoundError("no draft to publish: " + err.Error()))
+		_ = c.Error(gbReadError(err, "no draft to publish"))
 		return
 	}
 	if loaded.IsStarter || loaded.LoadedFrom != "draft" || (len(loaded.Nodes) == 0 && len(loaded.Edges) == 0) {
@@ -1795,12 +1863,30 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 		return
 	}
 
-	// Publish-approval gate: approve the pending request before deploying.
+	// graph-builder's REQUIRE_PUBLISH_APPROVAL is a governance gate. WeKnora
+	// used to approve the pending request itself, which made the human
+	// approval step a no-op. Report the pending request so an operator can
+	// approve it in graph-builder, unless this deployment explicitly opted
+	// into auto-approval via GRAPH_BUILDER_AUTO_APPROVE.
 	version := ""
 	if pubRes.Published != nil {
 		version = pubRes.Published.Version
 	}
+	approval := "not-required"
 	if pubRes.PendingApproval && pubRes.Request.ID != "" {
+		if !h.autoApprove {
+			_ = c.Error(apperrors.NewConflictError(
+				"publish request is pending approval in graph-builder").WithDetails(gin.H{
+				"pending_approval": true,
+				"request_id":       pubRes.Request.ID,
+				"asset":            asset,
+			}))
+			return
+		}
+		logger.Warnf(ctx,
+			"[graph-builder orchestration] auto-approving publish kb_id=%s asset=%s request_id=%s",
+			kbId, asset, pubRes.Request.ID)
+		approval = "auto-approved"
 		var approveRes struct {
 			Published *struct {
 				Version string `json:"version"`
@@ -1832,7 +1918,23 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 		"mode":    "full",
 		"targets": []string{"remote"},
 	}, &deployRes); err != nil {
-		_ = c.Error(apperrors.NewInternalServerError(fmt.Sprintf("publish %s ok, deploy failed: %v", version, err)))
+		// The version is already published upstream. A 500 makes the caller
+		// retry publish and create a duplicate version; report the partial
+		// success as 202 with the deploy failure instead.
+		logger.Errorf(ctx,
+			"[graph-builder orchestration] publish %s ok, deploy failed kb_id=%s asset=%s: %v",
+			version, kbId, asset, err)
+		c.JSON(http.StatusAccepted, gin.H{
+			"success": true,
+			"data": gin.H{
+				"version":       version,
+				"asset":         asset,
+				"deploy_status": "failed",
+				"deploy_error":  err.Error(),
+				"neo4j_target":  "remote",
+				"approval":      approval,
+			},
+		})
 		return
 	}
 
@@ -1842,7 +1944,16 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 	}
 	deadline := time.Now().Add(gbDeployPollBudget)
 	for deployStatus != "done" && deployStatus != "failed" && time.Now().Before(deadline) {
-		time.Sleep(gbDeployPollEvery)
+		// time.Sleep ignored request cancellation; a client disconnect kept
+		// the orchestration goroutine alive for the whole poll budget.
+		select {
+		case <-ctx.Done():
+			deployStatus = "cancelled: " + ctx.Err().Error()
+		case <-time.After(gbDeployPollEvery):
+		}
+		if strings.HasPrefix(deployStatus, "cancelled:") {
+			break
+		}
 		var progress struct {
 			Status string         `json:"status"`
 			Steps  map[string]any `json:"steps"`
@@ -1855,17 +1966,26 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 		deployStatus = progress.Status
 	}
 
+	deployPending := deployStatus != "done" && deployStatus != "failed"
 	logger.Info(ctx, fmt.Sprintf(
-		"[graph-builder orchestration] publish done kb_id=%s asset=%s version=%s deploy_id=%s deploy_status=%s",
-		kbId, asset, version, deployRes.DeployID, deployStatus))
-	c.JSON(http.StatusOK, gin.H{
+		"[graph-builder orchestration] publish done kb_id=%s asset=%s version=%s deploy_id=%s deploy_status=%s pending=%t",
+		kbId, asset, version, deployRes.DeployID, deployStatus, deployPending))
+	// A still-running (or timed-out) deploy is not a completed publish: 202
+	// tells the caller to poll instead of showing a green "deployed" toast.
+	status := http.StatusOK
+	if deployPending || deployStatus == "failed" {
+		status = http.StatusAccepted
+	}
+	c.JSON(status, gin.H{
 		"success": true,
 		"data": gin.H{
-			"version":       version,
-			"asset":         asset,
-			"deploy_id":     deployRes.DeployID,
-			"deploy_status": deployStatus,
-			"neo4j_target":  "remote",
+			"version":        version,
+			"asset":          asset,
+			"deploy_id":      deployRes.DeployID,
+			"deploy_status":  deployStatus,
+			"deploy_pending": deployPending,
+			"neo4j_target":   "remote",
+			"approval":       approval,
 		},
 	})
 }

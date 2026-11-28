@@ -803,7 +803,12 @@ export default {
       publishTip: 'Publish the current draft and deploy it to the Neo4j graphbuilder database',
       publishSuccess: 'Published {version}; Neo4j deploy status: {status}',
       publishFailed: 'Publish failed',
-      publishGateBlocked: 'Publish blocked by the release gate: {blockers} (check the graph structure in the canvas)'
+      publishGateBlocked: 'Publish blocked by the release gate: {blockers} (check the graph structure in the canvas)',
+      loadFailed: 'Could not load graph versions',
+      serviceUnavailable: 'The graph service is temporarily unavailable. Please retry later.',
+      noVersions: 'No graph versions yet. Build a graph first.',
+      rollbackFailed: 'Rollback failed',
+      publishPendingApproval: 'Publish submitted; awaiting approval in graph-builder (request {id})'
     }
   },
   knowledgeEditor: {
@@ -1707,6 +1712,10 @@ export default {
       canvasEmptyNotSaved: 'Canvas data is empty; nothing was saved',
       loadFailed: 'Failed to load the graph; check the console log or retry',
       retryLoad: 'Reload',
+      graphNotBuilt: 'No graph has been built for this knowledge base yet. Use Build graph to start.',
+      serviceUnavailable: 'The graph service is unavailable. Retry later or contact an administrator.',
+      templatesLoadFailed: 'Could not load graph templates; building is disabled.',
+      buildTruncated: 'Source text was truncated; {docs} document(s) were skipped.',
       unsavedBadge: 'Unsaved changes',
       versionLabel: 'Version',
       statusDraft: 'Draft',
@@ -1738,7 +1747,7 @@ export default {
       publishNote: 'Preview is a local simulation, not written to Neo4j; once graph-builder is connected, graphs will be published to the graphbuilder database',
       publishNoteReal: 'Build complete, draft saved. Publish to write into the Neo4j graphbuilder database',
       connectedBadge: 'graph-builder connected',
-      buildFailed: 'Real build failed, fell back to local simulation',
+      buildFailed: 'Graph build failed',
       refreshGraph: 'Refresh graph',
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',

@@ -90,7 +90,7 @@ func readFrontendDeploymentCapabilityKeys() ([]string, error) {
 
 	var keys []string
 	for _, line := range strings.Split(string(match[1]), "\n") {
-		line = strings.TrimSpace(strings.TrimRight(line, ","))
+		line = strings.TrimSpace(strings.TrimRight(line, ",\r\n"))
 		if line == "" {
 			continue
 		}

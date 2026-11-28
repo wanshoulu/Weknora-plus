@@ -22,6 +22,37 @@ func TestGraphSearchRouteCapability(t *testing.T) {
 	require.False(t, policyHasCapability(policy, types.APIKeyCapabilityChat))
 	require.False(t, policyHasCapability(policy, types.APIKeyCapabilityIngest))
 	require.False(t, policyHasCapability(policy, types.APIKeyCapabilityManageKnowledgeBases))
-	require.Len(t, r.Routes(), 1)
-	require.Equal(t, http.MethodPost, r.Routes()[0].Method)
+	require.Len(t, r.Routes(), 2)
+	for _, route := range r.Routes() {
+		switch route.Path {
+		case "/api/v1/knowledge-bases/:id/graph-search":
+			require.Equal(t, http.MethodPost, route.Method)
+		case "/api/v1/knowledge-bases/:id/entity-graph":
+			require.Equal(t, http.MethodGet, route.Method)
+		default:
+			t.Fatalf("unexpected route %s", route.Path)
+		}
+	}
+}
+
+// The transparent proxy must not expose upstream write/delete endpoints.
+// All KB-scoped mutations are served by the six in-process orchestration
+// endpoints, whose handlers resolve the KB grant.
+func TestGraphBuilderRoutesExposeOnlyReadAndPOST(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	g := &rbacGuards{}
+	r := gin.New()
+	RegisterGraphBuilderRoutes(r.Group("/api/v1"), &handler.GraphBuilderProxyHandler{}, g)
+	g.assertAPIKeyPoliciesMatchRoutes(r)
+
+	methods := map[string]bool{}
+	for _, route := range r.Routes() {
+		methods[route.Method] = true
+	}
+	require.True(t, methods[http.MethodGet])
+	require.True(t, methods[http.MethodPost])
+	require.False(t, methods[http.MethodPut])
+	require.False(t, methods[http.MethodPatch])
+	require.False(t, methods[http.MethodDelete])
+	require.Len(t, r.Routes(), 2)
 }

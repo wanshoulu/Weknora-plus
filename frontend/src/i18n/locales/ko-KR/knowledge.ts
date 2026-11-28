@@ -1,58 +1,137 @@
 export default {
-  upload: {
-    uploadDocument: '문서 업로드',
-    uploadFolder: '폴더 업로드',
-    onlineEdit: '온라인 편집',
-    deleteRecord: '기록 삭제'
+  imagePipeline: {
+    smartocr: {
+      name: '스마트',
+      description: '먼저 이미지 특징을 관찰하여 설명을 생성하고, 그 특징을 바탕으로 OCR 실행 여부를 결정합니다. 모델 호출을 절약하고 분석 속도를 높입니다 이미지가 보정 가능한 문서나 라벨 사진으로 인식되면 인식 전에 페이지를 자동으로 정렬하고 잘라내어 OCR 정확도를 높입니다. 보정에 실패하면 원본 이미지를 사용합니다.',
+      ocr: {
+        thinking_enabled: {
+          label: '문자 인식 시 사고 사용',
+          description: '텍스트를 추출하기 전에 모델이 먼저 추론하도록 합니다. 일반적으로 사고는 필요하지 않습니다. 켜면 분석이 느려질 뿐 아니라 사고가 너무 길어져 본문이 잘려서 작업이 실패할 수 있습니다. 꼭 필요하다고 판단될 때만 켜세요.'
+        }
+      },
+      observation: {
+        thinking_enabled: {
+          label: '설명 시 사고 사용',
+          description: '이미지를 설명하고 속성을 보고하기 전에 모델이 먼저 추론하도록 합니다. 일반적으로 사고는 필요하지 않습니다. 켜면 분석이 느려질 뿐 아니라 사고가 너무 길어져 본문이 잘려서 작업이 실패할 수 있습니다. 꼭 필요하다고 판단될 때만 켜세요.'
+        }
+      },
+      preprocess: {
+        mode: {
+          label: '문서 전처리',
+          description: '기본값은 끄기입니다. 켜면 OCR 전에 페이지를 보정하고 잘라내므로 처리 시간이 늘어납니다. 자동: 관찰 결과로 판단 / 항상: OCR 대상으로 선택된 이미지를 매번 전처리합니다. 처리 중이거나 제한을 초과하면 원본 이미지를 사용합니다.',
+          options: {
+            auto: '자동',
+            off: '끄기',
+            always: '항상'
+          }
+        }
+      },
+      note_flow: {
+        label: '관찰 결과가 결정합니다',
+        description: '먼저 이미지를 설명하고 속성을 관찰한 뒤, 돌아온 속성이 OCR을 한 번 더 할 가치가 있는지 결정합니다. 페이지를 반듯하게 펴야 한다고 속성이 알리면 먼저 펴고 주변을 잘라낸 뒤 읽습니다. 그 단계를 쓸 수 없으면 원본 사진을 그대로 읽으며, 더 나빠지지 않습니다.'
+      },
+      ocr_on_unobserved: {
+        label: '이미지 속성 관찰에 실패해도 OCR 실행',
+        description: '모델이 이미지 속성을 올바르게 관찰하지 못하면 본문 텍스트 손실을 막기 위해 기본적으로 OCR을 실행합니다. 끄면 건너뜁니다. (4B 등 소형 비전 모델을 쓰거나, 사용자 지정 이미지 지시문이 시스템 프롬프트와 충돌할 때 관찰에 실패할 수 있습니다. 8B 이상은 실패 가능성이 낮아 끄지 않는 것을 권장합니다)'
+      }
+    },
+    default: {
+      name: '수동',
+      description: '작업에 맞게 분석 동작 스위치를 직접 켜거나 끕니다.',
+      ocr: {
+        thinking_enabled: {
+          label: 'OCR 시 사고 사용',
+          description: '텍스트를 추출하기 전에 모델이 먼저 추론하도록 합니다. 일반적으로 사고는 필요하지 않습니다. 켜면 분석이 느려질 뿐 아니라 사고가 너무 길어져 본문이 잘려서 작업이 실패할 수 있습니다. 꼭 필요하다고 판단될 때만 켜세요.'
+        }
+      },
+      caption: {
+        thinking_enabled: {
+          label: '설명 시 사고 사용',
+          description: '설명을 쓰기 전에 모델이 먼저 추론하도록 합니다. 일반적으로 사고는 필요하지 않습니다. 켜면 분석이 느려질 뿐 아니라 사고가 너무 길어져 본문이 잘려서 작업이 실패할 수 있습니다. 꼭 필요하다고 판단될 때만 켜세요.'
+        }
+      },
+      ocr_enabled: {
+        label: '문자 인식',
+        description: '이미지 속에 나타나는 텍스트를 추출합니다.'
+      },
+      caption_enabled: {
+        label: '이미지 설명',
+        description: '각 이미지에 대한 한 줄 설명을 생성해 캡션으로 저장합니다.'
+      },
+      note_actions: {
+        label: '두 동작은 서로 독립적입니다',
+        description: '각각 따로 켜고 끌 수 있습니다. 인식을 끄면 이미지는 여전히 설명되고, 설명을 끄면 글자는 여전히 추출됩니다. 둘 다 끄면 이미지가 아무것도 처리되지 않으므로 패널은 그 조합을 허용하지 않습니다.'
+      }
+    },
+    errors: {
+      noActionEnabled: '분석 동작을 하나 이상 켜세요. 모두 꺼져 있으면 아무것도 처리되지 않습니다.'
+    }
   },
-  uploadTasks: {
-    panelLabel: '업로드',
-    titleUploading: '업로드 중 {done}/{total}',
-    titleParsing: '파싱 중 {done}/{total}',
-    titleDone: '모두 완료',
-    titleDoneWithIssues: '{ok}개 완료, {bad}개 미완료',
-    titleCancelled: '업로드가 취소되었습니다',
-    destination: '업로드 위치: {name}',
-    destinationMany: '업로드 위치: 지식베이스 {count}개',
-    remaining: '약 {time} 남음',
-    eta: {
-      seconds: '{n}초',
-      minutes: '{n}분',
-      hours: '{n}시간'
+  imageAttr: {
+    layout_upright: {
+      label: '글자 방향',
+      description: '이미지 속 글자가 똑바로 서 있는지. 기울거나 뒤집힌 페이지는 OCR 전에 바르게 펴는 것이 좋습니다.',
+      values: {
+        false: {
+          label: '비정립',
+          description: '회전·기울임 촬영·뒤집힘'
+        },
+        true: {
+          label: '정립',
+          description: '글자가 정상 방향'
+        }
+      }
     },
-    hintUploading: '업로드가 끝날 때까지 페이지를 닫거나 새로고침하지 마세요',
-    hintParsing: '모든 파일이 업로드되었습니다. 파싱은 백그라운드에서 계속되므로 이 페이지를 떠나도 됩니다',
-    legend: {
-      ready: '검색 가능',
-      active: '처리 중',
-      waiting: '대기 중',
-      failed: '실패',
-      duplicate: '이미 있음'
+    layout_margin: {
+      label: '여백',
+      description: '내용 바깥(책상, 배경, 여백)이 화면 전체에서 차지하는 비율. 여백이 크면 OCR 전에 페이지를 더 타이트하게 잘라낼 수 있습니다.',
+      values: {
+        large: {
+          label: '많음',
+          description: '비텍스트 영역이 넓음 — 책상, 방, 거의 빈 페이지'
+        },
+        small: {
+          label: '적음',
+          description: '가장자리에 얇은 띠'
+        },
+        none: {
+          label: '없음',
+          description: '글자가 화면을 거의 채움'
+        }
+      }
     },
-    filterAll: '전체',
-    filterIssues: '미완료',
-    phaseWaiting: '업로드 대기',
-    phaseSaving: '저장 중…',
-    phasePending: '파싱 대기',
-    phaseParsing: '파싱 중',
-    phaseFinalizing: '검색 가능, 백그라운드 최적화 중',
-    phaseReady: '완료',
-    phaseUploadFailed: '업로드 실패',
-    phaseParseFailed: '파싱 실패',
-    phaseDuplicate: '동일한 파일이 이미 있습니다',
-    phaseCancelled: '취소됨',
-    phaseDeleted: '삭제됨',
-    cancel: '취소',
-    cancelAll: '모두 취소',
-    retry: '다시 시도',
-    retryFailed: '{count}개 다시 시도',
-    open: '열기',
-    collapse: '접기',
-    expand: '펼치기',
-    close: '닫기',
-    closeConfirm: '닫으면 남은 {count}개 파일의 업로드가 취소됩니다',
-    closeConfirmOk: '업로드 취소',
-    closeConfirmKeep: '계속 업로드'
+    contain_data_visual: {
+      label: '데이터 시각화',
+      description: '이미지가 차트, 그래프, 도표, 인포그래픽으로 데이터를 전달하는지 여부입니다. 글자가 적어 보여도 OCR 대상으로 유지합니다.',
+      values: {
+        false: {
+          label: '아니오',
+          description: '아니오 —— 사진, 삽화, 아이콘, 장식'
+        },
+        true: {
+          label: '예',
+          description: '예 —— 차트, 그래프, 도표'
+        }
+      }
+    },
+    contain_text: {
+      label: '이미지 내 텍스트 양',
+      description: '이미지 자체가 담고 있는 본문 텍스트의 양입니다. 텍스트를 읽기 위해 별도 OCR을 돌릴 가치가 있는지 판단합니다.',
+      values: {
+        block: {
+          label: '문단 단위 본문',
+          description: '문단 단위 본문 —— 스크린샷, 표, 문서 페이지'
+        },
+        sparse: {
+          label: '약간의 글자',
+          description: '약간의 글자만 —— 로고, 도로 표지판, 단일 라벨'
+        },
+        none: {
+          label: '텍스트 없음',
+          description: '텍스트가 전혀 없습니다'
+        }
+      }
+    }
   },
   faqManager: {
     import: {
@@ -126,13 +205,13 @@ export default {
           name: 'MinerU',
           desc: 'MinerU 자체 호스팅 서비스'
         },
-        simple: {
-          name: 'Simple',
-          desc: '간단한 형식 및 이미지 파싱 (외부 서비스 불필요)'
-        },
         anydoc: {
           name: 'anydoc',
           desc: '프로세스 내 오피스 문서 파싱 (외부 서비스 불필요)'
+        },
+        simple: {
+          name: 'Simple',
+          desc: '간단한 형식 및 이미지 파싱 (외부 서비스 불필요)'
         },
         builtin: {
           name: '내장',
@@ -168,6 +247,126 @@ export default {
   knowledgeEditor: {
     titleCreate: '지식베이스 생성',
     titleEdit: '지식베이스 설정',
+    graphExplorer: {
+      tabGraph: 'Graph',
+      tabGraphTip: 'Browse entities and relations in the knowledge graph',
+      tabVersions: 'Versions',
+      tabVersionsTip: 'View graph version history and roll back',
+      demoBadge: 'Demo data',
+      demoTip: 'graph-builder service not connected; showing built-in demo data',
+      statNodes: '{n} nodes',
+      statEdges: '{n} relations',
+      layoutForce: 'Force layout',
+      layoutHierarchical: 'Hierarchical layout',
+      searchPlaceholder: 'Search nodes',
+      fitView: 'Fit view',
+      readonlyTip: 'Read-only preview; update via Build Graph',
+      editToggle: 'Edit',
+      editOffTip: 'Enable canvas editing (drag nodes / connect)',
+      editOnTip: 'Canvas editing is on (drag / connect); click again to exit and lock the canvas',
+      connectToggle: 'Connect',
+      connectTip: 'Click two nodes in turn to create a relation (click again to cancel)',
+      undoTip: 'Undo the last canvas change',
+      redoTip: 'Redo the undone change',
+      saveDraft: 'Save draft',
+      saveDraftSuccess: 'Draft saved: {n} nodes / {m} relations',
+      saveDraftFailed: 'Failed to save draft',
+      getDataFailed: 'No canvas data received, please retry',
+      canvasEmptyNotSaved: 'Canvas data is empty; nothing was saved',
+      loadFailed: 'Failed to load the graph; check the console log or retry',
+      retryLoad: 'Reload',
+      graphNotBuilt: 'No graph has been built for this knowledge base yet. Use Build graph to start.',
+      serviceUnavailable: 'The graph service is unavailable. Retry later or contact an administrator.',
+      templatesLoadFailed: 'Could not load graph templates; building is disabled.',
+      buildTruncated: 'Source text was truncated; {docs} document(s) were skipped.',
+      unsavedBadge: 'Unsaved changes',
+      versionLabel: 'Version',
+      statusDraft: 'Draft',
+      statusPublished: 'Published',
+      buildButton: 'Build Graph',
+      buildTitle: 'Build Graph',
+      stepSetup: 'Docs & template',
+      stepBuild: 'Extract & build',
+      stepDone: 'Done',
+      docsHint: 'Pick the documents to include in this build',
+      docsEmpty: 'Upload documents on the Documents tab first',
+      docsLoadFailed: 'Failed to load documents',
+      templateHint: 'Choose a graph template',
+      templateLockedTip: 'The graph was first built with this template; it is snapshotted with the asset and cannot be switched (create a new knowledge base to change it)',
+      startBuild: 'Start build',
+      needDocs: 'Select at least one document',
+      buildingParse: 'Parsing documents…',
+      buildingExtract: 'Extracting entities…',
+      buildingLink: 'Linking relations…',
+      buildingPersist: 'Generating graph and simulating a write to the Neo4j graphbuilder database (preview only, not actually written)…',
+      buildingPersistReal: 'Generating graph…',
+      buildingHint: 'Preview runs locally; real extraction once graph-builder is connected',
+      buildingHintReal: 'graph-builder connected, running real extraction',
+      resultTitle: 'Build complete',
+      resultEntities: 'Entities',
+      resultRelations: 'Relations',
+      resultGroups: 'Entity groups',
+      resultVersionLine: 'Generated version {version} (draft)',
+      publishNote: 'Preview is a local simulation, not written to Neo4j; once graph-builder is connected, graphs will be published to the graphbuilder database',
+      publishNoteReal: 'Build complete, draft saved. Publish to write into the Neo4j graphbuilder database',
+      connectedBadge: 'graph-builder connected',
+      buildFailed: 'Graph build failed',
+      refreshGraph: 'Refresh graph',
+      buildDoneMsg: 'Generated {version}; canvas switched to the new version',
+      detailRelations: '{n} relations',
+      versions: {
+        refresh: 'Refresh',
+        colVersion: 'Version',
+        colStatus: 'Status',
+        colNodes: 'Nodes',
+        colEdges: 'Relations',
+        colCreatedAt: 'Created at',
+        colRemark: 'Remark',
+        colActions: 'Actions',
+        statusDraft: 'Draft',
+        statusPublished: 'Published',
+        rollback: 'Roll back',
+        rollbackTip: 'Roll back to this version as a new draft',
+        rollbackPreviewOnly: 'Rolling back to {version} is not supported in the preview',
+        rollbackSuccess: 'Rolled back to {version}; a new draft was created'
+      },
+      nodeTypes: {
+        product: 'Product',
+        share_class: 'Share class',
+        fee_rate: 'Fee rate',
+        redeem_rule: 'Redemption rule',
+        trade_rule: 'Trade rule',
+        custodian: 'Custodian',
+        sales_org: 'Sales channel',
+        risk_level: 'Risk level',
+        benchmark: 'Benchmark',
+        manager: 'Manager',
+        person: 'Person',
+        organization: 'Organization',
+        concept: 'Concept',
+        event: 'Event'
+      }
+    },
+    entityGraph: {
+      tabTip: 'Entity-relation graph auto-extracted by the LLM',
+      searchPlaceholder: 'Search entities',
+      fitView: 'Fit to canvas',
+      refresh: 'Refresh',
+      statNodes: '{n} entities',
+      statEdges: '{n} relations',
+      truncatedTip: 'Too many entities — showing the top {n} by connections',
+      loading: 'Loading entity graph…',
+      errorLoad: 'Failed to load the entity graph',
+      retry: 'Retry',
+      emptyTitle: 'No entity graph yet',
+      emptyDesc: 'After documents are uploaded and parsed, entities and relations are auto-extracted per the Knowledge Graph settings.',
+      allHidden: 'All entity types are hidden',
+      uncategorized: 'Uncategorized',
+      detailDegree: 'Connections',
+      detailChunks: 'Source chunks',
+      detailRelations: 'Relations',
+      noRelations: 'No relations'
+    },
     advanced: {
       title: '고급 설정',
       description: '질문 생성, 멀티모달 등 고급 기능 설정',
@@ -208,17 +407,16 @@ export default {
         description: 'CSV/Excel 요약에 비즈니스 배경과 필드 의미를 추가합니다',
         placeholder: '예: 판매 주문 테이블이며 금액 단위와 내부 상태 코드를 설명…'
       },
-      questionGeneration: {
-        modelLabel: '질문 생성 모델',
-        modelDescription: '비워 두면 지식 베이스 요약 모델을 사용합니다.',
-        modelPlaceholder: '질문 생성 모델 선택',
-        label: 'AI 질문 생성',
-        description: '문서 파싱 시 대규모 모델을 호출하여 각 청크에 대한 관련 질문을 생성하여 검색 재현율을 향상시킵니다. 활성화하면 문서 파싱 시간이 증가합니다.',
-        countLabel: '생성 질문 수',
-        countDescription: '각 문서 청크에서 생성할 질문 수 (1-10)',
-        instructionsLabel: '질문 생성 지침',
-        instructionsDescription: '안정적인 출력 형식을 유지하면서 대상, 상황 및 표현 방식을 지정합니다',
-        instructionsPlaceholder: '예: 시험 문제 형식을 피하고 자연스러운 고객 지원 질문을 생성…'
+      autoTag: {
+        label: '자동 태그 연결',
+        description: '문서 파싱 후 현재 지식베이스의 기존 태그 중 적합한 태그를 연결합니다. 태그를 생성하거나 삭제하지 않으며 모델 호출이 한 번 추가됩니다.',
+        modelLabel: '분류 모델',
+        modelDescription: '비워 두면 지식베이스 요약 모델을 사용합니다.',
+        modelPlaceholder: '분류 모델 선택',
+        maxTagsLabel: '문서당 최대 태그 수',
+        maxTagsDescription: '문서마다 기존 태그 1-10개를 자동 연결합니다.',
+        skipIfTaggedLabel: '태그가 있는 문서 건너뛰기',
+        skipIfTaggedDescription: '활성화하면 업로드 시 수동으로 태그를 지정한 문서에는 자동 태그를 추가하지 않아 사용자의 분류 의도를 유지합니다.'
       },
       profile: {
         label: '지식베이스 설명 자동 생성',
@@ -230,16 +428,17 @@ export default {
         instructionsDescription: '대상 독자, 유지할 용어, 문체 등을 보충합니다. 출력 형식은 고정됩니다.',
         instructionsPlaceholder: '예: 고객지원 담당자 대상, 제품군을 쉬운 말로 설명하고 모델 번호는 유지…'
       },
-      autoTag: {
-        label: '자동 태그 연결',
-        description: '문서 파싱 후 현재 지식베이스의 기존 태그 중 적합한 태그를 연결합니다. 태그를 생성하거나 삭제하지 않으며 모델 호출이 한 번 추가됩니다.',
-        modelLabel: '분류 모델',
-        modelDescription: '비워 두면 지식베이스 요약 모델을 사용합니다.',
-        modelPlaceholder: '분류 모델 선택',
-        maxTagsLabel: '문서당 최대 태그 수',
-        maxTagsDescription: '문서마다 기존 태그 1-10개를 자동 연결합니다.',
-        skipIfTaggedLabel: '태그가 있는 문서 건너뛰기',
-        skipIfTaggedDescription: '활성화하면 업로드 시 수동으로 태그를 지정한 문서에는 자동 태그를 추가하지 않아 사용자의 분류 의도를 유지합니다.'
+      questionGeneration: {
+        modelLabel: '질문 생성 모델',
+        modelDescription: '비워 두면 지식 베이스 요약 모델을 사용합니다.',
+        modelPlaceholder: '질문 생성 모델 선택',
+        label: 'AI 질문 생성',
+        description: '문서 파싱 시 대규모 모델을 호출하여 각 청크에 대한 관련 질문을 생성하여 검색 재현율을 향상시킵니다. 활성화하면 문서 파싱 시간이 증가합니다.',
+        countLabel: '생성 질문 수',
+        countDescription: '각 문서 청크에서 생성할 질문 수 (1-10)',
+        instructionsLabel: '질문 생성 지침',
+        instructionsDescription: '안정적인 출력 형식을 유지하면서 대상, 상황 및 표현 방식을 지정합니다',
+        instructionsPlaceholder: '예: 시험 문제 형식을 피하고 자연스러운 고객 지원 질문을 생성…'
       }
     },
     asr: {
@@ -490,18 +689,18 @@ export default {
       tip1: '공유 후 스페이스 구성원은 설정된 권한에 따라 이 지식베이스에 액세스하게 됩니다.',
       tip2: '편집 가능한 권한을 통해 구성원은 지식베이스 콘텐츠를 수정할 수 있으며, 읽기 전용 권한은 검색 및 Q&A만 허용합니다.'
     },
-    buttons: {
-      create: '지식베이스 생성',
-      save: '설정 저장',
-      saveAndClose: '저장 후 닫기'
-    },
-    footer: {
-      instantEffect: '이 페이지의 변경 사항은 즉시 적용되며 저장할 필요가 없습니다'
-    },
     postCreateHint: {
       title: '생성 완료',
       footer: '설정을 계속 조정하고 공유·데이터 소스를 구성한 뒤 "저장 후 닫기"를 클릭하세요.',
       followUpDesc: '왼쪽에서 데이터 소스를 구성하거나 "공유 관리"에서 스페이스에 게시할 수 있습니다'
+    },
+    footer: {
+      instantEffect: '이 페이지의 변경 사항은 즉시 적용되며 저장할 필요가 없습니다'
+    },
+    buttons: {
+      create: '지식베이스 생성',
+      save: '설정 저장',
+      saveAndClose: '저장 후 닫기'
     },
     wikiBrowser: {
       editBtn: '편집',
@@ -575,83 +774,6 @@ export default {
       tabWikiTip: '문서에서 자동으로 정리된 Wiki 페이지',
       tabGalleryTip: '문서에서 추출한 모든 이미지를 둘러봅니다',
       viewTabs: '지식베이스 보기',
-      gallery: {
-        title: '갤러리',
-        allImages: '모든 이미지',
-        count: '{count}장',
-        countFiltered: '{count}장 일치',
-        searchPlaceholder: '설명 또는 이미지 속 텍스트 검색',
-        filters: '필터',
-        clearFilters: '필터 지우기',
-        searchIn: '검색 범위',
-        searchInHint: '키워드는 체크한 내용에서만 일치 여부를 확인합니다',
-        attrSection: '이미지 속성',
-        attrHint: '"숨기기"는 해당 값을 가진 이미지를 제외하고, "항상 표시"는 다른 조건으로 숨겨져도 유지합니다',
-        verdictDefault: '전체',
-        verdictOff: '숨기기',
-        verdictOn: '항상 표시',
-        keywordsPlaceholder: '키워드는 쉼표로 구분',
-        noAttrs: '필터링할 속성이 없습니다',
-        sort: '정렬',
-        sortField: '정렬 기준',
-        sortOrder: '순서',
-        orderAsc: '오름차순',
-        orderDesc: '내림차순',
-        empty: '아직 볼 수 있는 이미지가 없습니다',
-        emptyHint: '문서 속 이미지는 파싱이 끝나면 여기에 표시됩니다',
-        emptyFiltered: '조건에 맞는 이미지가 없습니다',
-        imageLoadError: '이미지를 불러오지 못했습니다',
-        noCaption: '설명 없음',
-        noOcr: '인식된 텍스트 없음',
-        caption: '이미지 설명',
-        ocr: '이미지 속 텍스트',
-        attributes: '이미지 속성',
-        source: '원본 문서',
-        details: '기본 정보',
-        dimensions: '크기',
-        status: '상태',
-        openSource: '원본 문서 열기',
-        copy: '복사',
-        zoomIn: '확대 (+)',
-        zoomOut: '축소 (-)',
-        zoomReset: '창에 맞추기 (0)',
-        actualSize: '원본 크기',
-        rotate: '회전 (R)',
-        download: '다운로드',
-        openOriginal: '새 탭에서 열기',
-        toggleInfo: '이미지 정보 (I)',
-        viewerClose: '닫기 (Esc)',
-        prev: '이전 (←)',
-        next: '다음 (→)',
-        sourceFilter: '문서별 필터',
-        sourceFilterTitle: '원본 문서로 필터',
-        sourceFilterSearch: '문서 이름 검색',
-        sourceFilterEmpty: '일치하는 문서가 없습니다',
-        sourceFilterSubtitle: '선택한 문서의 이미지만 표시하여 캡션과 OCR 결과를 하나씩 확인할 수 있습니다',
-        sourceFilterSelected: '{count}개 문서 선택됨',
-        sourceFilterClear: '선택 지우기',
-        sourceFilterTooMany: '최대 1000개 문서까지 선택할 수 있습니다',
-        sourceFilterSelectAll: '전체 선택 / 해제 (모든 검색 결과 대상)',
-        sourceFilterOverflowRecent: '문서가 많아 최근 {cap}개만 표시합니다. 키워드로 좁혀 주세요',
-        sourceFilterOverflowHits: '{total}개 문서가 일치했습니다. 처음 {cap}개만 표시 중입니다. 전체 선택 전 키워드를 좁혀 주세요',
-        sourcePage: '{page}페이지',
-        attr: {
-          builtin_caption: '설명',
-          builtin_caption_description: '모델이 생성한 이미지 설명',
-          builtin_ocr_text: 'OCR 텍스트',
-          builtin_ocr_text_description: 'OCR 로 이미지에서 추출한 텍스트',
-          builtin_page: '문서 페이지',
-          builtin_page_description: '원본 문서별로 묶어 PDF 페이지순으로 정렬합니다. 페이지를 알 수 없는 이미지는 각 문서의 마지막에 표시됩니다.',
-          builtin_created_at: '생성 시간',
-          builtin_created_at_description: '소유 문서 조각이 생성된 시각',
-          builtin_updated_at: '수정 시간',
-          builtin_updated_at_description: '소유 문서 조각이 마지막으로 수정된 시각',
-          builtin_is_enabled: '활성 상태',
-          builtin_is_enabled_description: '소유 문서 조각이 검색에 참여하는지 여부',
-          builtin_is_enabled_value_true: '활성화',
-          builtin_is_enabled_value_false: '비활성화'
-        }
-      },
       tabGraph: '그래프',
       tabGraphTip: 'Wiki 페이지 간의 링크 관계 그래프(페이지 링크 그래프)입니다. \'지식 베이스 설정 → 지식 그래프\'에서 구성하는 LLM 기반 엔티티-관계 지식 그래프와는 다른 개념입니다.',
       searchPlaceholder: 'Wiki 페이지 검색...',
@@ -772,7 +894,84 @@ export default {
       issueFixSuggestions: '콘텐츠 최적화 제안 ({count})',
       issueFixSingle: '수정',
       issueFixPromptSingle: '이 Wiki 문제를 수정해 줘: {description}',
-      issueFixPromptAll: '이 페이지의 처리할 문제 {count}개를 수정해 줘'
+      issueFixPromptAll: '이 페이지의 처리할 문제 {count}개를 수정해 줘',
+      gallery: {
+        title: '갤러리',
+        allImages: '모든 이미지',
+        count: '{count}장',
+        countFiltered: '{count}장 일치',
+        searchPlaceholder: '설명 또는 이미지 속 텍스트 검색',
+        filters: '필터',
+        clearFilters: '필터 지우기',
+        searchIn: '검색 범위',
+        searchInHint: '키워드는 체크한 내용에서만 일치 여부를 확인합니다',
+        attrSection: '이미지 속성',
+        attrHint: '"숨기기"는 해당 값을 가진 이미지를 제외하고, "항상 표시"는 다른 조건으로 숨겨져도 유지합니다',
+        verdictDefault: '전체',
+        verdictOff: '숨기기',
+        verdictOn: '항상 표시',
+        keywordsPlaceholder: '키워드는 쉼표로 구분',
+        noAttrs: '필터링할 속성이 없습니다',
+        sort: '정렬',
+        sortField: '정렬 기준',
+        sortOrder: '순서',
+        orderAsc: '오름차순',
+        orderDesc: '내림차순',
+        empty: '아직 볼 수 있는 이미지가 없습니다',
+        emptyHint: '문서 속 이미지는 파싱이 끝나면 여기에 표시됩니다',
+        emptyFiltered: '조건에 맞는 이미지가 없습니다',
+        imageLoadError: '이미지를 불러오지 못했습니다',
+        noCaption: '설명 없음',
+        noOcr: '인식된 텍스트 없음',
+        caption: '이미지 설명',
+        ocr: '이미지 속 텍스트',
+        attributes: '이미지 속성',
+        source: '원본 문서',
+        details: '기본 정보',
+        dimensions: '크기',
+        status: '상태',
+        openSource: '원본 문서 열기',
+        copy: '복사',
+        zoomIn: '확대 (+)',
+        zoomOut: '축소 (-)',
+        zoomReset: '창에 맞추기 (0)',
+        actualSize: '원본 크기',
+        rotate: '회전 (R)',
+        download: '다운로드',
+        openOriginal: '새 탭에서 열기',
+        toggleInfo: '이미지 정보 (I)',
+        viewerClose: '닫기 (Esc)',
+        prev: '이전 (←)',
+        next: '다음 (→)',
+        sourceFilter: '문서별 필터',
+        sourceFilterTitle: '원본 문서로 필터',
+        sourceFilterSearch: '문서 이름 검색',
+        sourceFilterEmpty: '일치하는 문서가 없습니다',
+        sourceFilterSubtitle: '선택한 문서의 이미지만 표시하여 캡션과 OCR 결과를 하나씩 확인할 수 있습니다',
+        sourceFilterSelected: '{count}개 문서 선택됨',
+        sourceFilterClear: '선택 지우기',
+        sourceFilterTooMany: '최대 1000개 문서까지 선택할 수 있습니다',
+        sourceFilterSelectAll: '전체 선택 / 해제 (모든 검색 결과 대상)',
+        sourceFilterOverflowRecent: '문서가 많아 최근 {cap}개만 표시합니다. 키워드로 좁혀 주세요',
+        sourceFilterOverflowHits: '{total}개 문서가 일치했습니다. 처음 {cap}개만 표시 중입니다. 전체 선택 전 키워드를 좁혀 주세요',
+        sourcePage: '{page}페이지',
+        attr: {
+          builtin_caption: '설명',
+          builtin_caption_description: '모델이 생성한 이미지 설명',
+          builtin_ocr_text: 'OCR 텍스트',
+          builtin_ocr_text_description: 'OCR 로 이미지에서 추출한 텍스트',
+          builtin_page: '문서 페이지',
+          builtin_page_description: '원본 문서별로 묶어 PDF 페이지순으로 정렬합니다. 페이지를 알 수 없는 이미지는 각 문서의 마지막에 표시됩니다.',
+          builtin_created_at: '생성 시간',
+          builtin_created_at_description: '소유 문서 조각이 생성된 시각',
+          builtin_updated_at: '수정 시간',
+          builtin_updated_at_description: '소유 문서 조각이 마지막으로 수정된 시각',
+          builtin_is_enabled: '활성 상태',
+          builtin_is_enabled_description: '소유 문서 조각이 검색에 참여하는지 여부',
+          builtin_is_enabled_value_true: '활성화',
+          builtin_is_enabled_value_false: '비활성화'
+        }
+      }
     },
     indexing: {
       title: '인덱싱 전략',
@@ -783,6 +982,7 @@ export default {
       wikiDesc: '상호 연결된 Wiki 지식 페이지를 자동 생성하여 구조화된 지식 체계를 구축합니다',
       graphTitle: '지식 그래프',
       graphDesc: '엔티티와 관계를 추출하여 지식 그래프를 구축하고 그래프 검색을 지원합니다',
+      graphNativeUnavailable: 'Graph-type knowledge bases are handled by the Graph build pipeline; native graph enrichment is unavailable',
       atLeastOne: '최소 하나의 인덱싱 전략을 활성화해야 합니다',
       embeddingRequired: 'RAG 검색에는 Embedding 모델 설정이 필요합니다',
       lockedTip: '지식베이스에 콘텐츠가 있어 인덱싱 전략을 변경할 수 없습니다. 변경하려면 먼저 지식베이스를 비우세요.',
@@ -813,6 +1013,19 @@ export default {
       granularityStandardHint: '주요 주체 + 상세히 논의된 부수 엔티티/개념. 지나가듯 언급된 용어는 생략합니다. 권장 기본값입니다.',
       granularityExhaustiveHint: '스쳐 지나가는 기술 스택 언급을 포함해 명명된 모든 엔티티와 개념을 추출합니다. KB를 용어집으로 사용할 때 적합합니다.'
     },
+    graphMode: {
+      title: 'Graph Building Mode',
+      description: 'How a graph knowledge base turns documents into graph data. Can be switched later in settings (existing graph data is cleared and rebuilt).',
+      schema: 'Template-based',
+      native: 'Auto Extraction',
+      schemaTip: 'Arrange a template on the Graph tab; graph-builder extracts entities and relations from documents following the template, with version management.',
+      nativeTip: 'WeKnora native capability: the LLM auto-extracts entities and relations per the Knowledge Graph settings to build the graph — no template, no versioning.',
+      switchWarning: 'Graph building mode changed: saving will clear existing graph data and re-parse documents.',
+      switchConfirmTitle: 'Switch Graph Building Mode',
+      switchConfirmBody: 'Switching clears all generated graph data (published canvas graph and auto-extracted entity graph). Documents will re-parse and rebuild under the new mode. Switch now?',
+      switched: 'Graph building mode switched',
+      rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
+    },
     basic: {
       title: '기본 정보',
       description: '지식베이스의 이름과 설명 정보 설정',
@@ -821,7 +1034,9 @@ export default {
       typeLabel: '지식베이스 유형',
       typeDocument: '문서',
       typeFAQ: 'Q&A',
+      typeGraph: 'Knowledge Graph',
       typeDescription: 'FAQ 유형은 구조화된 Q&A 데이터에 적합합니다. 문서 유형은 파일 파싱과 청킹을 지원합니다. Wiki 유형은 LLM을 통해 상호 연결된 지식 페이지를 자동으로 구축합니다.',
+      typeGraphDescription: 'A knowledge base organized as an entity-relation graph, with template-based graph building and version management.',
       nameLabel: '지식베이스 이름',
       namePlaceholder: '지식베이스 이름을 입력해주세요',
       descriptionLabel: '지식베이스 설명',
@@ -1003,6 +1218,36 @@ export default {
       }
     }
   },
+  graphExplorer: {
+    demoBadge: 'Demo data',
+    versions: {
+      refresh: 'Refresh',
+      colVersion: 'Version',
+      colStatus: 'Status',
+      colNodes: 'Nodes',
+      colEdges: 'Relations',
+      colCreatedAt: 'Created at',
+      colRemark: 'Remark',
+      colActions: 'Actions',
+      statusDraft: 'Draft',
+      statusPublished: 'Published',
+      rollback: 'Roll back',
+      rollbackTip: 'Roll back to this version as a new draft',
+      rollbackDraftTip: 'Restore this historical draft as the current draft',
+      rollbackPreviewOnly: 'Rolling back to {version} is not supported in the preview',
+      rollbackSuccess: 'Rolled back to {version}; a new draft was created',
+      publish: 'Publish',
+      publishTip: 'Publish the current draft and deploy it to the Neo4j graphbuilder database',
+      publishSuccess: 'Published {version}; Neo4j deploy status: {status}',
+      publishFailed: 'Publish failed',
+      publishGateBlocked: 'Publish blocked by the release gate: {blockers} (check the graph structure in the canvas)',
+      loadFailed: 'Could not load graph versions',
+      serviceUnavailable: 'The graph service is temporarily unavailable. Please retry later.',
+      noVersions: 'No graph versions yet. Build a graph first.',
+      rollbackFailed: 'Rollback failed',
+      publishPendingApproval: 'Publish submitted; awaiting approval in graph-builder (request {id})'
+    }
+  },
   knowledgeList: {
     create: '지식베이스 생성',
     subtitle: '지식베이스를 관리하고 구성합니다. 문서형과 Q&A형 지식베이스를 지원합니다',
@@ -1072,21 +1317,6 @@ export default {
     }
   },
   manualEditor: {
-    assistant: {
-      button: '어시스턴트',
-      tooltip: '어시스턴트에게 글쓰기 맡기기',
-      continue: '이어 쓰기',
-      outline: '개요 만들기',
-      polish: '전체 다듬기',
-      summarize: '요점 정리',
-      open: '어시스턴트 열기',
-      prompts: {
-        continue: '본문 끝에서 앞 내용에 이어지는 문단을 하나 써 주세요.',
-        outline: '제목과 현재 내용을 바탕으로 이 문서의 구조가 잘 드러나는 개요를 만들어 본문 맨 앞에 써 주세요.',
-        polish: '본문을 다듬어 주세요. 오타와 어색한 문장을 고치되 의미는 바꾸지 말고 문단별로 고쳐 주세요.',
-        summarize: '이 문서의 요점을 대화에서 정리해 주세요. 본문은 수정하지 마세요.'
-      }
-    },
     defaultTitlePrefix: '새 문서',
     noDocumentKnowledgeBases: '사용 가능한 문서형 지식베이스가 없습니다. 먼저 문서형 지식베이스를 생성해주세요',
     actions: {
@@ -1138,17 +1368,17 @@ export default {
     preview: {
       empty: '내용 없음'
     },
-    shortcuts: {
-      title: '단축키',
-      continueList: '목록 이어쓰기',
-      indent: '들여쓰기 / Shift+Tab 내어쓰기'
-    },
     view: {
       edit: '편집',
       split: '분할',
       preview: '미리보기',
       splitUnavailable: '너비가 부족합니다. 서랍을 넓히거나 전체 화면으로 전환하세요',
       groupLabel: '편집기 보기'
+    },
+    shortcuts: {
+      title: '단축키',
+      continueList: '목록 이어쓰기',
+      indent: '들여쓰기 / Shift+Tab 내어쓰기'
     },
     toolbar: {
       bold: '굵게',
@@ -1187,6 +1417,21 @@ export default {
       italic: '기울임 텍스트',
       strike: '취소선',
       inlineCode: 'code'
+    },
+    assistant: {
+      button: '어시스턴트',
+      tooltip: '어시스턴트에게 글쓰기 맡기기',
+      continue: '이어 쓰기',
+      outline: '개요 만들기',
+      polish: '전체 다듬기',
+      summarize: '요점 정리',
+      open: '어시스턴트 열기',
+      prompts: {
+        continue: '본문 끝에서 앞 내용에 이어지는 문단을 하나 써 주세요.',
+        outline: '제목과 현재 내용을 바탕으로 이 문서의 구조가 잘 드러나는 개요를 만들어 본문 맨 앞에 써 주세요.',
+        polish: '본문을 다듬어 주세요. 오타와 어색한 문장을 고치되 의미는 바꾸지 말고 문단별로 고쳐 주세요.',
+        summarize: '이 문서의 요점을 대화에서 정리해 주세요. 본문은 수정하지 마세요.'
+      }
     }
   },
   knowledgeStages: {
@@ -1197,12 +1442,6 @@ export default {
     notRun: '실행 안 됨',
     stageFailed: '{stage} 단계 실패',
     copyError: '오류 정보 복사',
-    stat: {
-      duration: '소요 시간',
-      attempt: '시도',
-      tasks: '백그라운드 작업',
-      tasksValue: '실행 중 {running} · 실패 {failed} · 완료 {completed}'
-    },
     refresh: '지금 새로고침',
     copy: '복사',
     copyDetails: '세부정보 복사',
@@ -1283,6 +1522,13 @@ export default {
       overview: '개요',
       raw: '원본 JSON'
     },
+    head: {
+      lastProgress: '최근 진행',
+      stagesDone: '주요 단계',
+      stagesProgress: '현재 단계',
+      attempt: '시도',
+      updated: '갱신'
+    },
     stall: {
       title: '{minutes}분 동안 진행이 없어 멈췄을 수 있습니다',
       hint: '계속 기다리거나 파싱을 중지한 뒤 지식을 재구축할 수 있습니다. 계속 진행이 없으면 자동으로 실패 처리됩니다.',
@@ -1290,12 +1536,11 @@ export default {
       queuedTitle: '{minutes}분 동안 진행이 없습니다. 아직 대기열에서 기다리는 중입니다',
       queuedHint: '이 문서의 작업이 아직 대기열에 있습니다. 보통 작업 적체 때문이며 자동으로 이어지므로 대개 조치가 필요 없습니다.'
     },
-    head: {
-      lastProgress: '최근 진행',
-      stagesDone: '주요 단계',
-      stagesProgress: '현재 단계',
+    stat: {
+      duration: '소요 시간',
       attempt: '시도',
-      updated: '갱신'
+      tasks: '백그라운드 작업',
+      tasksValue: '실행 중 {running} · 실패 {failed} · 완료 {completed}'
     },
     processConfig: {
       title: '이번 파싱 설정',
@@ -1377,62 +1622,8 @@ export default {
     name: '이름',
     description: '설명',
     settings: '설정',
-    sort: {
-      title: '정렬',
-      updatedTime: '업데이트 시간',
-      updatedTimeDescription: '파일이 마지막으로 변경된 시간을 기준으로 정렬합니다.',
-      createdTime: '업로드/생성 시간',
-      createdTimeDescription: '기본 옵션입니다. 새로 추가된 자료나 가장 오래된 자료를 확인합니다.',
-      fileName: '파일 이름',
-      fileNameDescription: '이름을 알고 있는 파일을 빠르게 찾습니다.',
-      recentlyUpdated: '최근 업데이트',
-      earliestUpdated: '가장 오래된 업데이트',
-      newestCreated: '최신 업로드',
-      earliestCreated: '가장 오래된 업로드',
-      nameAscending: 'A–Z',
-      nameDescending: 'Z–A'
-    },
     tagUpdateSuccess: '태그 업데이트 성공',
     tagEditDialogHeading: '태그 편집',
-    folderTree: {
-      totalDocuments: '전체 문서 {count}개',
-      countHint: '현재 폴더 문서 {direct}개, 하위 폴더 포함 {total}개',
-      filteredCount: '일치하는 문서 {count}개',
-      title: '폴더',
-      folderSection: '폴더',
-      documentSection: '문서',
-      rootRow: '루트',
-      rootRowTip: '지식 베이스 루트 디렉터리, 하위 폴더에 없는 문서가 여기에 있습니다',
-      folderCardCount: '문서 {count}개',
-      searchingSubtree: '(하위 폴더 포함)',
-      emptyFolder: '이 폴더에는 아직 문서가 없습니다',
-      emptyFolderWithSubfolders: '이 폴더에는 직접 문서가 없지만 하위 폴더에 {count}개가 있습니다',
-      folderContentsCount: '문서 {documents}개 / 폴더 {folders}개',
-      emptySearch: '일치하는 문서가 없습니다',
-      collapse: '폴더 접기',
-      expand: '폴더 펼치기',
-      collapseFolder: '이 폴더 접기',
-      expandFolder: '이 폴더 펼치기',
-      rename: '이름 변경',
-      renamePlaceholder: '폴더 이름',
-      renameSuccess: '폴더 이름을 변경했습니다',
-      renameFailed: '폴더 이름을 변경할 수 없습니다',
-      renameInvalid: '폴더를 자기 하위로 이동할 수 없습니다'
-    },
-    moveToFolder: {
-      action: '폴더로 이동',
-      newFolder: '새 하위 폴더',
-      newFolderPlaceholder: '새 폴더 이름',
-      newFolderHint: 'Enter로 만들고 이동',
-      newFolderCreate: '생성',
-      newFolderAddRoot: '루트 아래에 하위 디렉터리 만들기',
-      newFolderAddUnder: '「{folder}」 아래에 하위 디렉터리 만들기',
-      newFolderHintRoot: '루트 아래에 생성됩니다',
-      newFolderHintUnder: '「{folder}」 아래에 생성됩니다',
-      success: '문서 {count}개를 이동했습니다',
-      failed: '문서를 이동할 수 없습니다',
-      duplicate: '이미 존재하는 폴더입니다'
-    },
     tagFilterTitle: '태그로 필터',
     tagFilterPlaceholder: '태그',
     tagFilterMulti: '태그 {count}개',
@@ -1695,6 +1886,60 @@ export default {
     filesSkippedNoEngine: '{count}개 파일이 사용 가능한 파싱 엔진이 없어 건너뛰었습니다',
     deleteSuccess: '지식이 성공적으로 삭제되었습니다!',
     chunkLoadFailed: '청크 로드 실패',
+    moveToFolder: {
+      action: '폴더로 이동',
+      newFolder: '새 하위 폴더',
+      newFolderPlaceholder: '새 폴더 이름',
+      newFolderCreate: '생성',
+      newFolderAddRoot: '루트 아래에 하위 디렉터리 만들기',
+      newFolderAddUnder: '「{folder}」 아래에 하위 디렉터리 만들기',
+      newFolderHint: 'Enter로 만들고 이동',
+      newFolderHintRoot: '루트 아래에 생성됩니다',
+      newFolderHintUnder: '「{folder}」 아래에 생성됩니다',
+      success: '문서 {count}개를 이동했습니다',
+      failed: '문서를 이동할 수 없습니다',
+      duplicate: '이미 존재하는 폴더입니다'
+    },
+    folderTree: {
+      totalDocuments: '전체 문서 {count}개',
+      countHint: '현재 폴더 문서 {direct}개, 하위 폴더 포함 {total}개',
+      filteredCount: '일치하는 문서 {count}개',
+      title: '폴더',
+      folderSection: '폴더',
+      documentSection: '문서',
+      rootRow: '루트',
+      rootRowTip: '지식 베이스 루트 디렉터리, 하위 폴더에 없는 문서가 여기에 있습니다',
+      folderCardCount: '문서 {count}개',
+      searchingSubtree: '(하위 폴더 포함)',
+      emptyFolder: '이 폴더에는 아직 문서가 없습니다',
+      emptyFolderWithSubfolders: '이 폴더에는 직접 문서가 없지만 하위 폴더에 {count}개가 있습니다',
+      folderContentsCount: '문서 {documents}개 / 폴더 {folders}개',
+      emptySearch: '일치하는 문서가 없습니다',
+      collapse: '폴더 접기',
+      expand: '폴더 펼치기',
+      collapseFolder: '이 폴더 접기',
+      expandFolder: '이 폴더 펼치기',
+      rename: '이름 변경',
+      renamePlaceholder: '폴더 이름',
+      renameSuccess: '폴더 이름을 변경했습니다',
+      renameFailed: '폴더 이름을 변경할 수 없습니다',
+      renameInvalid: '폴더를 자기 하위로 이동할 수 없습니다'
+    },
+    sort: {
+      title: '정렬',
+      updatedTime: '업데이트 시간',
+      updatedTimeDescription: '파일이 마지막으로 변경된 시간을 기준으로 정렬합니다.',
+      createdTime: '업로드/생성 시간',
+      createdTimeDescription: '기본 옵션입니다. 새로 추가된 자료나 가장 오래된 자료를 확인합니다.',
+      fileName: '파일 이름',
+      fileNameDescription: '이름을 알고 있는 파일을 빠르게 찾습니다.',
+      recentlyUpdated: '최근 업데이트',
+      earliestUpdated: '가장 오래된 업데이트',
+      newestCreated: '최신 업로드',
+      earliestCreated: '가장 오래된 업로드',
+      nameAscending: 'A–Z',
+      nameDescending: 'Z–A'
+    },
     infoCard: {
       tooltip: '지식베이스 정보 보기',
       title: '지식베이스 정보',
@@ -1729,138 +1974,59 @@ export default {
       lastUpdated: '마지막 업데이트'
     }
   },
-  imageAttr: {
-    contain_text: {
-      label: '이미지 내 텍스트 양',
-      description: '이미지 자체가 담고 있는 본문 텍스트의 양입니다. 텍스트를 읽기 위해 별도 OCR을 돌릴 가치가 있는지 판단합니다.',
-      values: {
-        none: {
-          label: '텍스트 없음',
-          description: '텍스트가 전혀 없습니다'
-        },
-        sparse: {
-          label: '약간의 글자',
-          description: '약간의 글자만 —— 로고, 도로 표지판, 단일 라벨'
-        },
-        block: {
-          label: '문단 단위 본문',
-          description: '문단 단위 본문 —— 스크린샷, 표, 문서 페이지'
-        }
-      }
+  uploadTasks: {
+    panelLabel: '업로드',
+    titleUploading: '업로드 중 {done}/{total}',
+    titleParsing: '파싱 중 {done}/{total}',
+    titleDone: '모두 완료',
+    titleDoneWithIssues: '{ok}개 완료, {bad}개 미완료',
+    titleCancelled: '업로드가 취소되었습니다',
+    destination: '업로드 위치: {name}',
+    destinationMany: '업로드 위치: 지식베이스 {count}개',
+    remaining: '약 {time} 남음',
+    hintUploading: '업로드가 끝날 때까지 페이지를 닫거나 새로고침하지 마세요',
+    hintParsing: '모든 파일이 업로드되었습니다. 파싱은 백그라운드에서 계속되므로 이 페이지를 떠나도 됩니다',
+    filterAll: '전체',
+    filterIssues: '미완료',
+    phaseWaiting: '업로드 대기',
+    phaseSaving: '저장 중…',
+    phasePending: '파싱 대기',
+    phaseParsing: '파싱 중',
+    phaseFinalizing: '검색 가능, 백그라운드 최적화 중',
+    phaseReady: '완료',
+    phaseUploadFailed: '업로드 실패',
+    phaseParseFailed: '파싱 실패',
+    phaseDuplicate: '동일한 파일이 이미 있습니다',
+    phaseCancelled: '취소됨',
+    phaseDeleted: '삭제됨',
+    cancel: '취소',
+    cancelAll: '모두 취소',
+    retry: '다시 시도',
+    retryFailed: '{count}개 다시 시도',
+    open: '열기',
+    collapse: '접기',
+    expand: '펼치기',
+    close: '닫기',
+    closeConfirm: '닫으면 남은 {count}개 파일의 업로드가 취소됩니다',
+    closeConfirmOk: '업로드 취소',
+    closeConfirmKeep: '계속 업로드',
+    legend: {
+      ready: '검색 가능',
+      active: '처리 중',
+      waiting: '대기 중',
+      failed: '실패',
+      duplicate: '이미 있음'
     },
-    contain_data_visual: {
-      label: '데이터 시각화',
-      description: '이미지가 차트, 그래프, 도표, 인포그래픽으로 데이터를 전달하는지 여부입니다. 글자가 적어 보여도 OCR 대상으로 유지합니다.',
-      values: {
-        true: {
-          label: '예',
-          description: '예 —— 차트, 그래프, 도표'
-        },
-        false: {
-          label: '아니오',
-          description: '아니오 —— 사진, 삽화, 아이콘, 장식'
-        }
-      }
-    },
-    layout_margin: {
-      label: '여백',
-      description: '내용 바깥(책상, 배경, 여백)이 화면 전체에서 차지하는 비율. 여백이 크면 OCR 전에 페이지를 더 타이트하게 잘라낼 수 있습니다.',
-      values: {
-        none: {
-          label: '없음',
-          description: '글자가 화면을 거의 채움'
-        },
-        small: {
-          label: '적음',
-          description: '가장자리에 얇은 띠'
-        },
-        large: {
-          label: '많음',
-          description: '비텍스트 영역이 넓음 — 책상, 방, 거의 빈 페이지'
-        }
-      }
-    },
-    layout_upright: {
-      label: '글자 방향',
-      description: '이미지 속 글자가 똑바로 서 있는지. 기울거나 뒤집힌 페이지는 OCR 전에 바르게 펴는 것이 좋습니다.',
-      values: {
-        true: {
-          label: '정립',
-          description: '글자가 정상 방향'
-        },
-        false: {
-          label: '비정립',
-          description: '회전·기울임 촬영·뒤집힘'
-        }
-      }
+    eta: {
+      seconds: '{n}초',
+      minutes: '{n}분',
+      hours: '{n}시간'
     }
   },
-  imagePipeline: {
-    errors: {
-      noActionEnabled: '분석 동작을 하나 이상 켜세요. 모두 꺼져 있으면 아무것도 처리되지 않습니다.'
-    },
-    default: {
-      name: '수동',
-      note_actions: {
-        label: '두 동작은 서로 독립적입니다',
-        description: '각각 따로 켜고 끌 수 있습니다. 인식을 끄면 이미지는 여전히 설명되고, 설명을 끄면 글자는 여전히 추출됩니다. 둘 다 끄면 이미지가 아무것도 처리되지 않으므로 패널은 그 조합을 허용하지 않습니다.'
-      },
-      description: '작업에 맞게 분석 동작 스위치를 직접 켜거나 끕니다.',
-      caption_enabled: {
-        label: '이미지 설명',
-        description: '각 이미지에 대한 한 줄 설명을 생성해 캡션으로 저장합니다.'
-      },
-      ocr_enabled: {
-        label: '문자 인식',
-        description: '이미지 속에 나타나는 텍스트를 추출합니다.'
-      },
-      caption: {
-        thinking_enabled: {
-          label: '설명 시 사고 사용',
-          description: '설명을 쓰기 전에 모델이 먼저 추론하도록 합니다. 일반적으로 사고는 필요하지 않습니다. 켜면 분석이 느려질 뿐 아니라 사고가 너무 길어져 본문이 잘려서 작업이 실패할 수 있습니다. 꼭 필요하다고 판단될 때만 켜세요.'
-        }
-      },
-      ocr: {
-        thinking_enabled: {
-          label: 'OCR 시 사고 사용',
-          description: '텍스트를 추출하기 전에 모델이 먼저 추론하도록 합니다. 일반적으로 사고는 필요하지 않습니다. 켜면 분석이 느려질 뿐 아니라 사고가 너무 길어져 본문이 잘려서 작업이 실패할 수 있습니다. 꼭 필요하다고 판단될 때만 켜세요.'
-        }
-      }
-    },
-    smartocr: {
-      ocr_on_unobserved: {
-        label: '이미지 속성 관찰에 실패해도 OCR 실행',
-        description: '모델이 이미지 속성을 올바르게 관찰하지 못하면 본문 텍스트 손실을 막기 위해 기본적으로 OCR을 실행합니다. 끄면 건너뜁니다. (4B 등 소형 비전 모델을 쓰거나, 사용자 지정 이미지 지시문이 시스템 프롬프트와 충돌할 때 관찰에 실패할 수 있습니다. 8B 이상은 실패 가능성이 낮아 끄지 않는 것을 권장합니다)'
-      },
-      name: '스마트',
-      note_flow: {
-        label: '관찰 결과가 결정합니다',
-        description: '먼저 이미지를 설명하고 속성을 관찰한 뒤, 돌아온 속성이 OCR을 한 번 더 할 가치가 있는지 결정합니다. 페이지를 반듯하게 펴야 한다고 속성이 알리면 먼저 펴고 주변을 잘라낸 뒤 읽습니다. 그 단계를 쓸 수 없으면 원본 사진을 그대로 읽으며, 더 나빠지지 않습니다.'
-      },
-      preprocess: {
-        mode: {
-          label: '문서 전처리',
-          description: '기본값은 끄기입니다. 켜면 OCR 전에 페이지를 보정하고 잘라내므로 처리 시간이 늘어납니다. 자동: 관찰 결과로 판단 / 항상: OCR 대상으로 선택된 이미지를 매번 전처리합니다. 처리 중이거나 제한을 초과하면 원본 이미지를 사용합니다.',
-          options: {
-            auto: '자동',
-            off: '끄기',
-            always: '항상'
-          }
-        }
-      },
-      observation: {
-        thinking_enabled: {
-          label: '설명 시 사고 사용',
-          description: '이미지를 설명하고 속성을 보고하기 전에 모델이 먼저 추론하도록 합니다. 일반적으로 사고는 필요하지 않습니다. 켜면 분석이 느려질 뿐 아니라 사고가 너무 길어져 본문이 잘려서 작업이 실패할 수 있습니다. 꼭 필요하다고 판단될 때만 켜세요.'
-        }
-      },
-      ocr: {
-        thinking_enabled: {
-          label: '문자 인식 시 사고 사용',
-          description: '텍스트를 추출하기 전에 모델이 먼저 추론하도록 합니다. 일반적으로 사고는 필요하지 않습니다. 켜면 분석이 느려질 뿐 아니라 사고가 너무 길어져 본문이 잘려서 작업이 실패할 수 있습니다. 꼭 필요하다고 판단될 때만 켜세요.'
-        }
-      },
-      description: '먼저 이미지 특징을 관찰하여 설명을 생성하고, 그 특징을 바탕으로 OCR 실행 여부를 결정합니다. 모델 호출을 절약하고 분석 속도를 높입니다 이미지가 보정 가능한 문서나 라벨 사진으로 인식되면 인식 전에 페이지를 자동으로 정렬하고 잘라내어 OCR 정확도를 높입니다. 보정에 실패하면 원본 이미지를 사용합니다.'
-    }
+  upload: {
+    uploadDocument: '문서 업로드',
+    uploadFolder: '폴더 업로드',
+    onlineEdit: '온라인 편집',
+    deleteRecord: '기록 삭제'
   }
 }

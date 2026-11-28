@@ -38,6 +38,13 @@ func (s *graphSearchHandlerServiceStub) Search(
 	}, s.err
 }
 
+func (s *graphSearchHandlerServiceStub) EntityGraph(
+	ctx context.Context, kb *types.KnowledgeBase, limit int,
+) (*types.EntityGraphResult, error) {
+	s.calls++
+	return &types.EntityGraphResult{KnowledgeBaseID: kb.ID, Truncated: false}, s.err
+}
+
 func graphSearchHandlerRouter(
 	kbService interfaces.KnowledgeBaseService, shares interfaces.KBShareService,
 	svc interfaces.GraphSearchService, caller uint64, scope *types.TenantAPIKeyScope,

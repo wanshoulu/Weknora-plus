@@ -1,58 +1,137 @@
 export default {
-  upload: {
-    uploadDocument: '上傳文件',
-    uploadFolder: '上傳資料夾',
-    onlineEdit: '線上編輯',
-    deleteRecord: '刪除記錄'
+  imagePipeline: {
+    smartocr: {
+      name: '智能模式',
+      description: '先觀察圖片特徵並進行圖片描述，再根據圖片特徵決定是否呼叫 OCR 對圖片進行辨識，以節省模型呼叫次數並提升解析速度。當辨識到圖片為可校正的文件或標籤頁照片時，會在辨識前自動擺正並裁切頁面，以提升 OCR 準確率；若校正失敗則直接使用原圖。',
+      ocr: {
+        thinking_enabled: {
+          label: '文字辨識時開啟思考',
+          description: '讓模型在提取文字前先思考。一般情況下不需要開啟思考，開啟之後不僅更慢，還可能造成大模型思考內容過長截斷正文輸出造成任務失敗。請僅在確認有必要的情況下開啟。'
+        }
+      },
+      observation: {
+        thinking_enabled: {
+          label: '描述時開啟思考',
+          description: '讓模型在描述圖片並觀察屬性前先思考。一般情況下不需要開啟思考，開啟之後不僅更慢，還可能造成大模型思考內容過長截斷正文輸出造成任務失敗。請僅在確認有必要的情況下開啟。'
+        }
+      },
+      preprocess: {
+        mode: {
+          label: '文件預處理',
+          description: '預設關閉。啟用後，會在 OCR 前擺正並裁剪頁面，增加處理時間。自動：依觀察結果判斷；總是：對進入 OCR 的圖片都嘗試預處理；忙碌或超限時使用原圖。',
+          options: {
+            auto: '自動',
+            off: '關閉',
+            always: '總是'
+          }
+        }
+      },
+      note_flow: {
+        label: '由觀察結果決定',
+        description: '先描述圖片並觀察屬性，由屬性決定是否值得再為它花一次 OCR。屬性顯示頁面需要擺正時，會先擺正並裁掉周圍環境再識別；若該步驟不可用或判定不適用，則直接用原圖，絕不會比不啟用更差。'
+      },
+      ocr_on_unobserved: {
+        label: '圖片屬性觀察失敗時仍執行 OCR',
+        description: '當模型未能正確觀察到圖片屬性時，預設仍執行 OCR 兜底，以免漏掉正文文字；關閉則跳過。（採用 4B 等小參數視覺模型，或自定義的圖片解析提示語與系統提示語衝突時，可能造成觀察失敗；8B 及以上模型的失敗概率很低，不建議關閉）'
+      }
+    },
+    default: {
+      name: '傳統',
+      description: '使用者根據任務需要手動選擇解析動作開關。',
+      ocr: {
+        thinking_enabled: {
+          label: '文字辨識時開啟思考',
+          description: '讓模型在提取文字前先思考。一般情況下不需要開啟思考，開啟之後不僅更慢，還可能造成大模型思考內容過長截斷正文輸出造成任務失敗。請僅在確認有必要的情況下開啟。'
+        }
+      },
+      caption: {
+        thinking_enabled: {
+          label: '圖片描述時開啟思考',
+          description: '讓模型在寫描述前先思考。一般情況下不需要開啟思考，開啟之後不僅更慢，還可能造成大模型思考內容過長截斷正文輸出造成任務失敗。請僅在確認有必要的情況下開啟。'
+        }
+      },
+      ocr_enabled: {
+        label: '文字辨識',
+        description: '提取圖片中出現的文字。'
+      },
+      caption_enabled: {
+        label: '圖片描述',
+        description: '讓模型為每張圖片生成一句內容描述，作為圖片的說明文字。'
+      },
+      note_actions: {
+        label: '兩項動作互相獨立',
+        description: '兩項各自開關：關掉識別，圖片仍會被描述；關掉描述，文字仍會被識別。只有兩個都關掉時這張圖才不會被處理 —— 所以面板不允許這種組合。'
+      }
+    },
+    errors: {
+      noActionEnabled: '至少開啟一個解析動作，否則多模態不會處理任何內容。'
+    }
   },
-  uploadTasks: {
-    panelLabel: '上傳任務',
-    titleUploading: '正在上傳 {done}/{total}',
-    titleParsing: '正在解析 {done}/{total}',
-    titleDone: '全部完成',
-    titleDoneWithIssues: '{ok} 個完成，{bad} 個未成功',
-    titleCancelled: '上傳已取消',
-    destination: '上傳至「{name}」',
-    destinationMany: '上傳至 {count} 個知識庫',
-    remaining: '剩餘約 {time}',
-    eta: {
-      seconds: '{n} 秒',
-      minutes: '{n} 分鐘',
-      hours: '{n} 小時'
+  imageAttr: {
+    layout_upright: {
+      label: '文字朝向',
+      description: '圖中文字是否正立。歪斜或倒置的頁面，值得在 OCR 之前擺正。',
+      values: {
+        false: {
+          label: '非正立',
+          description: '文字被旋轉、傾斜拍攝或倒置'
+        },
+        true: {
+          label: '正立',
+          description: '文字方向正常'
+        }
+      }
     },
-    hintUploading: '上傳完成前請不要關閉或重新整理頁面',
-    hintParsing: '檔案已全部上傳，解析在後台繼續，可以放心離開此頁面',
-    legend: {
-      ready: '可檢索',
-      active: '處理中',
-      waiting: '等待中',
-      failed: '失敗',
-      duplicate: '已存在'
+    layout_margin: {
+      label: '版面留白',
+      description: '文字內容之外的部分（桌面、背景、空白）佔整張畫面的比例。留白越大，越能在 OCR 之前把頁面裁得更緊。',
+      values: {
+        large: {
+          label: '大片留白',
+          description: '有大片非文字區域 —— 桌面、房間，或拍進來的周邊環境'
+        },
+        small: {
+          label: '少量留白',
+          description: '邊緣只有一條窄邊'
+        },
+        none: {
+          label: '無留白',
+          description: '文字幾乎鋪滿畫面'
+        }
+      }
     },
-    filterAll: '全部',
-    filterIssues: '未成功',
-    phaseWaiting: '等待上傳',
-    phaseSaving: '正在儲存…',
-    phasePending: '排隊解析',
-    phaseParsing: '解析中',
-    phaseFinalizing: '可檢索，後台最佳化中',
-    phaseReady: '已完成',
-    phaseUploadFailed: '上傳失敗',
-    phaseParseFailed: '解析失敗',
-    phaseDuplicate: '知識庫中已有相同檔案',
-    phaseCancelled: '已取消',
-    phaseDeleted: '已刪除',
-    cancel: '取消',
-    cancelAll: '全部取消',
-    retry: '重試',
-    retryFailed: '重試 {count} 個',
-    open: '查看',
-    collapse: '收起',
-    expand: '展開',
-    close: '關閉',
-    closeConfirm: '關閉後將取消剩餘 {count} 個檔案的上傳',
-    closeConfirmOk: '取消上傳',
-    closeConfirmKeep: '繼續上傳'
+    contain_data_visual: {
+      label: '資料可視化',
+      description: '圖片是否以圖表、曲線、示意圖或資訊圖的方式承載資料；這類圖即使看起來文字很少，也會保留在 OCR 路徑上。',
+      values: {
+        false: {
+          label: '否',
+          description: '否 ── 照片、插畫、圖示或裝飾圖'
+        },
+        true: {
+          label: '是',
+          description: '是 ── 圖表、曲線或示意圖'
+        }
+      }
+    },
+    contain_text: {
+      label: '圖中文字量',
+      description: '圖片自身承載多少正文文字，決定是否值得為它單獨跑一輪 OCR。',
+      values: {
+        block: {
+          label: '成段正文',
+          description: '成段正文 ── 截圖、表格、文件頁面'
+        },
+        sparse: {
+          label: '少量文字',
+          description: '只有少量文字 ── 圖示、路牌、單個標籤'
+        },
+        none: {
+          label: '無文字',
+          description: '完全沒有文字'
+        }
+      }
+    }
   },
   faqManager: {
     import: {
@@ -126,13 +205,13 @@ export default {
           name: 'MinerU',
           desc: 'MinerU 自部署服務'
         },
-        simple: {
-          name: 'Simple',
-          desc: '簡單格式 & 圖片解析（無需外部服務）'
-        },
         anydoc: {
           name: 'anydoc',
           desc: '行程內 Office 文件解析（無需外部服務）'
+        },
+        simple: {
+          name: 'Simple',
+          desc: '簡單格式 & 圖片解析（無需外部服務）'
         },
         builtin: {
           name: '內建',
@@ -168,6 +247,126 @@ export default {
   knowledgeEditor: {
     titleCreate: '新建知識庫',
     titleEdit: '知識庫設定',
+    graphExplorer: {
+      tabGraph: 'Graph',
+      tabGraphTip: 'Browse entities and relations in the knowledge graph',
+      tabVersions: 'Versions',
+      tabVersionsTip: 'View graph version history and roll back',
+      demoBadge: 'Demo data',
+      demoTip: 'graph-builder service not connected; showing built-in demo data',
+      statNodes: '{n} nodes',
+      statEdges: '{n} relations',
+      layoutForce: 'Force layout',
+      layoutHierarchical: 'Hierarchical layout',
+      searchPlaceholder: 'Search nodes',
+      fitView: 'Fit view',
+      readonlyTip: 'Read-only preview; update via Build Graph',
+      editToggle: 'Edit',
+      editOffTip: 'Enable canvas editing (drag nodes / connect)',
+      editOnTip: 'Canvas editing is on (drag / connect); click again to exit and lock the canvas',
+      connectToggle: 'Connect',
+      connectTip: 'Click two nodes in turn to create a relation (click again to cancel)',
+      undoTip: 'Undo the last canvas change',
+      redoTip: 'Redo the undone change',
+      saveDraft: 'Save draft',
+      saveDraftSuccess: 'Draft saved: {n} nodes / {m} relations',
+      saveDraftFailed: 'Failed to save draft',
+      getDataFailed: 'No canvas data received, please retry',
+      canvasEmptyNotSaved: 'Canvas data is empty; nothing was saved',
+      loadFailed: 'Failed to load the graph; check the console log or retry',
+      retryLoad: 'Reload',
+      graphNotBuilt: 'No graph has been built for this knowledge base yet. Use Build graph to start.',
+      serviceUnavailable: 'The graph service is unavailable. Retry later or contact an administrator.',
+      templatesLoadFailed: 'Could not load graph templates; building is disabled.',
+      buildTruncated: 'Source text was truncated; {docs} document(s) were skipped.',
+      unsavedBadge: 'Unsaved changes',
+      versionLabel: 'Version',
+      statusDraft: 'Draft',
+      statusPublished: 'Published',
+      buildButton: 'Build Graph',
+      buildTitle: 'Build Graph',
+      stepSetup: 'Docs & template',
+      stepBuild: 'Extract & build',
+      stepDone: 'Done',
+      docsHint: 'Pick the documents to include in this build',
+      docsEmpty: 'Upload documents on the Documents tab first',
+      docsLoadFailed: 'Failed to load documents',
+      templateHint: 'Choose a graph template',
+      templateLockedTip: 'The graph was first built with this template; it is snapshotted with the asset and cannot be switched (create a new knowledge base to change it)',
+      startBuild: 'Start build',
+      needDocs: 'Select at least one document',
+      buildingParse: 'Parsing documents…',
+      buildingExtract: 'Extracting entities…',
+      buildingLink: 'Linking relations…',
+      buildingPersist: 'Generating graph and simulating a write to the Neo4j graphbuilder database (preview only, not actually written)…',
+      buildingPersistReal: 'Generating graph…',
+      buildingHint: 'Preview runs locally; real extraction once graph-builder is connected',
+      buildingHintReal: 'graph-builder connected, running real extraction',
+      resultTitle: 'Build complete',
+      resultEntities: 'Entities',
+      resultRelations: 'Relations',
+      resultGroups: 'Entity groups',
+      resultVersionLine: 'Generated version {version} (draft)',
+      publishNote: 'Preview is a local simulation, not written to Neo4j; once graph-builder is connected, graphs will be published to the graphbuilder database',
+      publishNoteReal: 'Build complete, draft saved. Publish to write into the Neo4j graphbuilder database',
+      connectedBadge: 'graph-builder connected',
+      buildFailed: 'Graph build failed',
+      refreshGraph: 'Refresh graph',
+      buildDoneMsg: 'Generated {version}; canvas switched to the new version',
+      detailRelations: '{n} relations',
+      versions: {
+        refresh: 'Refresh',
+        colVersion: 'Version',
+        colStatus: 'Status',
+        colNodes: 'Nodes',
+        colEdges: 'Relations',
+        colCreatedAt: 'Created at',
+        colRemark: 'Remark',
+        colActions: 'Actions',
+        statusDraft: 'Draft',
+        statusPublished: 'Published',
+        rollback: 'Roll back',
+        rollbackTip: 'Roll back to this version as a new draft',
+        rollbackPreviewOnly: 'Rolling back to {version} is not supported in the preview',
+        rollbackSuccess: 'Rolled back to {version}; a new draft was created'
+      },
+      nodeTypes: {
+        product: 'Product',
+        share_class: 'Share class',
+        fee_rate: 'Fee rate',
+        redeem_rule: 'Redemption rule',
+        trade_rule: 'Trade rule',
+        custodian: 'Custodian',
+        sales_org: 'Sales channel',
+        risk_level: 'Risk level',
+        benchmark: 'Benchmark',
+        manager: 'Manager',
+        person: 'Person',
+        organization: 'Organization',
+        concept: 'Concept',
+        event: 'Event'
+      }
+    },
+    entityGraph: {
+      tabTip: 'Entity-relation graph auto-extracted by the LLM',
+      searchPlaceholder: 'Search entities',
+      fitView: 'Fit to canvas',
+      refresh: 'Refresh',
+      statNodes: '{n} entities',
+      statEdges: '{n} relations',
+      truncatedTip: 'Too many entities — showing the top {n} by connections',
+      loading: 'Loading entity graph…',
+      errorLoad: 'Failed to load the entity graph',
+      retry: 'Retry',
+      emptyTitle: 'No entity graph yet',
+      emptyDesc: 'After documents are uploaded and parsed, entities and relations are auto-extracted per the Knowledge Graph settings.',
+      allHidden: 'All entity types are hidden',
+      uncategorized: 'Uncategorized',
+      detailDegree: 'Connections',
+      detailChunks: 'Source chunks',
+      detailRelations: 'Relations',
+      noRelations: 'No relations'
+    },
     advanced: {
       title: '進階設定',
       description: '設定問題生成等進階功能',
@@ -190,8 +389,6 @@ export default {
         imageVectorModelUnsupported: '目前的向量模型未宣告支援圖片輸入，開啟後不會產生或檢索圖片向量',
         imageAttrsSchemaLabel: '可觀察的圖片屬性',
         imageAttrsSchemaDescription: '模型會觀察以下屬性（由後端註冊表定義）以驅動 OCR 策略',
-        imageAttrsOcrConditions: '根據觀察到的屬性條件觸發 OCR',
-        imageAttrsOcrConditionsDesc: '當觀察到的屬性滿足以下條件時，對圖片進行 OCR',
         imagePipelineSectionLabel: '圖片解析方案',
         imagePipelineSectionDescription: '多模態解析開啟後，可以根據需要選擇圖片的解析方案',
         imagePipelineLabel: '選擇解析方案',
@@ -201,12 +398,35 @@ export default {
         imagePipelineLoading: '正在讀取流水線…',
         imagePipelineLoadError: '讀取流水線失敗',
         imagePipelineValidateError: '無法校驗當前設定，儲存時後端會再次檢查。',
+        imageAttrsOcrConditions: '根據觀察到的屬性條件觸發 OCR',
+        imageAttrsOcrConditionsDesc: '當觀察到的屬性滿足以下條件時，對圖片進行 OCR',
         imagePipelineKbNote: '預設跟隨知識庫設定，可針對本次任務調整'
       },
       tableMetadataInstructions: {
         label: '表格元資料生成要求',
         description: '為 CSV/Excel 摘要補充業務背景和欄位語義，幫助後續檢索理解表格內容',
         placeholder: '例如：這是銷售訂單表，金額單位為元，status 欄位使用公司內部狀態碼…'
+      },
+      autoTag: {
+        label: '自動關聯標籤',
+        description: '文件解析完成後，從當前知識庫已有標籤中選擇合適標籤自動關聯。不會建立或刪除標籤，並會增加一次模型呼叫。',
+        modelLabel: '分類模型',
+        modelDescription: '留空時使用知識庫摘要模型。',
+        modelPlaceholder: '請選擇分類模型',
+        maxTagsLabel: '單篇文件最多標籤數',
+        maxTagsDescription: '每篇文件最多自動關聯 1-10 個已有標籤。',
+        skipIfTaggedLabel: '跳過已有標籤的文件',
+        skipIfTaggedDescription: '開啟後，上傳時已手動設定標籤的文件不再自動打標籤，避免覆蓋人工分類意圖。'
+      },
+      profile: {
+        label: '自動生成知識庫描述',
+        description: '文件新增、刪除或摘要更新後，從文件畫像聚合自動生成知識庫描述。聚合本身不呼叫模型，僅當聚合結果變化時才發起一次小模型呼叫。',
+        modelLabel: '生成模型',
+        modelDescription: '留空時使用知識庫摘要模型。',
+        modelPlaceholder: '請選擇生成模型',
+        instructionsLabel: '描述生成要求',
+        instructionsDescription: '補充面向的讀者、需要保留的術語或表達風格，系統仍維護穩定的輸出格式。',
+        instructionsPlaceholder: '例如：面向售後客服，用通俗說法描述產品線，保留產品型號…'
       },
       questionGeneration: {
         modelLabel: '問題生成模型',
@@ -219,27 +439,6 @@ export default {
         instructionsLabel: '問題生成要求',
         instructionsDescription: '指定問題面向的人群、情境和表達方式，系統仍維護穩定輸出格式',
         instructionsPlaceholder: '例如：生成客服使用者常問的自然語言問題，避免考試題式表達…'
-      },
-      profile: {
-        label: '自動生成知識庫描述',
-        description: '文件新增、刪除或摘要更新後，從文件畫像聚合自動生成知識庫描述。聚合本身不呼叫模型，僅當聚合結果變化時才發起一次小模型呼叫。',
-        modelLabel: '生成模型',
-        modelDescription: '留空時使用知識庫摘要模型。',
-        modelPlaceholder: '請選擇生成模型',
-        instructionsLabel: '描述生成要求',
-        instructionsDescription: '補充面向的讀者、需要保留的術語或表達風格，系統仍維護穩定的輸出格式。',
-        instructionsPlaceholder: '例如：面向售後客服，用通俗說法描述產品線，保留產品型號…'
-      },
-      autoTag: {
-        label: '自動關聯標籤',
-        description: '文件解析完成後，從當前知識庫已有標籤中選擇合適標籤自動關聯。不會建立或刪除標籤，並會增加一次模型呼叫。',
-        modelLabel: '分類模型',
-        modelDescription: '留空時使用知識庫摘要模型。',
-        modelPlaceholder: '請選擇分類模型',
-        maxTagsLabel: '單篇文件最多標籤數',
-        maxTagsDescription: '每篇文件最多自動關聯 1-10 個已有標籤。',
-        skipIfTaggedLabel: '跳過已有標籤的文件',
-        skipIfTaggedDescription: '開啟後，上傳時已手動設定標籤的文件不再自動打標籤，避免覆蓋人工分類意圖。'
       }
     },
     asr: {
@@ -490,18 +689,18 @@ export default {
       tip1: '共享後，空間成員將根據設定的權限存取此知識庫',
       tip2: '可編輯權限允許成員修改知識庫內容，唯讀權限僅允許檢索和問答'
     },
-    buttons: {
-      create: '建立知識庫',
-      save: '儲存設定',
-      saveAndClose: '儲存並關閉'
-    },
-    footer: {
-      instantEffect: '此頁的更改即時生效，無需儲存'
-    },
     postCreateHint: {
       title: '建立成功',
       footer: '可繼續調整設定，設定共享與資料源，完成後點擊「儲存並關閉」。',
       followUpDesc: '可在左側設定資料源，或在「共享管理」中發布到空間'
+    },
+    footer: {
+      instantEffect: '此頁的更改即時生效，無需儲存'
+    },
+    buttons: {
+      create: '建立知識庫',
+      save: '儲存設定',
+      saveAndClose: '儲存並關閉'
     },
     wikiBrowser: {
       editBtn: '編輯',
@@ -575,83 +774,6 @@ export default {
       tabWikiTip: '由文件自動整理生成的 Wiki 頁面',
       tabGalleryTip: '瀏覽從文件中解析出的全部圖片',
       viewTabs: '知識庫檢視',
-      gallery: {
-        title: '畫廊',
-        allImages: '全部圖片',
-        count: '共 {count} 張',
-        countFiltered: '篩選出 {count} 張',
-        searchPlaceholder: '搜尋圖片描述或文字',
-        filters: '篩選',
-        clearFilters: '清除篩選',
-        searchIn: '搜尋範圍',
-        searchInHint: '關鍵字只在勾選的內容中比對',
-        attrSection: '圖片屬性',
-        attrHint: '「隱藏」不顯示帶該屬性的圖片；「始終顯示」即使被其他條件隱藏也保留',
-        verdictDefault: '不限',
-        verdictOff: '隱藏',
-        verdictOn: '始終顯示',
-        keywordsPlaceholder: '多個關鍵字用逗號分隔',
-        noAttrs: '暫無可篩選的屬性',
-        sort: '排序',
-        sortField: '排序依據',
-        sortOrder: '順序',
-        orderAsc: '遞增',
-        orderDesc: '遞減',
-        empty: '還沒有可瀏覽的圖片',
-        emptyHint: '文件中的圖片在解析完成後會出現在這裡',
-        emptyFiltered: '沒有符合條件的圖片',
-        imageLoadError: '圖片載入失敗',
-        noCaption: '暫無描述',
-        noOcr: '未識別到文字',
-        caption: '圖片描述',
-        ocr: '圖中文字',
-        attributes: '圖片屬性',
-        source: '來源文件',
-        details: '基本資訊',
-        dimensions: '尺寸',
-        status: '狀態',
-        openSource: '打開來源文件',
-        copy: '複製',
-        zoomIn: '放大 (+)',
-        zoomOut: '縮小 (-)',
-        zoomReset: '適應視窗 (0)',
-        actualSize: '原始尺寸',
-        rotate: '旋轉 (R)',
-        download: '下載',
-        openOriginal: '在新分頁打開',
-        toggleInfo: '圖片資訊 (I)',
-        viewerClose: '關閉 (Esc)',
-        prev: '上一張 (←)',
-        next: '下一張 (→)',
-        sourceFilter: '按文件',
-        sourceFilterTitle: '按來源文件篩選',
-        sourceFilterSearch: '搜尋文件名稱',
-        sourceFilterEmpty: '沒有符合的文件',
-        sourceFilterSubtitle: '圖庫僅顯示所選文件中的圖片，方便逐一核對摘要與 OCR 結果',
-        sourceFilterSelected: '已選 {count} 個文件',
-        sourceFilterClear: '清空已選',
-        sourceFilterTooMany: '最多只能選擇 1000 個文件',
-        sourceFilterSelectAll: '全選 / 全不選（含全部命中結果）',
-        sourceFilterOverflowRecent: '文件較多，僅顯示最近 {cap} 條，請輸入關鍵字精確定位',
-        sourceFilterOverflowHits: '命中 {total} 個文件，僅顯示前 {cap} 條，請細化關鍵字後再全選',
-        sourcePage: '第 {page} 頁',
-        attr: {
-          builtin_caption: '描述',
-          builtin_caption_description: '模型生成的圖片描述',
-          builtin_ocr_text: 'OCR 文字',
-          builtin_ocr_text_description: 'OCR 從圖片中提取的文字',
-          builtin_page: '文件頁碼',
-          builtin_page_description: '依來源文件分組，再依 PDF 頁碼排序；未知頁碼放在文件末尾。',
-          builtin_created_at: '建立時間',
-          builtin_created_at_description: '所屬文件片段的建立時間',
-          builtin_updated_at: '更新時間',
-          builtin_updated_at_description: '所屬文件片段的最後更新時間',
-          builtin_is_enabled: '啟用狀態',
-          builtin_is_enabled_description: '所屬文件片段是否參與檢索',
-          builtin_is_enabled_value_true: '已啟用',
-          builtin_is_enabled_value_false: '已停用'
-        }
-      },
       tabGraph: '圖譜',
       tabGraphTip: 'Wiki 頁面之間的引用關係圖（即頁面連結圖譜），與「知識庫設定 → 知識圖譜」中基於 LLM 抽取的實體-關係圖譜不是同一個概念',
       searchPlaceholder: '搜尋 Wiki 頁面...',
@@ -772,7 +894,84 @@ export default {
       issueFixSuggestions: '內容最佳化建議 ({count})',
       issueFixSingle: '修復',
       issueFixPromptSingle: '修復這個 Wiki 問題：{description}',
-      issueFixPromptAll: '修復目前頁面的 {count} 個待處理問題'
+      issueFixPromptAll: '修復目前頁面的 {count} 個待處理問題',
+      gallery: {
+        title: '畫廊',
+        allImages: '全部圖片',
+        count: '共 {count} 張',
+        countFiltered: '篩選出 {count} 張',
+        searchPlaceholder: '搜尋圖片描述或文字',
+        filters: '篩選',
+        clearFilters: '清除篩選',
+        searchIn: '搜尋範圍',
+        searchInHint: '關鍵字只在勾選的內容中比對',
+        attrSection: '圖片屬性',
+        attrHint: '「隱藏」不顯示帶該屬性的圖片；「始終顯示」即使被其他條件隱藏也保留',
+        verdictDefault: '不限',
+        verdictOff: '隱藏',
+        verdictOn: '始終顯示',
+        keywordsPlaceholder: '多個關鍵字用逗號分隔',
+        noAttrs: '暫無可篩選的屬性',
+        sort: '排序',
+        sortField: '排序依據',
+        sortOrder: '順序',
+        orderAsc: '遞增',
+        orderDesc: '遞減',
+        empty: '還沒有可瀏覽的圖片',
+        emptyHint: '文件中的圖片在解析完成後會出現在這裡',
+        emptyFiltered: '沒有符合條件的圖片',
+        imageLoadError: '圖片載入失敗',
+        noCaption: '暫無描述',
+        noOcr: '未識別到文字',
+        caption: '圖片描述',
+        ocr: '圖中文字',
+        attributes: '圖片屬性',
+        source: '來源文件',
+        details: '基本資訊',
+        dimensions: '尺寸',
+        status: '狀態',
+        openSource: '打開來源文件',
+        copy: '複製',
+        zoomIn: '放大 (+)',
+        zoomOut: '縮小 (-)',
+        zoomReset: '適應視窗 (0)',
+        actualSize: '原始尺寸',
+        rotate: '旋轉 (R)',
+        download: '下載',
+        openOriginal: '在新分頁打開',
+        toggleInfo: '圖片資訊 (I)',
+        viewerClose: '關閉 (Esc)',
+        prev: '上一張 (←)',
+        next: '下一張 (→)',
+        sourceFilter: '按文件',
+        sourceFilterTitle: '按來源文件篩選',
+        sourceFilterSearch: '搜尋文件名稱',
+        sourceFilterEmpty: '沒有符合的文件',
+        sourceFilterSubtitle: '圖庫僅顯示所選文件中的圖片，方便逐一核對摘要與 OCR 結果',
+        sourceFilterSelected: '已選 {count} 個文件',
+        sourceFilterClear: '清空已選',
+        sourceFilterTooMany: '最多只能選擇 1000 個文件',
+        sourceFilterSelectAll: '全選 / 全不選（含全部命中結果）',
+        sourceFilterOverflowRecent: '文件較多，僅顯示最近 {cap} 條，請輸入關鍵字精確定位',
+        sourceFilterOverflowHits: '命中 {total} 個文件，僅顯示前 {cap} 條，請細化關鍵字後再全選',
+        sourcePage: '第 {page} 頁',
+        attr: {
+          builtin_caption: '描述',
+          builtin_caption_description: '模型生成的圖片描述',
+          builtin_ocr_text: 'OCR 文字',
+          builtin_ocr_text_description: 'OCR 從圖片中提取的文字',
+          builtin_page: '文件頁碼',
+          builtin_page_description: '依來源文件分組，再依 PDF 頁碼排序；未知頁碼放在文件末尾。',
+          builtin_created_at: '建立時間',
+          builtin_created_at_description: '所屬文件片段的建立時間',
+          builtin_updated_at: '更新時間',
+          builtin_updated_at_description: '所屬文件片段的最後更新時間',
+          builtin_is_enabled: '啟用狀態',
+          builtin_is_enabled_description: '所屬文件片段是否參與檢索',
+          builtin_is_enabled_value_true: '已啟用',
+          builtin_is_enabled_value_false: '已停用'
+        }
+      }
     },
     indexing: {
       title: '索引策略',
@@ -783,6 +982,7 @@ export default {
       wikiDesc: '自動生成互相關聯的 Wiki 知識頁面，建構結構化知識體系',
       graphTitle: '知識圖譜',
       graphDesc: '提取實體和關係，建構知識圖譜支援圖譜檢索',
+      graphNativeUnavailable: 'Graph-type knowledge bases are handled by the Graph build pipeline; native graph enrichment is unavailable',
       atLeastOne: '至少需要開啟一種索引策略',
       embeddingRequired: 'RAG 檢索需要設定 Embedding 模型',
       lockedTip: '知識庫已有內容，索引策略暫不支援調整。如需變更，請先清空知識庫。',
@@ -813,6 +1013,19 @@ export default {
       granularityStandardHint: '抽取主角 + 被詳細描述的次要實體/概念。跳過一帶而過的通用名詞。適合大多數情境。',
       granularityExhaustiveHint: '抽取所有可識別的命名實體與概念，包括一帶而過的技術棧。適合將知識庫當作術語表使用。'
     },
+    graphMode: {
+      title: 'Graph Building Mode',
+      description: 'How a graph knowledge base turns documents into graph data. Can be switched later in settings (existing graph data is cleared and rebuilt).',
+      schema: 'Template-based',
+      native: 'Auto Extraction',
+      schemaTip: 'Arrange a template on the Graph tab; graph-builder extracts entities and relations from documents following the template, with version management.',
+      nativeTip: 'WeKnora native capability: the LLM auto-extracts entities and relations per the Knowledge Graph settings to build the graph — no template, no versioning.',
+      switchWarning: 'Graph building mode changed: saving will clear existing graph data and re-parse documents.',
+      switchConfirmTitle: 'Switch Graph Building Mode',
+      switchConfirmBody: 'Switching clears all generated graph data (published canvas graph and auto-extracted entity graph). Documents will re-parse and rebuild under the new mode. Switch now?',
+      switched: 'Graph building mode switched',
+      rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
+    },
     basic: {
       title: '基本資訊',
       description: '設定知識庫的名稱和描述資訊',
@@ -821,7 +1034,9 @@ export default {
       typeLabel: '知識庫類型',
       typeDocument: '文件',
       typeFAQ: '問答',
+      typeGraph: 'Knowledge Graph',
       typeDescription: 'FAQ 類型適合結構化問答資料；文件型支援檔案解析與切塊；Wiki 類型由 LLM 自動建構互鏈知識頁面。',
+      typeGraphDescription: 'A knowledge base organized as an entity-relation graph, with template-based graph building and version management.',
       nameLabel: '知識庫名稱',
       namePlaceholder: '請輸入知識庫名稱',
       descriptionLabel: '知識庫描述',
@@ -1003,6 +1218,36 @@ export default {
       }
     }
   },
+  graphExplorer: {
+    demoBadge: 'Demo data',
+    versions: {
+      refresh: 'Refresh',
+      colVersion: 'Version',
+      colStatus: 'Status',
+      colNodes: 'Nodes',
+      colEdges: 'Relations',
+      colCreatedAt: 'Created at',
+      colRemark: 'Remark',
+      colActions: 'Actions',
+      statusDraft: 'Draft',
+      statusPublished: 'Published',
+      rollback: 'Roll back',
+      rollbackTip: 'Roll back to this version as a new draft',
+      rollbackDraftTip: 'Restore this historical draft as the current draft',
+      rollbackPreviewOnly: 'Rolling back to {version} is not supported in the preview',
+      rollbackSuccess: 'Rolled back to {version}; a new draft was created',
+      publish: 'Publish',
+      publishTip: 'Publish the current draft and deploy it to the Neo4j graphbuilder database',
+      publishSuccess: 'Published {version}; Neo4j deploy status: {status}',
+      publishFailed: 'Publish failed',
+      publishGateBlocked: 'Publish blocked by the release gate: {blockers} (check the graph structure in the canvas)',
+      loadFailed: 'Could not load graph versions',
+      serviceUnavailable: 'The graph service is temporarily unavailable. Please retry later.',
+      noVersions: 'No graph versions yet. Build a graph first.',
+      rollbackFailed: 'Rollback failed',
+      publishPendingApproval: 'Publish submitted; awaiting approval in graph-builder (request {id})'
+    }
+  },
   knowledgeList: {
     create: '新建知識庫',
     subtitle: '管理和組織您的知識庫，支援文件型和問答型知識庫',
@@ -1072,21 +1317,6 @@ export default {
     }
   },
   manualEditor: {
-    assistant: {
-      button: '助手',
-      tooltip: '讓助手幫你寫',
-      continue: '續寫',
-      outline: '產生大綱',
-      polish: '潤飾全文',
-      summarize: '總結重點',
-      open: '開啟助手',
-      prompts: {
-        continue: '接著正文結尾續寫一段，與前文銜接。',
-        outline: '根據標題和現有內容，為這篇文件擬一份結構清楚的大綱，寫在正文開頭。',
-        polish: '潤飾正文：修正錯字和不通順的句子，不改變原意，分段修改。',
-        summarize: '總結這篇文件的重點，在對話裡回覆，不要修改正文。'
-      }
-    },
     defaultTitlePrefix: '新建文件',
     noDocumentKnowledgeBases: '暫無可用的文件型知識庫，請先建立一個文件型知識庫',
     actions: {
@@ -1138,17 +1368,17 @@ export default {
     preview: {
       empty: '暫無內容'
     },
-    shortcuts: {
-      title: '快速鍵',
-      continueList: '清單內自動續行',
-      indent: '縮排 / Shift+Tab 反縮排'
-    },
     view: {
       edit: '編輯',
       split: '分屏',
       preview: '預覽',
       splitUnavailable: '寬度不足，拖寬抽屜或全螢幕後可用分屏',
       groupLabel: '編輯區檢視'
+    },
+    shortcuts: {
+      title: '快速鍵',
+      continueList: '清單內自動續行',
+      indent: '縮排 / Shift+Tab 反縮排'
     },
     toolbar: {
       bold: '粗體',
@@ -1187,6 +1417,21 @@ export default {
       italic: '斜體文字',
       strike: '刪除線',
       inlineCode: 'code'
+    },
+    assistant: {
+      button: '助手',
+      tooltip: '讓助手幫你寫',
+      continue: '續寫',
+      outline: '產生大綱',
+      polish: '潤飾全文',
+      summarize: '總結重點',
+      open: '開啟助手',
+      prompts: {
+        continue: '接著正文結尾續寫一段，與前文銜接。',
+        outline: '根據標題和現有內容，為這篇文件擬一份結構清楚的大綱，寫在正文開頭。',
+        polish: '潤飾正文：修正錯字和不通順的句子，不改變原意，分段修改。',
+        summarize: '總結這篇文件的重點，在對話裡回覆，不要修改正文。'
+      }
     }
   },
   knowledgeStages: {
@@ -1197,12 +1442,6 @@ export default {
     notRun: '未執行',
     stageFailed: '{stage}階段失敗',
     copyError: '複製錯誤資訊',
-    stat: {
-      duration: '耗時',
-      attempt: '嘗試',
-      tasks: '後台任務',
-      tasksValue: '運行中 {running} · 失敗 {failed} · 已完成 {completed}'
-    },
     refresh: '立即重新整理',
     copy: '複製',
     copyDetails: '複製詳情',
@@ -1283,6 +1522,13 @@ export default {
       overview: '概覽',
       raw: '原始 JSON'
     },
+    head: {
+      lastProgress: '最近進展',
+      stagesDone: '主流程階段',
+      stagesProgress: '當前階段',
+      attempt: '嘗試',
+      updated: '更新於'
+    },
     stall: {
       title: '已 {minutes} 分鐘沒有進展，可能已卡住',
       hint: '可以繼續等待，或停止解析後重建知識。長時間仍無進展時，系統會自動將其標記為失敗。',
@@ -1290,12 +1536,11 @@ export default {
       queuedTitle: '已 {minutes} 分鐘沒有進展，任務仍在排隊',
       queuedHint: '這篇文件還有任務在佇列中等待處理，通常是任務積壓導致，稍後會自動繼續，一般無需操作。'
     },
-    head: {
-      lastProgress: '最近進展',
-      stagesDone: '主流程階段',
-      stagesProgress: '當前階段',
+    stat: {
+      duration: '耗時',
       attempt: '嘗試',
-      updated: '更新於'
+      tasks: '後台任務',
+      tasksValue: '運行中 {running} · 失敗 {failed} · 已完成 {completed}'
     },
     processConfig: {
       title: '本次解析設定',
@@ -1377,62 +1622,8 @@ export default {
     name: '名稱',
     description: '描述',
     settings: '設定',
-    sort: {
-      title: '排序',
-      updatedTime: '更新時間',
-      updatedTimeDescription: '按檔案最近發生變化的時間排序',
-      createdTime: '上傳/建立時間',
-      createdTimeDescription: '預設選項。查看新加入或最早積累的資料',
-      fileName: '檔案名稱',
-      fileNameDescription: '快速尋找明確知道名稱的檔案',
-      recentlyUpdated: '最近更新',
-      earliestUpdated: '最早更新',
-      newestCreated: '最新上傳',
-      earliestCreated: '最早上傳',
-      nameAscending: 'A–Z',
-      nameDescending: 'Z–A'
-    },
     tagUpdateSuccess: '標籤已更新',
     tagEditDialogHeading: '編輯標籤',
-    folderTree: {
-      totalDocuments: '共 {count} 個文件',
-      countHint: '當前目錄 {direct} 個文件，含子目錄共 {total} 個',
-      filteredCount: '比對 {count} 個文件',
-      title: '目錄',
-      folderSection: '資料夾',
-      documentSection: '文件',
-      rootRow: '根目錄',
-      rootRowTip: '知識庫根目錄，未歸入子資料夾的文件在此',
-      folderCardCount: '{count} 個文件',
-      searchingSubtree: '（含子目錄）',
-      emptyFolder: '這個資料夾裡還沒有文件',
-      emptyFolderWithSubfolders: '這個目錄裡沒有直接文件，子目錄裡有 {count} 個',
-      folderContentsCount: '{documents} 個文件 / {folders} 個資料夾',
-      emptySearch: '沒有比對的文件',
-      collapse: '收起目錄',
-      expand: '展開目錄',
-      collapseFolder: '收起該資料夾',
-      expandFolder: '展開該資料夾',
-      rename: '重新命名',
-      renamePlaceholder: '輸入資料夾名稱',
-      renameSuccess: '資料夾已重新命名',
-      renameFailed: '資料夾重新命名失敗',
-      renameInvalid: '不能把資料夾移動到它自己的子目錄下'
-    },
-    moveToFolder: {
-      action: '移動到目錄',
-      newFolder: '新建子目錄',
-      newFolderPlaceholder: '輸入新目錄名稱',
-      newFolderCreate: '建立',
-      newFolderAddRoot: '在根目錄下新建子目錄',
-      newFolderAddUnder: '在「{folder}」下新建子目錄',
-      newFolderHint: 'Enter建立並移動',
-      newFolderHintRoot: '將在根目錄下建立',
-      newFolderHintUnder: '將在「{folder}」下建立',
-      success: '已移動 {count} 個文件',
-      failed: '移動失敗',
-      duplicate: '該目錄已存在'
-    },
     tagFilterTitle: '按標籤篩選',
     tagFilterPlaceholder: '標籤',
     tagFilterMulti: '{count} 個標籤',
@@ -1695,6 +1886,60 @@ export default {
     filesSkippedNoEngine: '{count} 個檔案因無可用解析引擎被跳過',
     deleteSuccess: '已刪除知識',
     chunkLoadFailed: '切塊載入失敗',
+    moveToFolder: {
+      action: '移動到目錄',
+      newFolder: '新建子目錄',
+      newFolderPlaceholder: '輸入新目錄名稱',
+      newFolderCreate: '建立',
+      newFolderAddRoot: '在根目錄下新建子目錄',
+      newFolderAddUnder: '在「{folder}」下新建子目錄',
+      newFolderHint: 'Enter建立並移動',
+      newFolderHintRoot: '將在根目錄下建立',
+      newFolderHintUnder: '將在「{folder}」下建立',
+      success: '已移動 {count} 個文件',
+      failed: '移動失敗',
+      duplicate: '該目錄已存在'
+    },
+    folderTree: {
+      totalDocuments: '共 {count} 個文件',
+      countHint: '當前目錄 {direct} 個文件，含子目錄共 {total} 個',
+      filteredCount: '比對 {count} 個文件',
+      title: '目錄',
+      folderSection: '資料夾',
+      documentSection: '文件',
+      rootRow: '根目錄',
+      rootRowTip: '知識庫根目錄，未歸入子資料夾的文件在此',
+      folderCardCount: '{count} 個文件',
+      searchingSubtree: '（含子目錄）',
+      emptyFolder: '這個資料夾裡還沒有文件',
+      emptyFolderWithSubfolders: '這個目錄裡沒有直接文件，子目錄裡有 {count} 個',
+      folderContentsCount: '{documents} 個文件 / {folders} 個資料夾',
+      emptySearch: '沒有比對的文件',
+      collapse: '收起目錄',
+      expand: '展開目錄',
+      collapseFolder: '收起該資料夾',
+      expandFolder: '展開該資料夾',
+      rename: '重新命名',
+      renamePlaceholder: '輸入資料夾名稱',
+      renameSuccess: '資料夾已重新命名',
+      renameFailed: '資料夾重新命名失敗',
+      renameInvalid: '不能把資料夾移動到它自己的子目錄下'
+    },
+    sort: {
+      title: '排序',
+      updatedTime: '更新時間',
+      updatedTimeDescription: '按檔案最近發生變化的時間排序',
+      createdTime: '上傳/建立時間',
+      createdTimeDescription: '預設選項。查看新加入或最早積累的資料',
+      fileName: '檔案名稱',
+      fileNameDescription: '快速尋找明確知道名稱的檔案',
+      recentlyUpdated: '最近更新',
+      earliestUpdated: '最早更新',
+      newestCreated: '最新上傳',
+      earliestCreated: '最早上傳',
+      nameAscending: 'A–Z',
+      nameDescending: 'Z–A'
+    },
     infoCard: {
       tooltip: '查看知識庫資訊',
       title: '知識庫資訊',
@@ -1729,138 +1974,59 @@ export default {
       lastUpdated: '最後更新'
     }
   },
-  imageAttr: {
-    contain_text: {
-      label: '圖中文字量',
-      description: '圖片自身承載多少正文文字，決定是否值得為它單獨跑一輪 OCR。',
-      values: {
-        none: {
-          label: '無文字',
-          description: '完全沒有文字'
-        },
-        sparse: {
-          label: '少量文字',
-          description: '只有少量文字 ── 圖示、路牌、單個標籤'
-        },
-        block: {
-          label: '成段正文',
-          description: '成段正文 ── 截圖、表格、文件頁面'
-        }
-      }
+  uploadTasks: {
+    panelLabel: '上傳任務',
+    titleUploading: '正在上傳 {done}/{total}',
+    titleParsing: '正在解析 {done}/{total}',
+    titleDone: '全部完成',
+    titleDoneWithIssues: '{ok} 個完成，{bad} 個未成功',
+    titleCancelled: '上傳已取消',
+    destination: '上傳至「{name}」',
+    destinationMany: '上傳至 {count} 個知識庫',
+    remaining: '剩餘約 {time}',
+    hintUploading: '上傳完成前請不要關閉或重新整理頁面',
+    hintParsing: '檔案已全部上傳，解析在後台繼續，可以放心離開此頁面',
+    filterAll: '全部',
+    filterIssues: '未成功',
+    phaseWaiting: '等待上傳',
+    phaseSaving: '正在儲存…',
+    phasePending: '排隊解析',
+    phaseParsing: '解析中',
+    phaseFinalizing: '可檢索，後台最佳化中',
+    phaseReady: '已完成',
+    phaseUploadFailed: '上傳失敗',
+    phaseParseFailed: '解析失敗',
+    phaseDuplicate: '知識庫中已有相同檔案',
+    phaseCancelled: '已取消',
+    phaseDeleted: '已刪除',
+    cancel: '取消',
+    cancelAll: '全部取消',
+    retry: '重試',
+    retryFailed: '重試 {count} 個',
+    open: '查看',
+    collapse: '收起',
+    expand: '展開',
+    close: '關閉',
+    closeConfirm: '關閉後將取消剩餘 {count} 個檔案的上傳',
+    closeConfirmOk: '取消上傳',
+    closeConfirmKeep: '繼續上傳',
+    legend: {
+      ready: '可檢索',
+      active: '處理中',
+      waiting: '等待中',
+      failed: '失敗',
+      duplicate: '已存在'
     },
-    contain_data_visual: {
-      label: '資料可視化',
-      description: '圖片是否以圖表、曲線、示意圖或資訊圖的方式承載資料；這類圖即使看起來文字很少，也會保留在 OCR 路徑上。',
-      values: {
-        true: {
-          label: '是',
-          description: '是 ── 圖表、曲線或示意圖'
-        },
-        false: {
-          label: '否',
-          description: '否 ── 照片、插畫、圖示或裝飾圖'
-        }
-      }
-    },
-    layout_margin: {
-      label: '版面留白',
-      description: '文字內容之外的部分（桌面、背景、空白）佔整張畫面的比例。留白越大，越能在 OCR 之前把頁面裁得更緊。',
-      values: {
-        none: {
-          label: '無留白',
-          description: '文字幾乎鋪滿畫面'
-        },
-        small: {
-          label: '少量留白',
-          description: '邊緣只有一條窄邊'
-        },
-        large: {
-          label: '大片留白',
-          description: '有大片非文字區域 —— 桌面、房間，或拍進來的周邊環境'
-        }
-      }
-    },
-    layout_upright: {
-      label: '文字朝向',
-      description: '圖中文字是否正立。歪斜或倒置的頁面，值得在 OCR 之前擺正。',
-      values: {
-        true: {
-          label: '正立',
-          description: '文字方向正常'
-        },
-        false: {
-          label: '非正立',
-          description: '文字被旋轉、傾斜拍攝或倒置'
-        }
-      }
+    eta: {
+      seconds: '{n} 秒',
+      minutes: '{n} 分鐘',
+      hours: '{n} 小時'
     }
   },
-  imagePipeline: {
-    errors: {
-      noActionEnabled: '至少開啟一個解析動作，否則多模態不會處理任何內容。'
-    },
-    default: {
-      name: '傳統',
-      note_actions: {
-        label: '兩項動作互相獨立',
-        description: '兩項各自開關：關掉識別，圖片仍會被描述；關掉描述，文字仍會被識別。只有兩個都關掉時這張圖才不會被處理 —— 所以面板不允許這種組合。'
-      },
-      description: '使用者根據任務需要手動選擇解析動作開關。',
-      caption_enabled: {
-        label: '圖片描述',
-        description: '讓模型為每張圖片生成一句內容描述，作為圖片的說明文字。'
-      },
-      ocr_enabled: {
-        label: '文字辨識',
-        description: '提取圖片中出現的文字。'
-      },
-      caption: {
-        thinking_enabled: {
-          label: '圖片描述時開啟思考',
-          description: '讓模型在寫描述前先思考。一般情況下不需要開啟思考，開啟之後不僅更慢，還可能造成大模型思考內容過長截斷正文輸出造成任務失敗。請僅在確認有必要的情況下開啟。'
-        }
-      },
-      ocr: {
-        thinking_enabled: {
-          label: '文字辨識時開啟思考',
-          description: '讓模型在提取文字前先思考。一般情況下不需要開啟思考，開啟之後不僅更慢，還可能造成大模型思考內容過長截斷正文輸出造成任務失敗。請僅在確認有必要的情況下開啟。'
-        }
-      }
-    },
-    smartocr: {
-      ocr_on_unobserved: {
-        label: '圖片屬性觀察失敗時仍執行 OCR',
-        description: '當模型未能正確觀察到圖片屬性時，預設仍執行 OCR 兜底，以免漏掉正文文字；關閉則跳過。（採用 4B 等小參數視覺模型，或自定義的圖片解析提示語與系統提示語衝突時，可能造成觀察失敗；8B 及以上模型的失敗概率很低，不建議關閉）'
-      },
-      name: '智能模式',
-      note_flow: {
-        label: '由觀察結果決定',
-        description: '先描述圖片並觀察屬性，由屬性決定是否值得再為它花一次 OCR。屬性顯示頁面需要擺正時，會先擺正並裁掉周圍環境再識別；若該步驟不可用或判定不適用，則直接用原圖，絕不會比不啟用更差。'
-      },
-      preprocess: {
-        mode: {
-          label: '文件預處理',
-          description: '預設關閉。啟用後，會在 OCR 前擺正並裁剪頁面，增加處理時間。自動：依觀察結果判斷；總是：對進入 OCR 的圖片都嘗試預處理；忙碌或超限時使用原圖。',
-          options: {
-            auto: '自動',
-            off: '關閉',
-            always: '總是'
-          }
-        }
-      },
-      observation: {
-        thinking_enabled: {
-          label: '描述時開啟思考',
-          description: '讓模型在描述圖片並觀察屬性前先思考。一般情況下不需要開啟思考，開啟之後不僅更慢，還可能造成大模型思考內容過長截斷正文輸出造成任務失敗。請僅在確認有必要的情況下開啟。'
-        }
-      },
-      ocr: {
-        thinking_enabled: {
-          label: '文字辨識時開啟思考',
-          description: '讓模型在提取文字前先思考。一般情況下不需要開啟思考，開啟之後不僅更慢，還可能造成大模型思考內容過長截斷正文輸出造成任務失敗。請僅在確認有必要的情況下開啟。'
-        }
-      },
-      description: '先觀察圖片特徵並進行圖片描述，再根據圖片特徵決定是否呼叫 OCR 對圖片進行辨識，以節省模型呼叫次數並提升解析速度。當辨識到圖片為可校正的文件或標籤頁照片時，會在辨識前自動擺正並裁切頁面，以提升 OCR 準確率；若校正失敗則直接使用原圖。'
-    }
+  upload: {
+    uploadDocument: '上傳文件',
+    uploadFolder: '上傳資料夾',
+    onlineEdit: '線上編輯',
+    deleteRecord: '刪除記錄'
   }
 }

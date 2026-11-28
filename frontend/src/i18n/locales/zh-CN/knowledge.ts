@@ -188,7 +188,12 @@ export default {
       publishTip: '发布当前草稿并部署到 Neo4j graphbuilder 库',
       publishSuccess: '已发布 {version}，Neo4j 部署状态：{status}',
       publishFailed: '发布失败',
-      publishGateBlocked: '发布被门禁阻断：{blockers}（请在画布检查结构）'
+      publishGateBlocked: '发布被门禁阻断：{blockers}（请在画布检查结构）',
+      loadFailed: '版本列表加载失败',
+      serviceUnavailable: '图谱服务暂时不可用，请稍后重试',
+      noVersions: '尚无图谱版本，请先构建图谱',
+      rollbackFailed: '回滚失败',
+      publishPendingApproval: '发布已提交，等待 graph-builder 审批（请求 {id}）'
     }
   },
   knowledgeEditor: {
@@ -1092,6 +1097,10 @@ export default {
       canvasEmptyNotSaved: '画布数据为空，未保存',
       loadFailed: '图谱加载失败，请查看控制台日志或重试',
       retryLoad: '重新加载',
+      graphNotBuilt: '该知识库尚未构建图谱，可在「构建图谱」中开始',
+      serviceUnavailable: '图谱服务暂时不可用，请稍后重试或联系管理员',
+      templatesLoadFailed: '模板列表加载失败，无法开始构建',
+      buildTruncated: '源文本超过长度上限已截断，{docs} 篇文档未参与本次构建',
       unsavedBadge: '未保存更改',
       versionLabel: '版本',
       statusDraft: '草稿',
@@ -1123,7 +1132,7 @@ export default {
       publishNote: '预览版为本地模拟，未真正写入 Neo4j；接入 graph-builder 后将发布至 graphbuilder 库',
       publishNoteReal: '构建完成，已保存草稿，发布后写入 Neo4j graphbuilder 库',
       connectedBadge: 'graph-builder 已接入',
-      buildFailed: '真实构建失败，已回退本地模拟',
+      buildFailed: '构建失败',
       refreshGraph: '刷新图谱',
       buildDoneMsg: '已生成 {version}，画布已切换到新版本',
       detailRelations: '关联 {n} 条关系',

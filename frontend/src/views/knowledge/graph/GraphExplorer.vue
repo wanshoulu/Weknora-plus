@@ -194,11 +194,17 @@
             {{ t('knowledgeEditor.graphExplorer.templateLockedTip') }}
           </p>
         </div>
+        <t-alert
+          v-if="buildError"
+          theme="error"
+          class="graph-explorer__build-error"
+          :message="buildError"
+        />
         <t-button
           theme="primary"
           size="medium"
           class="graph-explorer__start"
-          :disabled="selectedDocIds.length === 0 || !selectedTemplateId"
+          :disabled="selectedDocIds.length === 0 || !selectedTemplateId || (!gbConnected && !demoEnabled)"
           @click="startBuild"
         >
           {{ t('knowledgeEditor.graphExplorer.startBuild') }}
@@ -261,6 +267,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { listKnowledgeFiles } from '@/api/knowledge-base';
+import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 import {
   fetchGraphDocument,
   fetchGraphTemplates,
@@ -271,6 +278,7 @@ import {
   type GraphMeta,
   type GraphTemplate,
   type GraphVersion,
+  type GraphBuildReport,
 } from '@/api/graph-builder';
 import {
   demoBuildReport,
@@ -290,6 +298,9 @@ const canvasUrl = `${import.meta.env.BASE_URL}tools/graph-intent-visual.html?emb
 const canvasFrame = ref<HTMLIFrameElement | null>(null);
 const { frameReady, post, onCanvasMessage } = useGraphCanvas(canvasFrame);
 
+// 演示数据默认关闭：只有 VITE_GRAPH_DEMO_MODE=true 的演示构建才允许 mock
+// 回退。生产构建里任何上游失败都必须显示为错误，而不是一张假图。
+const demoEnabled = isGraphDemoEnabled(import.meta.env.VITE_GRAPH_DEMO_MODE);
 const demoMode = ref(false);
 const graphDoc = ref<GraphDocument | null>(null);
 const graphMeta = ref<GraphMeta>({});
@@ -505,9 +516,29 @@ const loadGraph = async () => {
       doc = await fetchGraphDocument(props.knowledgeBaseId);
       demoMode.value = false;
     } catch (fetchError) {
-      // graph-builder 服务未部署或图谱尚未构建（404）：回退内置演示数据。
-      // 会话内模拟构建过则展示构建版本（与版本列表同一来源），否则回 v0.1.0。
-      console.error('[GraphExplorer] fetch graph failed, fallback to demo data:', fetchError);
+      const status = (fetchError as { status?: number })?.status;
+      // 404 = 这个知识库还没建过图：展示空态，不画一张不存在的图。
+      if (status === 404 && !demoEnabled) {
+        graphDoc.value = { meta: {}, nodes: [], edges: [] };
+        graphMeta.value = {};
+        demoMode.value = false;
+        editMode.value = false;
+        connectMode.value = false;
+        dirty.value = false;
+        sendGraph(graphDoc.value);
+        loadError.value = t('knowledgeEditor.graphExplorer.graphNotBuilt');
+        return;
+      }
+      if (!demoEnabled) {
+        // 5xx / 网络错误必须可见。过去这里一律回退演示数据，上游宕机在
+        // 界面上表现成「还没建图」，故障被静默吞掉。
+        console.error('[GraphExplorer] fetch graph failed:', fetchError);
+        loadError.value = status && status >= 500
+          ? t('knowledgeEditor.graphExplorer.serviceUnavailable')
+          : t('knowledgeEditor.graphExplorer.loadFailed');
+        return;
+      }
+      console.warn('[GraphExplorer] demo mode: falling back to built-in demo data');
       doc = getSessionBuildVersion() ? demoSessionBuildDocument() : demoGraphDocument('v1');
       demoMode.value = true;
     }
@@ -677,7 +708,7 @@ const selectedDocIds = ref<string[]>([]);
 const templates = ref<GraphTemplate[]>([]);
 const selectedTemplateId = ref('');
 const buildPercent = ref(0);
-const buildReport = ref<Awaited<ReturnType<typeof demoBuildReport>> | null>(null);
+const buildReport = ref<GraphBuildReport | null>(null);
 // 完成页摘要与版本行读 registerSessionBuild 返回的会话版本（与画布/版本列表同一数据源）
 const buildVersion = ref<GraphVersion | null>(null);
 // graph-builder 探活：templates 请求 200 即视为接入，构建走真实链路
@@ -685,6 +716,8 @@ const gbConnected = ref(false);
 // 最近一次构建是否走了真实链路（决定完成页文案与画布刷新来源）
 const realBuildOk = ref(false);
 let buildTimer: ReturnType<typeof setInterval> | null = null;
+// 真实构建失败时的错误详情，展示在构建抽屉里（不再伪装成成功）
+const buildError = ref('');
 
 const templateLabel = (tpl: GraphTemplate) => tpl.name || tpl.key;
 const templateDesc = (tpl: GraphTemplate) => tpl.description || '';
@@ -712,7 +745,7 @@ const alignTemplateToAsset = async () => {
         templates.value = await fetchGraphTemplates();
         gbConnected.value = true;
       } catch {
-        templates.value = demoGraphTemplates;
+        templates.value = demoEnabled ? demoGraphTemplates : [];
         gbConnected.value = false;
       }
     }
@@ -748,8 +781,9 @@ const openBuildDrawer = async () => {
       // 探活成功：graph-builder 已接入，构建抽屉走真实链路
       gbConnected.value = true;
     } catch {
-      templates.value = demoGraphTemplates;
+      templates.value = demoEnabled ? demoGraphTemplates : [];
       gbConnected.value = false;
+      MessagePlugin.error(t('knowledgeEditor.graphExplorer.templatesLoadFailed'));
     }
     if (!selectedTemplateId.value) selectedTemplateId.value = templates.value[0]?.key || '';
   }
@@ -810,8 +844,14 @@ const startBuild = () => {
   buildStage.value = 1;
   buildPercent.value = 0;
   realBuildOk.value = false;
+  buildError.value = '';
   if (!gbConnected.value) {
-    simulateMockBuild();
+    if (demoEnabled) {
+      simulateMockBuild();
+      return;
+    }
+    buildStage.value = 0;
+    MessagePlugin.error(t('knowledgeEditor.graphExplorer.serviceUnavailable'));
     return;
   }
   // 真实链路：后端同步执行解析 → LLM 抽取 → 保存草稿（耗时与文档量成正比）。
@@ -832,21 +872,42 @@ const startBuild = () => {
       realBuildPending.value = false;
       realBuildOk.value = true;
       buildPercent.value = 100;
-      buildReport.value = { documents: selectedDocIds.value.length, groups: [] } as Awaited<
-        ReturnType<typeof demoBuildReport>
-      >;
+      // 用真实抽取结果填完成页摘要；过去这里塞了一个结构不全的对象并
+      // 强转类型，实体/关系数在页面上实际是 undefined。
+      buildReport.value = {
+        entities: result.entity_count,
+        relations: result.relation_count,
+        groups: [],
+        version: result.version_hint,
+      };
       // 用真实实体/关系数与后端 version_hint 注册版本行（sessionBuildVersion 机制）
       buildVersion.value = registerRealBuild(result.version_hint, result.entity_count, result.relation_count);
+      // 后端按字节上限截断了源文本：明确告知用户哪些文档没参与构建，
+      // 避免把「部分构建」当成全量结果。
+      if (result.truncated || (result.skipped_documents ?? 0) > 0) {
+        MessagePlugin.warning(t('knowledgeEditor.graphExplorer.buildTruncated', {
+          docs: result.skipped_documents ?? 0,
+        }));
+      }
       buildStage.value = 2;
     })
     .catch(error => {
-      // 真实链路失败：透传 graph-builder 错误原文，并回退本地模拟（完成页保留旧文案）
       if (buildTimer) clearInterval(buildTimer);
       buildTimer = null;
       realBuildPending.value = false;
+      buildPercent.value = 0;
       const detail = (error as { message?: string })?.message || String(error);
-      MessagePlugin.error(`${t('knowledgeEditor.graphExplorer.buildFailed')}: ${detail}`);
-      simulateMockBuild();
+      const message = `${t('knowledgeEditor.graphExplorer.buildFailed')}${detail ? `: ${detail}` : ''}`;
+      MessagePlugin.error(message);
+      if (demoEnabled) {
+        // 仅演示构建保留模拟回退，且会带「演示数据」标签。
+        simulateMockBuild();
+        return;
+      }
+      // 真实构建失败就停在设置步骤并展示错误，绝不注册假版本、假图。
+      buildError.value = message;
+      buildStage.value = 0;
+      realBuildOk.value = false;
     });
 };
 
@@ -858,6 +919,11 @@ const refreshAfterBuild = () => {
     // 真实构建：草稿已保存到 graph-builder，直接从后端拉真实图数据渲染
     loadGraph();
     MessagePlugin.success(t('knowledgeEditor.graphExplorer.buildDoneMsg', { version: doneVersion }));
+    return;
+  }
+  if (!demoEnabled) {
+    // 正常构建下不会走到这里；兜底也只重拉真实数据，不生成演示图。
+    loadGraph();
     return;
   }
   // 会话构建版本对应的画布数据（demo v2 数据，与结果摘要 32/47 一致）

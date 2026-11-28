@@ -1,58 +1,137 @@
 export default {
-  upload: {
-    uploadDocument: 'Загрузить документ',
-    uploadFolder: 'Загрузить папку',
-    onlineEdit: 'Онлайн редактирование',
-    deleteRecord: 'Удалить запись'
+  imagePipeline: {
+    smartocr: {
+      name: 'Умный',
+      description: 'Сначала наблюдаются признаки изображения и создаётся его описание, затем по этим признакам решается, вызывать ли OCR. Экономит вызовы модели и ускоряет разбор Если изображение распознано как фотография выравниваемой страницы или этикетки, перед распознаванием оно автоматически выравнивается и обрезается для повышения точности OCR; при неудаче используется исходное изображение.',
+      ocr: {
+        thinking_enabled: {
+          label: 'С размышлением при распознавании текста',
+          description: 'Дать модели поразмышлять перед расшифровкой текста. Как правило, в этом нет необходимости: включение размышлений замедляет обработку и слишком длинные размышления могут вытеснить основной текст, из-за чего задача завершится неудачей. Включайте только если вы уверены, что это необходимо.'
+        }
+      },
+      observation: {
+        thinking_enabled: {
+          label: 'С размышлением при описании',
+          description: 'Дать модели поразмышлять перед описанием изображения и отчётом о его признаках. Как правило, в этом нет необходимости: включение размышлений замедляет обработку и слишком длинные размышления могут вытеснить основной текст, из-за чего задача завершится неудачей. Включайте только если вы уверены, что это необходимо.'
+        }
+      },
+      preprocess: {
+        mode: {
+          label: 'Предобработка документа',
+          description: 'По умолчанию выключено. Выравнивание и обрезка перед OCR увеличивают время обработки. Авто: по результатам наблюдения; Всегда: для всех изображений, выбранных для OCR. При занятости или превышении лимитов используется оригинал.',
+          options: {
+            auto: 'Авто',
+            off: 'Выкл.',
+            always: 'Всегда'
+          }
+        }
+      },
+      note_flow: {
+        label: 'Решает наблюдение',
+        description: 'Сначала изображение описывается и наблюдается, и полученные атрибуты решают, стоит ли тратить на него ещё один проход OCR. Если они говорят, что страницу нужно выпрямить, её выпрямляют и обрезают окружающий фон перед чтением; если этот шаг недоступен или отказывается, читается исходный снимок — хуже не будет.'
+      },
+      ocr_on_unobserved: {
+        label: 'Запускать OCR при сбое наблюдения атрибутов изображения',
+        description: 'Если модель не смогла корректно наблюдать атрибуты изображения, OCR по умолчанию всё равно выполняется, чтобы не потерять текст; выключите, чтобы пропустить. (Небольшая визуальная модель вроде 4B или пользовательские инструкции к изображениям, конфликтующие с системным промптом, могут привести к сбою наблюдения; модели 8B и выше ошибаются редко, поэтому отключать не рекомендуется)'
+      }
+    },
+    default: {
+      name: 'Ручной',
+      description: 'Пользователь сам включает или выключает действия разбора под задачу.',
+      ocr: {
+        thinking_enabled: {
+          label: 'С размышлением при распознавании',
+          description: 'Дать модели поразмышлять перед расшифровкой текста. Как правило, в этом нет необходимости: включение размышлений замедляет обработку и слишком длинные размышления могут вытеснить основной текст, из-за чего задача завершится неудачей. Включайте только если вы уверены, что это необходимо.'
+        }
+      },
+      caption: {
+        thinking_enabled: {
+          label: 'С размышлением при описании',
+          description: 'Дать модели поразмышлять перед тем, как писать описание. Как правило, в этом нет необходимости: включение размышлений замедляет обработку и слишком длинные размышления могут вытеснить основной текст, из-за чего задача завершится неудачей. Включайте только если вы уверены, что это необходимо.'
+        }
+      },
+      ocr_enabled: {
+        label: 'Распознавание текста',
+        description: 'Извлекает текст, присутствующий на изображении.'
+      },
+      caption_enabled: {
+        label: 'Описание изображения',
+        description: 'Генерирует однострочное описание каждого изображения и сохраняет его как подпись.'
+      },
+      note_actions: {
+        label: 'Два действия независимы',
+        description: 'Каждое включается отдельно: без OCR изображение всё равно описывается, без описания его текст всё равно распознаётся. Только выключив оба, изображение остаётся необработанным — поэтому панель запрещает такую комбинацию.'
+      }
+    },
+    errors: {
+      noActionEnabled: 'Включите хотя бы одно действие разбора, иначе ничего не будет обработано.'
+    }
   },
-  uploadTasks: {
-    panelLabel: 'Загрузки',
-    titleUploading: 'Загрузка {done} из {total}',
-    titleParsing: 'Разбор {done} из {total}',
-    titleDone: 'Готово',
-    titleDoneWithIssues: 'Готово: {ok}, не завершено: {bad}',
-    titleCancelled: 'Загрузка отменена',
-    destination: 'Куда: {name}',
-    destinationMany: 'Куда: баз знаний — {count}',
-    remaining: 'осталось около {time}',
-    eta: {
-      seconds: '{n} с',
-      minutes: '{n} мин',
-      hours: '{n} ч'
+  imageAttr: {
+    layout_upright: {
+      label: 'Ориентация текста',
+      description: 'Читается ли текст в нормальном положении. Повёрнутую или перевёрнутую страницу стоит выпрямить перед OCR.',
+      values: {
+        false: {
+          label: 'Повёрнут',
+          description: 'текст повёрнут, наклонён или перевёрнут'
+        },
+        true: {
+          label: 'Прямо',
+          description: 'текст в обычной ориентации'
+        }
+      }
     },
-    hintUploading: 'Не закрывайте и не обновляйте страницу до завершения загрузки',
-    hintParsing: 'Все файлы загружены. Разбор продолжится в фоне — страницу можно закрыть',
-    legend: {
-      ready: 'Доступно для поиска',
-      active: 'В работе',
-      waiting: 'В очереди',
-      failed: 'Ошибка',
-      duplicate: 'Уже есть'
+    layout_margin: {
+      label: 'Поля вокруг текста',
+      description: 'Какая часть кадра занята не текстом (стол, фон, пустое место). Большие поля означают, что страницу можно обрезать плотнее перед OCR.',
+      values: {
+        large: {
+          label: 'Много',
+          description: 'много места без текста: стол, комната, почти пустая страница'
+        },
+        small: {
+          label: 'Мало',
+          description: 'узкая полоса фона'
+        },
+        none: {
+          label: 'Нет',
+          description: 'текст доходит до краёв'
+        }
+      }
     },
-    filterAll: 'Все',
-    filterIssues: 'Не завершено',
-    phaseWaiting: 'В очереди',
-    phaseSaving: 'Сохранение…',
-    phasePending: 'Ожидает разбора',
-    phaseParsing: 'Разбор',
-    phaseFinalizing: 'Доступно для поиска, идёт оптимизация',
-    phaseReady: 'Готово',
-    phaseUploadFailed: 'Ошибка загрузки',
-    phaseParseFailed: 'Ошибка разбора',
-    phaseDuplicate: 'Такой файл уже есть',
-    phaseCancelled: 'Отменено',
-    phaseDeleted: 'Удалено',
-    cancel: 'Отменить',
-    cancelAll: 'Отменить все',
-    retry: 'Повторить',
-    retryFailed: 'Повторить ({count})',
-    open: 'Открыть',
-    collapse: 'Свернуть',
-    expand: 'Развернуть',
-    close: 'Закрыть',
-    closeConfirm: 'Закрытие отменит загрузку оставшихся файлов ({count})',
-    closeConfirmOk: 'Отменить загрузку',
-    closeConfirmKeep: 'Продолжить загрузку'
+    contain_data_visual: {
+      label: 'Визуализация данных',
+      description: 'Передаёт ли изображение данные в виде графика, диаграммы, схемы или инфографики. Такие изображения остаются в очереди OCR, даже если текста на вид немного.',
+      values: {
+        false: {
+          label: 'Нет',
+          description: 'нет —— фото, рисунок, значок или декор'
+        },
+        true: {
+          label: 'Да',
+          description: 'да —— график, диаграмма или схема'
+        }
+      }
+    },
+    contain_text: {
+      label: 'Количество текста на изображении',
+      description: 'Сколько основного текста содержит само изображение. Определяет, стоит ли запускать для него отдельный проход OCR.',
+      values: {
+        block: {
+          label: 'Блок текста',
+          description: 'блок основного текста —— скриншот, таблица, страница документа'
+        },
+        sparse: {
+          label: 'Немного текста',
+          description: 'несколько слов —— логотип, дорожный знак, одна надпись'
+        },
+        none: {
+          label: 'Нет текста',
+          description: 'текста нет'
+        }
+      }
+    }
   },
   faqManager: {
     import: {
@@ -126,13 +205,13 @@ export default {
           name: 'MinerU',
           desc: 'Самостоятельно развёрнутый сервис MinerU'
         },
-        simple: {
-          name: 'Simple',
-          desc: 'Простой формат и анализ изображений (внешний сервис не требуется)'
-        },
         anydoc: {
           name: 'anydoc',
           desc: 'Разбор офисных документов внутри процесса (внешний сервис не требуется)'
+        },
+        simple: {
+          name: 'Simple',
+          desc: 'Простой формат и анализ изображений (внешний сервис не требуется)'
         },
         builtin: {
           name: 'Встроенный',
@@ -168,6 +247,126 @@ export default {
   knowledgeEditor: {
     titleCreate: 'Создать базу знаний',
     titleEdit: 'Настройки базы знаний',
+    graphExplorer: {
+      tabGraph: 'Graph',
+      tabGraphTip: 'Browse entities and relations in the knowledge graph',
+      tabVersions: 'Versions',
+      tabVersionsTip: 'View graph version history and roll back',
+      demoBadge: 'Demo data',
+      demoTip: 'graph-builder service not connected; showing built-in demo data',
+      statNodes: '{n} nodes',
+      statEdges: '{n} relations',
+      layoutForce: 'Force layout',
+      layoutHierarchical: 'Hierarchical layout',
+      searchPlaceholder: 'Search nodes',
+      fitView: 'Fit view',
+      readonlyTip: 'Read-only preview; update via Build Graph',
+      editToggle: 'Edit',
+      editOffTip: 'Enable canvas editing (drag nodes / connect)',
+      editOnTip: 'Canvas editing is on (drag / connect); click again to exit and lock the canvas',
+      connectToggle: 'Connect',
+      connectTip: 'Click two nodes in turn to create a relation (click again to cancel)',
+      undoTip: 'Undo the last canvas change',
+      redoTip: 'Redo the undone change',
+      saveDraft: 'Save draft',
+      saveDraftSuccess: 'Draft saved: {n} nodes / {m} relations',
+      saveDraftFailed: 'Failed to save draft',
+      getDataFailed: 'No canvas data received, please retry',
+      canvasEmptyNotSaved: 'Canvas data is empty; nothing was saved',
+      loadFailed: 'Failed to load the graph; check the console log or retry',
+      retryLoad: 'Reload',
+      graphNotBuilt: 'No graph has been built for this knowledge base yet. Use Build graph to start.',
+      serviceUnavailable: 'The graph service is unavailable. Retry later or contact an administrator.',
+      templatesLoadFailed: 'Could not load graph templates; building is disabled.',
+      buildTruncated: 'Source text was truncated; {docs} document(s) were skipped.',
+      unsavedBadge: 'Unsaved changes',
+      versionLabel: 'Version',
+      statusDraft: 'Draft',
+      statusPublished: 'Published',
+      buildButton: 'Build Graph',
+      buildTitle: 'Build Graph',
+      stepSetup: 'Docs & template',
+      stepBuild: 'Extract & build',
+      stepDone: 'Done',
+      docsHint: 'Pick the documents to include in this build',
+      docsEmpty: 'Upload documents on the Documents tab first',
+      docsLoadFailed: 'Failed to load documents',
+      templateHint: 'Choose a graph template',
+      templateLockedTip: 'The graph was first built with this template; it is snapshotted with the asset and cannot be switched (create a new knowledge base to change it)',
+      startBuild: 'Start build',
+      needDocs: 'Select at least one document',
+      buildingParse: 'Parsing documents…',
+      buildingExtract: 'Extracting entities…',
+      buildingLink: 'Linking relations…',
+      buildingPersist: 'Generating graph and simulating a write to the Neo4j graphbuilder database (preview only, not actually written)…',
+      buildingPersistReal: 'Generating graph…',
+      buildingHint: 'Preview runs locally; real extraction once graph-builder is connected',
+      buildingHintReal: 'graph-builder connected, running real extraction',
+      resultTitle: 'Build complete',
+      resultEntities: 'Entities',
+      resultRelations: 'Relations',
+      resultGroups: 'Entity groups',
+      resultVersionLine: 'Generated version {version} (draft)',
+      publishNote: 'Preview is a local simulation, not written to Neo4j; once graph-builder is connected, graphs will be published to the graphbuilder database',
+      publishNoteReal: 'Build complete, draft saved. Publish to write into the Neo4j graphbuilder database',
+      connectedBadge: 'graph-builder connected',
+      buildFailed: 'Graph build failed',
+      refreshGraph: 'Refresh graph',
+      buildDoneMsg: 'Generated {version}; canvas switched to the new version',
+      detailRelations: '{n} relations',
+      versions: {
+        refresh: 'Refresh',
+        colVersion: 'Version',
+        colStatus: 'Status',
+        colNodes: 'Nodes',
+        colEdges: 'Relations',
+        colCreatedAt: 'Created at',
+        colRemark: 'Remark',
+        colActions: 'Actions',
+        statusDraft: 'Draft',
+        statusPublished: 'Published',
+        rollback: 'Roll back',
+        rollbackTip: 'Roll back to this version as a new draft',
+        rollbackPreviewOnly: 'Rolling back to {version} is not supported in the preview',
+        rollbackSuccess: 'Rolled back to {version}; a new draft was created'
+      },
+      nodeTypes: {
+        product: 'Product',
+        share_class: 'Share class',
+        fee_rate: 'Fee rate',
+        redeem_rule: 'Redemption rule',
+        trade_rule: 'Trade rule',
+        custodian: 'Custodian',
+        sales_org: 'Sales channel',
+        risk_level: 'Risk level',
+        benchmark: 'Benchmark',
+        manager: 'Manager',
+        person: 'Person',
+        organization: 'Organization',
+        concept: 'Concept',
+        event: 'Event'
+      }
+    },
+    entityGraph: {
+      tabTip: 'Entity-relation graph auto-extracted by the LLM',
+      searchPlaceholder: 'Search entities',
+      fitView: 'Fit to canvas',
+      refresh: 'Refresh',
+      statNodes: '{n} entities',
+      statEdges: '{n} relations',
+      truncatedTip: 'Too many entities — showing the top {n} by connections',
+      loading: 'Loading entity graph…',
+      errorLoad: 'Failed to load the entity graph',
+      retry: 'Retry',
+      emptyTitle: 'No entity graph yet',
+      emptyDesc: 'After documents are uploaded and parsed, entities and relations are auto-extracted per the Knowledge Graph settings.',
+      allHidden: 'All entity types are hidden',
+      uncategorized: 'Uncategorized',
+      detailDegree: 'Connections',
+      detailChunks: 'Source chunks',
+      detailRelations: 'Relations',
+      noRelations: 'No relations'
+    },
     advanced: {
       title: 'Расширенные настройки',
       description: 'Настройте генерацию вопросов и мультимодальные возможности',
@@ -208,17 +407,16 @@ export default {
         description: 'Добавьте бизнес-контекст и семантику полей к сводкам CSV/Excel',
         placeholder: 'Например: таблица заказов продаж, суммы в CNY, status использует внутренние коды…'
       },
-      questionGeneration: {
-        modelLabel: 'Модель генерации вопросов',
-        modelDescription: 'Оставьте пустым, чтобы использовать модель сводки базы знаний.',
-        modelPlaceholder: 'Выберите модель генерации вопросов',
-        label: 'AI генерация вопросов',
-        description: 'Генерация связанных вопросов для каждого фрагмента с помощью LLM при парсинге документа для улучшения полноты поиска. Включение увеличит время парсинга документа.',
-        countLabel: 'Количество вопросов',
-        countDescription: 'Количество вопросов для генерации на фрагмент документа (1-10)',
-        instructionsLabel: 'Инструкции генерации вопросов',
-        instructionsDescription: 'Задайте аудиторию, сценарий и формулировки, сохраняя стабильный формат вывода',
-        instructionsPlaceholder: 'Например: естественные вопросы службы поддержки без экзаменационного стиля…'
+      autoTag: {
+        label: 'Автоматические теги',
+        description: 'После разбора документа выбираются подходящие существующие теги базы знаний. Теги не создаются и не удаляются, но выполняется дополнительный вызов модели.',
+        modelLabel: 'Модель классификации',
+        modelDescription: 'Если не выбрана, используется модель резюмирования базы знаний.',
+        modelPlaceholder: 'Выберите модель классификации',
+        maxTagsLabel: 'Максимум тегов на документ',
+        maxTagsDescription: 'Автоматически связывать от 1 до 10 существующих тегов.',
+        skipIfTaggedLabel: 'Пропускать документы с тегами',
+        skipIfTaggedDescription: 'Если включено, документы с тегами, заданными вручную при загрузке, не размечаются автоматически, что сохраняет намерение пользователя.'
       },
       profile: {
         label: 'Автоматическое описание базы знаний',
@@ -230,16 +428,17 @@ export default {
         instructionsDescription: 'Укажите аудиторию, термины, которые нужно сохранить, или стиль; формат вывода остаётся фиксированным.',
         instructionsPlaceholder: 'Например: для сотрудников поддержки, описать продуктовые линейки простыми словами, сохранить номера моделей…'
       },
-      autoTag: {
-        label: 'Автоматические теги',
-        description: 'После разбора документа выбираются подходящие существующие теги базы знаний. Теги не создаются и не удаляются, но выполняется дополнительный вызов модели.',
-        modelLabel: 'Модель классификации',
-        modelDescription: 'Если не выбрана, используется модель резюмирования базы знаний.',
-        modelPlaceholder: 'Выберите модель классификации',
-        maxTagsLabel: 'Максимум тегов на документ',
-        maxTagsDescription: 'Автоматически связывать от 1 до 10 существующих тегов.',
-        skipIfTaggedLabel: 'Пропускать документы с тегами',
-        skipIfTaggedDescription: 'Если включено, документы с тегами, заданными вручную при загрузке, не размечаются автоматически, что сохраняет намерение пользователя.'
+      questionGeneration: {
+        modelLabel: 'Модель генерации вопросов',
+        modelDescription: 'Оставьте пустым, чтобы использовать модель сводки базы знаний.',
+        modelPlaceholder: 'Выберите модель генерации вопросов',
+        label: 'AI генерация вопросов',
+        description: 'Генерация связанных вопросов для каждого фрагмента с помощью LLM при парсинге документа для улучшения полноты поиска. Включение увеличит время парсинга документа.',
+        countLabel: 'Количество вопросов',
+        countDescription: 'Количество вопросов для генерации на фрагмент документа (1-10)',
+        instructionsLabel: 'Инструкции генерации вопросов',
+        instructionsDescription: 'Задайте аудиторию, сценарий и формулировки, сохраняя стабильный формат вывода',
+        instructionsPlaceholder: 'Например: естественные вопросы службы поддержки без экзаменационного стиля…'
       }
     },
     asr: {
@@ -490,18 +689,18 @@ export default {
       tip1: 'After sharing, space members will access this knowledge base based on the assigned permissions',
       tip2: 'Editable permission allows members to modify content; Read-only permission only allows retrieval and Q&A'
     },
-    buttons: {
-      create: 'Создать базу знаний',
-      save: 'Сохранить настройки',
-      saveAndClose: 'Сохранить и закрыть'
-    },
-    footer: {
-      instantEffect: 'Изменения на этой странице применяются сразу, сохранять не нужно'
-    },
     postCreateHint: {
       title: 'База знаний создана',
       footer: 'Продолжите настройку, настройте совместное использование и источники данных, затем нажмите «Сохранить и закрыть».',
       followUpDesc: 'Настройте источники данных слева или опубликуйте базу в пространствах через «Управление общим доступом»'
+    },
+    footer: {
+      instantEffect: 'Изменения на этой странице применяются сразу, сохранять не нужно'
+    },
+    buttons: {
+      create: 'Создать базу знаний',
+      save: 'Сохранить настройки',
+      saveAndClose: 'Сохранить и закрыть'
     },
     wikiBrowser: {
       editBtn: 'Редактировать',
@@ -575,83 +774,6 @@ export default {
       tabWikiTip: 'Wiki-страницы, автоматически составленные из документов',
       tabGalleryTip: 'Все изображения, извлечённые из документов',
       viewTabs: 'Представления базы знаний',
-      gallery: {
-        title: 'Галерея',
-        allImages: 'Все изображения',
-        count: 'Изображений: {count}',
-        countFiltered: 'Найдено: {count}',
-        searchPlaceholder: 'Поиск по описанию или тексту на изображении',
-        filters: 'Фильтры',
-        clearFilters: 'Сбросить фильтры',
-        searchIn: 'Где искать',
-        searchInHint: 'Ключевые слова ищутся только в отмеченных полях',
-        attrSection: 'Атрибуты изображений',
-        attrHint: '«Скрыть» убирает изображения с этим значением; «Всегда показывать» оставляет их, даже если другое правило их скрывает',
-        verdictDefault: 'Любое',
-        verdictOff: 'Скрыть',
-        verdictOn: 'Всегда показывать',
-        keywordsPlaceholder: 'Ключевые слова через запятую',
-        noAttrs: 'Нет атрибутов для фильтрации',
-        sort: 'Сортировка',
-        sortField: 'Сортировать по',
-        sortOrder: 'Порядок',
-        orderAsc: 'По возрастанию',
-        orderDesc: 'По убыванию',
-        empty: 'Изображений пока нет',
-        emptyHint: 'Изображения из документов появятся здесь после завершения разбора',
-        emptyFiltered: 'Нет изображений, подходящих под фильтры',
-        imageLoadError: 'Не удалось загрузить изображение',
-        noCaption: 'Нет описания',
-        noOcr: 'Текст не распознан',
-        caption: 'Описание изображения',
-        ocr: 'Текст на изображении',
-        attributes: 'Атрибуты изображения',
-        source: 'Исходный документ',
-        details: 'Основная информация',
-        dimensions: 'Размер',
-        status: 'Статус',
-        openSource: 'Открыть исходный документ',
-        copy: 'Копировать',
-        zoomIn: 'Увеличить (+)',
-        zoomOut: 'Уменьшить (-)',
-        zoomReset: 'По размеру окна (0)',
-        actualSize: 'Исходный размер',
-        rotate: 'Повернуть (R)',
-        download: 'Скачать',
-        openOriginal: 'Открыть в новой вкладке',
-        toggleInfo: 'Сведения (I)',
-        viewerClose: 'Закрыть (Esc)',
-        prev: 'Назад (←)',
-        next: 'Вперёд (→)',
-        sourceFilter: 'По документу',
-        sourceFilterTitle: 'Фильтр по исходному документу',
-        sourceFilterSearch: 'Поиск по названию документа',
-        sourceFilterEmpty: 'Подходящих документов нет',
-        sourceFilterSubtitle: 'Галерея покажет только изображения из выбранных документов, чтобы проверить подписи и OCR по одному',
-        sourceFilterSelected: 'Выбрано документов: {count}',
-        sourceFilterClear: 'Сбросить выбор',
-        sourceFilterTooMany: 'Можно выбрать не более 1000 документов',
-        sourceFilterSelectAll: 'Выбрать все / снять выделение (по всем совпадениям)',
-        sourceFilterOverflowRecent: 'Документов много: показаны только последние {cap}. Уточните запрос ключевым словом',
-        sourceFilterOverflowHits: 'Найдено {total} документов; показаны первые {cap}. Сузьте ключевое слово перед выбором всех',
-        sourcePage: 'Страница {page}',
-        attr: {
-          builtin_caption: 'Описание',
-          builtin_caption_description: 'Описание изображения, сгенерированное моделью.',
-          builtin_ocr_text: 'OCR-текст',
-          builtin_ocr_text_description: 'Текст, извлечённый из изображения OCR.',
-          builtin_page: 'Страница документа',
-          builtin_page_description: 'Группировка по исходному документу, затем по странице PDF; изображения без номера страницы идут в конце документа.',
-          builtin_created_at: 'Время создания',
-          builtin_created_at_description: 'Когда был создан фрагмент исходного документа.',
-          builtin_updated_at: 'Время изменения',
-          builtin_updated_at_description: 'Когда фрагмент исходного документа был изменён последний раз.',
-          builtin_is_enabled: 'Состояние',
-          builtin_is_enabled_description: 'Участвует ли фрагмент исходного документа в поиске.',
-          builtin_is_enabled_value_true: 'Включено',
-          builtin_is_enabled_value_false: 'Отключено'
-        }
-      },
       tabGraph: 'Граф',
       tabGraphTip: 'Граф связей между Wiki-страницами (граф ссылок страниц). Это НЕ то же самое, что граф знаний на основе сущностей и отношений, настраиваемый в «Настройки БЗ → Граф знаний».',
       searchPlaceholder: 'Поиск Wiki-страниц...',
@@ -772,7 +894,84 @@ export default {
       issueFixSuggestions: 'Предложения по оптимизации ({count})',
       issueFixSingle: 'Исправить',
       issueFixPromptSingle: 'Исправь эту проблему Wiki: {description}',
-      issueFixPromptAll: 'Исправь {count} открытых проблем на этой странице'
+      issueFixPromptAll: 'Исправь {count} открытых проблем на этой странице',
+      gallery: {
+        title: 'Галерея',
+        allImages: 'Все изображения',
+        count: 'Изображений: {count}',
+        countFiltered: 'Найдено: {count}',
+        searchPlaceholder: 'Поиск по описанию или тексту на изображении',
+        filters: 'Фильтры',
+        clearFilters: 'Сбросить фильтры',
+        searchIn: 'Где искать',
+        searchInHint: 'Ключевые слова ищутся только в отмеченных полях',
+        attrSection: 'Атрибуты изображений',
+        attrHint: '«Скрыть» убирает изображения с этим значением; «Всегда показывать» оставляет их, даже если другое правило их скрывает',
+        verdictDefault: 'Любое',
+        verdictOff: 'Скрыть',
+        verdictOn: 'Всегда показывать',
+        keywordsPlaceholder: 'Ключевые слова через запятую',
+        noAttrs: 'Нет атрибутов для фильтрации',
+        sort: 'Сортировка',
+        sortField: 'Сортировать по',
+        sortOrder: 'Порядок',
+        orderAsc: 'По возрастанию',
+        orderDesc: 'По убыванию',
+        empty: 'Изображений пока нет',
+        emptyHint: 'Изображения из документов появятся здесь после завершения разбора',
+        emptyFiltered: 'Нет изображений, подходящих под фильтры',
+        imageLoadError: 'Не удалось загрузить изображение',
+        noCaption: 'Нет описания',
+        noOcr: 'Текст не распознан',
+        caption: 'Описание изображения',
+        ocr: 'Текст на изображении',
+        attributes: 'Атрибуты изображения',
+        source: 'Исходный документ',
+        details: 'Основная информация',
+        dimensions: 'Размер',
+        status: 'Статус',
+        openSource: 'Открыть исходный документ',
+        copy: 'Копировать',
+        zoomIn: 'Увеличить (+)',
+        zoomOut: 'Уменьшить (-)',
+        zoomReset: 'По размеру окна (0)',
+        actualSize: 'Исходный размер',
+        rotate: 'Повернуть (R)',
+        download: 'Скачать',
+        openOriginal: 'Открыть в новой вкладке',
+        toggleInfo: 'Сведения (I)',
+        viewerClose: 'Закрыть (Esc)',
+        prev: 'Назад (←)',
+        next: 'Вперёд (→)',
+        sourceFilter: 'По документу',
+        sourceFilterTitle: 'Фильтр по исходному документу',
+        sourceFilterSearch: 'Поиск по названию документа',
+        sourceFilterEmpty: 'Подходящих документов нет',
+        sourceFilterSubtitle: 'Галерея покажет только изображения из выбранных документов, чтобы проверить подписи и OCR по одному',
+        sourceFilterSelected: 'Выбрано документов: {count}',
+        sourceFilterClear: 'Сбросить выбор',
+        sourceFilterTooMany: 'Можно выбрать не более 1000 документов',
+        sourceFilterSelectAll: 'Выбрать все / снять выделение (по всем совпадениям)',
+        sourceFilterOverflowRecent: 'Документов много: показаны только последние {cap}. Уточните запрос ключевым словом',
+        sourceFilterOverflowHits: 'Найдено {total} документов; показаны первые {cap}. Сузьте ключевое слово перед выбором всех',
+        sourcePage: 'Страница {page}',
+        attr: {
+          builtin_caption: 'Описание',
+          builtin_caption_description: 'Описание изображения, сгенерированное моделью.',
+          builtin_ocr_text: 'OCR-текст',
+          builtin_ocr_text_description: 'Текст, извлечённый из изображения OCR.',
+          builtin_page: 'Страница документа',
+          builtin_page_description: 'Группировка по исходному документу, затем по странице PDF; изображения без номера страницы идут в конце документа.',
+          builtin_created_at: 'Время создания',
+          builtin_created_at_description: 'Когда был создан фрагмент исходного документа.',
+          builtin_updated_at: 'Время изменения',
+          builtin_updated_at_description: 'Когда фрагмент исходного документа был изменён последний раз.',
+          builtin_is_enabled: 'Состояние',
+          builtin_is_enabled_description: 'Участвует ли фрагмент исходного документа в поиске.',
+          builtin_is_enabled_value_true: 'Включено',
+          builtin_is_enabled_value_false: 'Отключено'
+        }
+      }
     },
     indexing: {
       title: 'Стратегия индексации',
@@ -783,6 +982,7 @@ export default {
       wikiDesc: 'Автоматически создаёт взаимосвязанные Wiki-страницы и формирует структурированную систему знаний',
       graphTitle: 'Граф знаний',
       graphDesc: 'Извлекает сущности и связи, строит граф знаний и поддерживает поиск по графу',
+      graphNativeUnavailable: 'Graph-type knowledge bases are handled by the Graph build pipeline; native graph enrichment is unavailable',
       atLeastOne: 'Должна быть включена хотя бы одна стратегия индексации',
       embeddingRequired: 'RAG-поиск требует настройки модели Embedding',
       lockedTip: 'В базе знаний уже есть содержимое, изменение стратегии индексации недоступно. Чтобы изменить, сначала очистите базу знаний.',
@@ -813,6 +1013,19 @@ export default {
       granularityStandardHint: 'Главные темы плюс подробно обсуждаемые сущности/концепции. Пропускает упомянутые вскользь. Рекомендуемое значение.',
       granularityExhaustiveHint: 'Извлекает все именованные сущности и концепции, включая мимоходом упомянутые технологии. Подходит для глоссария.'
     },
+    graphMode: {
+      title: 'Graph Building Mode',
+      description: 'How a graph knowledge base turns documents into graph data. Can be switched later in settings (existing graph data is cleared and rebuilt).',
+      schema: 'Template-based',
+      native: 'Auto Extraction',
+      schemaTip: 'Arrange a template on the Graph tab; graph-builder extracts entities and relations from documents following the template, with version management.',
+      nativeTip: 'WeKnora native capability: the LLM auto-extracts entities and relations per the Knowledge Graph settings to build the graph — no template, no versioning.',
+      switchWarning: 'Graph building mode changed: saving will clear existing graph data and re-parse documents.',
+      switchConfirmTitle: 'Switch Graph Building Mode',
+      switchConfirmBody: 'Switching clears all generated graph data (published canvas graph and auto-extracted entity graph). Documents will re-parse and rebuild under the new mode. Switch now?',
+      switched: 'Graph building mode switched',
+      rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
+    },
     basic: {
       title: 'Основная информация',
       description: 'Укажите название и описание базы знаний',
@@ -821,7 +1034,9 @@ export default {
       typeLabel: 'Тип базы знаний',
       typeDocument: 'Документальная',
       typeFAQ: 'FAQ (вопрос-ответ)',
+      typeGraph: 'Knowledge Graph',
       typeDescription: 'FAQ подходит для структурированных Q&A; документальный тип поддерживает загрузку файлов и разбиение; Wiki автоматически создает связанные страницы знаний через LLM.',
+      typeGraphDescription: 'A knowledge base organized as an entity-relation graph, with template-based graph building and version management.',
       nameLabel: 'Название базы знаний',
       namePlaceholder: 'Введите название базы знаний',
       descriptionLabel: 'Описание базы знаний',
@@ -1003,6 +1218,36 @@ export default {
       }
     }
   },
+  graphExplorer: {
+    demoBadge: 'Demo data',
+    versions: {
+      refresh: 'Refresh',
+      colVersion: 'Version',
+      colStatus: 'Status',
+      colNodes: 'Nodes',
+      colEdges: 'Relations',
+      colCreatedAt: 'Created at',
+      colRemark: 'Remark',
+      colActions: 'Actions',
+      statusDraft: 'Draft',
+      statusPublished: 'Published',
+      rollback: 'Roll back',
+      rollbackTip: 'Roll back to this version as a new draft',
+      rollbackDraftTip: 'Restore this historical draft as the current draft',
+      rollbackPreviewOnly: 'Rolling back to {version} is not supported in the preview',
+      rollbackSuccess: 'Rolled back to {version}; a new draft was created',
+      publish: 'Publish',
+      publishTip: 'Publish the current draft and deploy it to the Neo4j graphbuilder database',
+      publishSuccess: 'Published {version}; Neo4j deploy status: {status}',
+      publishFailed: 'Publish failed',
+      publishGateBlocked: 'Publish blocked by the release gate: {blockers} (check the graph structure in the canvas)',
+      loadFailed: 'Could not load graph versions',
+      serviceUnavailable: 'The graph service is temporarily unavailable. Please retry later.',
+      noVersions: 'No graph versions yet. Build a graph first.',
+      rollbackFailed: 'Rollback failed',
+      publishPendingApproval: 'Publish submitted; awaiting approval in graph-builder (request {id})'
+    }
+  },
   knowledgeList: {
     create: 'Создать базу знаний',
     subtitle: 'Управляйте и организуйте свои базы знаний, поддерживаются документные и FAQ-базы знаний',
@@ -1072,21 +1317,6 @@ export default {
     }
   },
   manualEditor: {
-    assistant: {
-      button: 'Ассистент',
-      tooltip: 'Попросить ассистента помочь с текстом',
-      continue: 'Продолжить текст',
-      outline: 'Составить план',
-      polish: 'Улучшить текст',
-      summarize: 'Кратко изложить',
-      open: 'Открыть ассистента',
-      prompts: {
-        continue: 'Продолжи текст с конца ещё одним абзацем, связанным с предыдущим.',
-        outline: 'Составь по заголовку и текущему тексту чёткий план документа и вставь его в начало текста.',
-        polish: 'Улучши текст: исправь опечатки и неудачные предложения, не меняя смысла, по разделам.',
-        summarize: 'Кратко изложи основные мысли документа в чате. Текст не меняй.'
-      }
-    },
     defaultTitlePrefix: 'Новый документ',
     noDocumentKnowledgeBases: 'Нет доступных баз знаний типа "документ". Пожалуйста, создайте одну сначала',
     actions: {
@@ -1138,17 +1368,17 @@ export default {
     preview: {
       empty: 'Пока нет содержимого'
     },
-    shortcuts: {
-      title: 'Горячие клавиши',
-      continueList: 'Продолжить список',
-      indent: 'Отступ / Shift+Tab — назад'
-    },
     view: {
       edit: 'Редактор',
       split: 'Разделить',
       preview: 'Предпросмотр',
       splitUnavailable: 'Расширьте панель или включите полный экран, чтобы разделить вид',
       groupLabel: 'Вид редактора'
+    },
+    shortcuts: {
+      title: 'Горячие клавиши',
+      continueList: 'Продолжить список',
+      indent: 'Отступ / Shift+Tab — назад'
     },
     toolbar: {
       bold: 'Жирный',
@@ -1187,6 +1417,21 @@ export default {
       italic: 'Курсив',
       strike: 'Зачеркнутый текст',
       inlineCode: 'code'
+    },
+    assistant: {
+      button: 'Ассистент',
+      tooltip: 'Попросить ассистента помочь с текстом',
+      continue: 'Продолжить текст',
+      outline: 'Составить план',
+      polish: 'Улучшить текст',
+      summarize: 'Кратко изложить',
+      open: 'Открыть ассистента',
+      prompts: {
+        continue: 'Продолжи текст с конца ещё одним абзацем, связанным с предыдущим.',
+        outline: 'Составь по заголовку и текущему тексту чёткий план документа и вставь его в начало текста.',
+        polish: 'Улучши текст: исправь опечатки и неудачные предложения, не меняя смысла, по разделам.',
+        summarize: 'Кратко изложи основные мысли документа в чате. Текст не меняй.'
+      }
     }
   },
   knowledgeStages: {
@@ -1197,12 +1442,6 @@ export default {
     notRun: 'Не выполнялся',
     stageFailed: 'Этап «{stage}» завершился с ошибкой',
     copyError: 'Скопировать детали ошибки',
-    stat: {
-      duration: 'Длительность',
-      attempt: 'Попытка',
-      tasks: 'Фоновые задачи',
-      tasksValue: 'выполняется {running} · с ошибкой {failed} · готово {completed}'
-    },
     refresh: 'Refresh now',
     copy: 'Copy',
     copyDetails: 'Скопировать детали',
@@ -1283,6 +1522,13 @@ export default {
       overview: 'Overview',
       raw: 'Raw JSON'
     },
+    head: {
+      lastProgress: 'Последний прогресс',
+      stagesDone: 'Main stages',
+      stagesProgress: 'Current stage',
+      attempt: 'Attempt',
+      updated: 'Updated'
+    },
     stall: {
       title: 'Нет прогресса {minutes} мин.; обработка могла зависнуть',
       hint: 'Можно подождать или остановить разбор и пересобрать документ. Если прогресса так и не будет, документ будет автоматически помечен как ошибочный.',
@@ -1290,12 +1536,11 @@ export default {
       queuedTitle: 'Нет прогресса {minutes} мин.; задачи ещё ждут в очереди',
       queuedHint: 'Задачи этого документа ещё в очереди, обычно из-за накопившихся задач. Обработка продолжится сама, обычно ничего делать не нужно.'
     },
-    head: {
-      lastProgress: 'Последний прогресс',
-      stagesDone: 'Main stages',
-      stagesProgress: 'Current stage',
-      attempt: 'Attempt',
-      updated: 'Updated'
+    stat: {
+      duration: 'Длительность',
+      attempt: 'Попытка',
+      tasks: 'Фоновые задачи',
+      tasksValue: 'выполняется {running} · с ошибкой {failed} · готово {completed}'
     },
     processConfig: {
       title: 'Конфигурация обработки',
@@ -1377,62 +1622,8 @@ export default {
     name: 'Название',
     description: 'Описание',
     settings: 'Настройки',
-    sort: {
-      title: 'Сортировка',
-      updatedTime: 'Время обновления',
-      updatedTimeDescription: 'Сортировка по времени последнего изменения файла.',
-      createdTime: 'Время загрузки/создания',
-      createdTimeDescription: 'По умолчанию. Просматривайте самые новые или самые ранние материалы.',
-      fileName: 'Имя файла',
-      fileNameDescription: 'Быстро находите файл, имя которого вам известно.',
-      recentlyUpdated: 'Недавно обновлённые',
-      earliestUpdated: 'Обновлённые раньше',
-      newestCreated: 'Сначала новые',
-      earliestCreated: 'Сначала старые',
-      nameAscending: 'A–Z',
-      nameDescending: 'Z–A'
-    },
     tagUpdateSuccess: 'Тег успешно обновлен',
     tagEditDialogHeading: 'Редактировать теги',
-    folderTree: {
-      totalDocuments: 'Всего документов: {count}',
-      countHint: 'В этой папке: {direct}, с подпапками: {total}',
-      filteredCount: 'Найдено документов: {count}',
-      title: 'Папки',
-      folderSection: 'Папки',
-      documentSection: 'Документы',
-      rootRow: 'Корень',
-      rootRowTip: 'Корневая папка базы знаний; документы без подпапки находятся здесь',
-      folderCardCount: 'Документов: {count}',
-      searchingSubtree: '(с вложенными папками)',
-      emptyFolder: 'В этой папке пока нет документов',
-      emptyFolderWithSubfolders: 'В этой папке нет собственных документов, но в подпапках есть {count}',
-      folderContentsCount: 'Документов: {documents} / {folders} папка | Документов: {documents} / {folders} папки | Документов: {documents} / {folders} папок',
-      emptySearch: 'Подходящих документов нет',
-      collapse: 'Свернуть папки',
-      expand: 'Развернуть папки',
-      collapseFolder: 'Свернуть эту папку',
-      expandFolder: 'Развернуть эту папку',
-      rename: 'Переименовать',
-      renamePlaceholder: 'Название папки',
-      renameSuccess: 'Папка переименована',
-      renameFailed: 'Не удалось переименовать папку',
-      renameInvalid: 'Папку нельзя переместить внутрь себя'
-    },
-    moveToFolder: {
-      action: 'Переместить в папку',
-      newFolder: 'Новая вложенная папка',
-      newFolderPlaceholder: 'Название новой папки',
-      newFolderHint: 'Enter — создать и переместить',
-      newFolderCreate: 'Создать',
-      newFolderAddRoot: 'Создать подкаталог в корне',
-      newFolderAddUnder: 'Создать подкаталог в «{folder}»',
-      newFolderHintRoot: 'Будет создана в корне',
-      newFolderHintUnder: 'Будет создана внутри «{folder}»',
-      success: 'Перемещено документов: {count}',
-      failed: 'Не удалось переместить документы',
-      duplicate: 'Такая папка уже существует'
-    },
     tagFilterTitle: 'Фильтр по тегу',
     tagFilterPlaceholder: 'Теги',
     tagFilterMulti: '{count} тегов',
@@ -1695,6 +1886,60 @@ export default {
     filesSkippedNoEngine: '{count} файл(ов) пропущено из-за отсутствия парсера',
     deleteSuccess: 'Знание удалено!',
     chunkLoadFailed: 'Не удалось загрузить фрагменты',
+    moveToFolder: {
+      action: 'Переместить в папку',
+      newFolder: 'Новая вложенная папка',
+      newFolderPlaceholder: 'Название новой папки',
+      newFolderCreate: 'Создать',
+      newFolderAddRoot: 'Создать подкаталог в корне',
+      newFolderAddUnder: 'Создать подкаталог в «{folder}»',
+      newFolderHint: 'Enter — создать и переместить',
+      newFolderHintRoot: 'Будет создана в корне',
+      newFolderHintUnder: 'Будет создана внутри «{folder}»',
+      success: 'Перемещено документов: {count}',
+      failed: 'Не удалось переместить документы',
+      duplicate: 'Такая папка уже существует'
+    },
+    folderTree: {
+      totalDocuments: 'Всего документов: {count}',
+      countHint: 'В этой папке: {direct}, с подпапками: {total}',
+      filteredCount: 'Найдено документов: {count}',
+      title: 'Папки',
+      folderSection: 'Папки',
+      documentSection: 'Документы',
+      rootRow: 'Корень',
+      rootRowTip: 'Корневая папка базы знаний; документы без подпапки находятся здесь',
+      folderCardCount: 'Документов: {count}',
+      searchingSubtree: '(с вложенными папками)',
+      emptyFolder: 'В этой папке пока нет документов',
+      emptyFolderWithSubfolders: 'В этой папке нет собственных документов, но в подпапках есть {count}',
+      folderContentsCount: 'Документов: {documents} / {folders} папка | Документов: {documents} / {folders} папки | Документов: {documents} / {folders} папок',
+      emptySearch: 'Подходящих документов нет',
+      collapse: 'Свернуть папки',
+      expand: 'Развернуть папки',
+      collapseFolder: 'Свернуть эту папку',
+      expandFolder: 'Развернуть эту папку',
+      rename: 'Переименовать',
+      renamePlaceholder: 'Название папки',
+      renameSuccess: 'Папка переименована',
+      renameFailed: 'Не удалось переименовать папку',
+      renameInvalid: 'Папку нельзя переместить внутрь себя'
+    },
+    sort: {
+      title: 'Сортировка',
+      updatedTime: 'Время обновления',
+      updatedTimeDescription: 'Сортировка по времени последнего изменения файла.',
+      createdTime: 'Время загрузки/создания',
+      createdTimeDescription: 'По умолчанию. Просматривайте самые новые или самые ранние материалы.',
+      fileName: 'Имя файла',
+      fileNameDescription: 'Быстро находите файл, имя которого вам известно.',
+      recentlyUpdated: 'Недавно обновлённые',
+      earliestUpdated: 'Обновлённые раньше',
+      newestCreated: 'Сначала новые',
+      earliestCreated: 'Сначала старые',
+      nameAscending: 'A–Z',
+      nameDescending: 'Z–A'
+    },
     infoCard: {
       tooltip: 'Просмотр информации о базе знаний',
       title: 'Информация о базе знаний',
@@ -1729,138 +1974,59 @@ export default {
       lastUpdated: 'Последнее обновление'
     }
   },
-  imageAttr: {
-    contain_text: {
-      label: 'Количество текста на изображении',
-      description: 'Сколько основного текста содержит само изображение. Определяет, стоит ли запускать для него отдельный проход OCR.',
-      values: {
-        none: {
-          label: 'Нет текста',
-          description: 'текста нет'
-        },
-        sparse: {
-          label: 'Немного текста',
-          description: 'несколько слов —— логотип, дорожный знак, одна надпись'
-        },
-        block: {
-          label: 'Блок текста',
-          description: 'блок основного текста —— скриншот, таблица, страница документа'
-        }
-      }
+  uploadTasks: {
+    panelLabel: 'Загрузки',
+    titleUploading: 'Загрузка {done} из {total}',
+    titleParsing: 'Разбор {done} из {total}',
+    titleDone: 'Готово',
+    titleDoneWithIssues: 'Готово: {ok}, не завершено: {bad}',
+    titleCancelled: 'Загрузка отменена',
+    destination: 'Куда: {name}',
+    destinationMany: 'Куда: баз знаний — {count}',
+    remaining: 'осталось около {time}',
+    hintUploading: 'Не закрывайте и не обновляйте страницу до завершения загрузки',
+    hintParsing: 'Все файлы загружены. Разбор продолжится в фоне — страницу можно закрыть',
+    filterAll: 'Все',
+    filterIssues: 'Не завершено',
+    phaseWaiting: 'В очереди',
+    phaseSaving: 'Сохранение…',
+    phasePending: 'Ожидает разбора',
+    phaseParsing: 'Разбор',
+    phaseFinalizing: 'Доступно для поиска, идёт оптимизация',
+    phaseReady: 'Готово',
+    phaseUploadFailed: 'Ошибка загрузки',
+    phaseParseFailed: 'Ошибка разбора',
+    phaseDuplicate: 'Такой файл уже есть',
+    phaseCancelled: 'Отменено',
+    phaseDeleted: 'Удалено',
+    cancel: 'Отменить',
+    cancelAll: 'Отменить все',
+    retry: 'Повторить',
+    retryFailed: 'Повторить ({count})',
+    open: 'Открыть',
+    collapse: 'Свернуть',
+    expand: 'Развернуть',
+    close: 'Закрыть',
+    closeConfirm: 'Закрытие отменит загрузку оставшихся файлов ({count})',
+    closeConfirmOk: 'Отменить загрузку',
+    closeConfirmKeep: 'Продолжить загрузку',
+    legend: {
+      ready: 'Доступно для поиска',
+      active: 'В работе',
+      waiting: 'В очереди',
+      failed: 'Ошибка',
+      duplicate: 'Уже есть'
     },
-    contain_data_visual: {
-      label: 'Визуализация данных',
-      description: 'Передаёт ли изображение данные в виде графика, диаграммы, схемы или инфографики. Такие изображения остаются в очереди OCR, даже если текста на вид немного.',
-      values: {
-        true: {
-          label: 'Да',
-          description: 'да —— график, диаграмма или схема'
-        },
-        false: {
-          label: 'Нет',
-          description: 'нет —— фото, рисунок, значок или декор'
-        }
-      }
-    },
-    layout_margin: {
-      label: 'Поля вокруг текста',
-      description: 'Какая часть кадра занята не текстом (стол, фон, пустое место). Большие поля означают, что страницу можно обрезать плотнее перед OCR.',
-      values: {
-        none: {
-          label: 'Нет',
-          description: 'текст доходит до краёв'
-        },
-        small: {
-          label: 'Мало',
-          description: 'узкая полоса фона'
-        },
-        large: {
-          label: 'Много',
-          description: 'много места без текста: стол, комната, почти пустая страница'
-        }
-      }
-    },
-    layout_upright: {
-      label: 'Ориентация текста',
-      description: 'Читается ли текст в нормальном положении. Повёрнутую или перевёрнутую страницу стоит выпрямить перед OCR.',
-      values: {
-        true: {
-          label: 'Прямо',
-          description: 'текст в обычной ориентации'
-        },
-        false: {
-          label: 'Повёрнут',
-          description: 'текст повёрнут, наклонён или перевёрнут'
-        }
-      }
+    eta: {
+      seconds: '{n} с',
+      minutes: '{n} мин',
+      hours: '{n} ч'
     }
   },
-  imagePipeline: {
-    errors: {
-      noActionEnabled: 'Включите хотя бы одно действие разбора, иначе ничего не будет обработано.'
-    },
-    default: {
-      name: 'Ручной',
-      note_actions: {
-        label: 'Два действия независимы',
-        description: 'Каждое включается отдельно: без OCR изображение всё равно описывается, без описания его текст всё равно распознаётся. Только выключив оба, изображение остаётся необработанным — поэтому панель запрещает такую комбинацию.'
-      },
-      description: 'Пользователь сам включает или выключает действия разбора под задачу.',
-      caption_enabled: {
-        label: 'Описание изображения',
-        description: 'Генерирует однострочное описание каждого изображения и сохраняет его как подпись.'
-      },
-      ocr_enabled: {
-        label: 'Распознавание текста',
-        description: 'Извлекает текст, присутствующий на изображении.'
-      },
-      caption: {
-        thinking_enabled: {
-          label: 'С размышлением при описании',
-          description: 'Дать модели поразмышлять перед тем, как писать описание. Как правило, в этом нет необходимости: включение размышлений замедляет обработку и слишком длинные размышления могут вытеснить основной текст, из-за чего задача завершится неудачей. Включайте только если вы уверены, что это необходимо.'
-        }
-      },
-      ocr: {
-        thinking_enabled: {
-          label: 'С размышлением при распознавании',
-          description: 'Дать модели поразмышлять перед расшифровкой текста. Как правило, в этом нет необходимости: включение размышлений замедляет обработку и слишком длинные размышления могут вытеснить основной текст, из-за чего задача завершится неудачей. Включайте только если вы уверены, что это необходимо.'
-        }
-      }
-    },
-    smartocr: {
-      ocr_on_unobserved: {
-        label: 'Запускать OCR при сбое наблюдения атрибутов изображения',
-        description: 'Если модель не смогла корректно наблюдать атрибуты изображения, OCR по умолчанию всё равно выполняется, чтобы не потерять текст; выключите, чтобы пропустить. (Небольшая визуальная модель вроде 4B или пользовательские инструкции к изображениям, конфликтующие с системным промптом, могут привести к сбою наблюдения; модели 8B и выше ошибаются редко, поэтому отключать не рекомендуется)'
-      },
-      name: 'Умный',
-      note_flow: {
-        label: 'Решает наблюдение',
-        description: 'Сначала изображение описывается и наблюдается, и полученные атрибуты решают, стоит ли тратить на него ещё один проход OCR. Если они говорят, что страницу нужно выпрямить, её выпрямляют и обрезают окружающий фон перед чтением; если этот шаг недоступен или отказывается, читается исходный снимок — хуже не будет.'
-      },
-      preprocess: {
-        mode: {
-          label: 'Предобработка документа',
-          description: 'По умолчанию выключено. Выравнивание и обрезка перед OCR увеличивают время обработки. Авто: по результатам наблюдения; Всегда: для всех изображений, выбранных для OCR. При занятости или превышении лимитов используется оригинал.',
-          options: {
-            auto: 'Авто',
-            off: 'Выкл.',
-            always: 'Всегда'
-          }
-        }
-      },
-      observation: {
-        thinking_enabled: {
-          label: 'С размышлением при описании',
-          description: 'Дать модели поразмышлять перед описанием изображения и отчётом о его признаках. Как правило, в этом нет необходимости: включение размышлений замедляет обработку и слишком длинные размышления могут вытеснить основной текст, из-за чего задача завершится неудачей. Включайте только если вы уверены, что это необходимо.'
-        }
-      },
-      ocr: {
-        thinking_enabled: {
-          label: 'С размышлением при распознавании текста',
-          description: 'Дать модели поразмышлять перед расшифровкой текста. Как правило, в этом нет необходимости: включение размышлений замедляет обработку и слишком длинные размышления могут вытеснить основной текст, из-за чего задача завершится неудачей. Включайте только если вы уверены, что это необходимо.'
-        }
-      },
-      description: 'Сначала наблюдаются признаки изображения и создаётся его описание, затем по этим признакам решается, вызывать ли OCR. Экономит вызовы модели и ускоряет разбор Если изображение распознано как фотография выравниваемой страницы или этикетки, перед распознаванием оно автоматически выравнивается и обрезается для повышения точности OCR; при неудаче используется исходное изображение.'
-    }
+  upload: {
+    uploadDocument: 'Загрузить документ',
+    uploadFolder: 'Загрузить папку',
+    onlineEdit: 'Онлайн редактирование',
+    deleteRecord: 'Удалить запись'
   }
 }

@@ -167,6 +167,8 @@ export interface GraphBuildResult {
   documents?: number;
   chars?: number;
   truncated?: boolean;
+  /** 因源码长度上限而未能参与本次构建的文档数 */
+  skipped_documents?: number;
 }
 
 export interface GraphPublishResult {
