@@ -1339,7 +1339,9 @@ func (h *GraphBuilderProxyHandler) QualityScanKBGraph(c *gin.Context, kbId strin
 		_ = c.Error(gbReadError(err, "quality scan unavailable"))
 		return
 	}
-	c.Data(http.StatusOK, "application/json", report)
+	// graph-builder returns the bare report; wrap it into the WeKnora
+	// {success, data} envelope so the frontend parses one shape everywhere.
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(report)})
 }
 
 // ReleaseGateKBGraph proxies POST /release-gate for the KB's asset. The
@@ -1369,7 +1371,7 @@ func (h *GraphBuilderProxyHandler) ReleaseGateKBGraph(c *gin.Context, kbId strin
 		_ = c.Error(gbReadError(err, "release gate unavailable"))
 		return
 	}
-	c.Data(http.StatusOK, "application/json", gate)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(gate)})
 }
 
 // GetQualityIgnores proxies GET /quality/ignores for the KB's asset.
@@ -1384,7 +1386,7 @@ func (h *GraphBuilderProxyHandler) GetQualityIgnores(c *gin.Context, kbId string
 		_ = c.Error(gbReadError(err, "quality ignores unavailable"))
 		return
 	}
-	c.Data(http.StatusOK, "application/json", out)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
 
 // UpdateQualityIgnore proxies POST /quality/ignores (add/remove rule or
@@ -1416,7 +1418,7 @@ func (h *GraphBuilderProxyHandler) UpdateQualityIgnore(c *gin.Context, kbId stri
 		_ = c.Error(gbReadError(err, "quality ignore update unavailable"))
 		return
 	}
-	c.Data(http.StatusOK, "application/json", out)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
 
 // gbLoadCanvasGraph fetches the asset graph from graph-builder and renders it
