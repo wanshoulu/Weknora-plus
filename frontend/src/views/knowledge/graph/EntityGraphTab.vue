@@ -1,0 +1,695 @@
+<template>
+  <div class="entity-graph">
+    <div class="entity-graph__toolbar">
+      <t-input
+        v-model="searchText"
+        size="small"
+        clearable
+        class="entity-graph__search"
+        :placeholder="t('knowledgeEditor.entityGraph.searchPlaceholder')"
+      >
+        <template #prefixIcon><t-icon name="search" /></template>
+      </t-input>
+      <t-tooltip :content="t('knowledgeEditor.entityGraph.fitView')">
+        <t-button variant="text" size="small" @click="fit">
+          <template #icon><t-icon name="fullscreen-2" /></template>
+        </t-button>
+      </t-tooltip>
+      <t-tooltip :content="t('knowledgeEditor.entityGraph.refresh')">
+        <t-button variant="text" size="small" :loading="loading" @click="load">
+          <template #icon><t-icon name="refresh" /></template>
+        </t-button>
+      </t-tooltip>
+      <span class="entity-graph__stat">
+        {{ t('knowledgeEditor.entityGraph.statNodes', { n: graph?.nodes.length ?? 0 }) }}
+        ·
+        {{ t('knowledgeEditor.entityGraph.statEdges', { n: graph?.relations.length ?? 0 }) }}
+      </span>
+      <t-tag v-if="graph?.truncated" size="small" theme="warning" variant="light">
+        {{ t('knowledgeEditor.entityGraph.truncatedTip', { n: maxNodes }) }}
+      </t-tag>
+    </div>
+
+    <!-- 类型筛选（按实体首个属性分色分组） -->
+    <div v-if="categories.length > 1" class="entity-graph__legend">
+      <button
+        v-for="cat in categories"
+        :key="cat.name"
+        type="button"
+        class="entity-graph__chip"
+        :class="{ 'is-hidden': hiddenCats.has(cat.name) }"
+        :title="cat.name"
+        @click="toggleCat(cat.name)"
+      >
+        <span class="entity-graph__chip-dot" :style="{ background: cat.color }" />
+        <span class="entity-graph__chip-name">{{ cat.name }}</span>
+        <span class="entity-graph__chip-count">{{ cat.count }}</span>
+      </button>
+    </div>
+
+    <div ref="canvasEl" class="entity-graph__canvas">
+      <svg
+        ref="svgEl"
+        class="entity-graph__svg"
+        @pointerdown="onPanStart"
+        @pointermove="onPanMove"
+        @pointerup="onPanEnd"
+        @pointerleave="onPanEnd"
+      >
+        <g :transform="`translate(${view.x},${view.y}) scale(${view.k})`">
+          <line
+            v-for="(e, i) in visibleEdges"
+            :key="'e' + i"
+            :x1="e.x1" :y1="e.y1" :x2="e.x2" :y2="e.y2"
+            class="entity-graph__edge"
+            :class="{ 'is-active': e.active }"
+          />
+          <text
+            v-for="(l, i) in activeEdgeLabels"
+            :key="'el' + i"
+            :x="l.x" :y="l.y"
+            class="entity-graph__edge-label"
+          >{{ l.type }}</text>
+          <g
+            v-for="n in visibleNodes"
+            :key="n.node.name"
+            class="entity-graph__node"
+            :class="{
+              'is-dimmed': searchActive && !matchesSearch(n.node.name),
+              'is-selected': n.node.name === selectedName,
+            }"
+            @click.stop="selectedName = n.node.name"
+          >
+            <circle :cx="n.x" :cy="n.y" :r="n.r" :fill="n.color" />
+            <text :x="n.x" :y="n.y + n.r + 12" class="entity-graph__label">{{ n.node.name }}</text>
+          </g>
+        </g>
+      </svg>
+
+      <!-- 加载中 / 出错 / 空态 -->
+      <div v-if="loading" class="entity-graph__mask">
+        <t-loading show :text="t('knowledgeEditor.entityGraph.loading')" />
+      </div>
+      <div v-else-if="loadError" class="entity-graph__mask entity-graph__mask--error">
+        <t-icon name="error-circle" size="28px" />
+        <p class="entity-graph__mask-text">{{ loadError }}</p>
+        <t-button size="small" variant="outline" @click="load">
+          <template #icon><t-icon name="refresh" /></template>
+          {{ t('knowledgeEditor.entityGraph.retry') }}
+        </t-button>
+      </div>
+      <div v-else-if="!graph || !graph.nodes.length" class="entity-graph__mask">
+        <t-icon name="chart-bubble" size="36px" />
+        <p class="entity-graph__mask-title">{{ t('knowledgeEditor.entityGraph.emptyTitle') }}</p>
+        <p class="entity-graph__mask-text">{{ t('knowledgeEditor.entityGraph.emptyDesc') }}</p>
+      </div>
+      <div v-else-if="!visibleNodes.length" class="entity-graph__mask">
+        <p class="entity-graph__mask-text">{{ t('knowledgeEditor.entityGraph.allHidden') }}</p>
+      </div>
+
+      <!-- 节点详情 -->
+      <div v-if="selectedNode" class="entity-graph__detail">
+        <div class="entity-graph__detail-head">
+          <span class="entity-graph__detail-dot" :style="{ background: selectedColor }" />
+          <p class="entity-graph__detail-name">{{ selectedNode.name }}</p>
+          <button type="button" class="entity-graph__detail-close" @click="selectedName = null">
+            <t-icon name="close" />
+          </button>
+        </div>
+        <div class="entity-graph__detail-row">
+          <span class="entity-graph__detail-label">{{ t('knowledgeEditor.entityGraph.detailDegree') }}</span>
+          <span>{{ selectedNode.degree }}</span>
+        </div>
+        <div class="entity-graph__detail-row">
+          <span class="entity-graph__detail-label">{{ t('knowledgeEditor.entityGraph.detailChunks') }}</span>
+          <span>{{ selectedNode.source_chunk_count }}</span>
+        </div>
+        <div v-if="selectedNode.attributes?.length" class="entity-graph__detail-attrs">
+          <t-tag
+            v-for="attr in selectedNode.attributes"
+            :key="attr"
+            size="small"
+            variant="outline"
+          >{{ attr }}</t-tag>
+        </div>
+        <p class="entity-graph__detail-sub">{{ t('knowledgeEditor.entityGraph.detailRelations') }}</p>
+        <ul v-if="selectedRelations.length" class="entity-graph__detail-relations">
+          <li
+            v-for="rel in selectedRelations"
+            :key="rel.type + rel.other"
+            @click="selectedName = rel.other"
+          >
+            <span class="entity-graph__rel-type">{{ rel.type }}</span>
+            <span class="entity-graph__rel-other">{{ rel.other }}</span>
+          </li>
+        </ul>
+        <p v-else class="entity-graph__detail-empty">{{ t('knowledgeEditor.entityGraph.noRelations') }}</p>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import {
+  getKbEntityGraph,
+  type EntityGraphNode,
+  type EntityGraphResult,
+} from '@/api/knowledge-base'
+
+const props = defineProps<{ knowledgeBaseId: string }>()
+const { t } = useI18n()
+
+const maxNodes = 300
+// 分类色板（AntV 系，浅/深背景均可辨识）
+const PALETTE = [
+  '#5B8FF9', '#61DDAA', '#F6BD16', '#7262FD', '#78D3F8',
+  '#9661BC', '#F6903D', '#008685', '#F08BB4', '#E8684A',
+  '#6DC8EC', '#B40F0F',
+]
+
+const loading = ref(false)
+const loadError = ref('')
+const graph = ref<EntityGraphResult | null>(null)
+const searchText = ref('')
+const selectedName = ref<string | null>(null)
+const hiddenCats = ref<Set<string>>(new Set())
+const view = reactive({ x: 0, y: 0, k: 1 })
+const canvasEl = ref<HTMLElement | null>(null)
+const svgEl = ref<SVGSVGElement | null>(null)
+
+const categoryOf = (n: EntityGraphNode) =>
+  n.attributes?.length ? n.attributes[0] : t('knowledgeEditor.entityGraph.uncategorized')
+
+const categories = computed(() => {
+  const counts = new Map<string, number>()
+  for (const n of graph.value?.nodes ?? []) {
+    const cat = categoryOf(n)
+    counts.set(cat, (counts.get(cat) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count], i) => ({ name, count, color: PALETTE[i % PALETTE.length] }))
+})
+const catColor = computed(
+  () => new Map(categories.value.map((c) => [c.name, c.color])),
+)
+
+interface LaidNode {
+  node: EntityGraphNode
+  x: number
+  y: number
+  r: number
+  cat: string
+  color: string
+}
+
+// 布局：按类型分扇区、环状散布（无需 d3），节点大小按连接数加权
+const laidNodes = computed<LaidNode[]>(() => {
+  const nodes = graph.value?.nodes ?? []
+  if (!nodes.length) return []
+  const groups = new Map<string, EntityGraphNode[]>()
+  for (const n of nodes) {
+    const cat = categoryOf(n)
+    const arr = groups.get(cat)
+    if (arr) arr.push(n)
+    else groups.set(cat, [n])
+  }
+  const entries = [...groups.entries()].sort((a, b) => b[1].length - a[1].length)
+  const usable = Math.max(2 * Math.PI - 0.1 * entries.length, Math.PI)
+  let angle = -Math.PI / 2
+  const maxDegree = Math.max(1, ...nodes.map((n) => n.degree || 0))
+  const out: LaidNode[] = []
+  for (const [cat, arr] of entries) {
+    const sector = Math.max((usable * arr.length) / nodes.length, 0.22)
+    const start = angle
+    angle += sector + 0.1
+    const color = catColor.value.get(cat) || '#999999'
+    const sorted = [...arr].sort((a, b) => (b.degree || 0) - (a.degree || 0))
+    sorted.forEach((node, i) => {
+      const ring = Math.floor(Math.sqrt((i + 1) / 2.2))
+      const radius = 70 + ring * 46
+      const a = start + (sector * (i + 0.5)) / arr.length
+      out.push({
+        node,
+        cat,
+        color,
+        x: Math.cos(a) * radius,
+        y: Math.sin(a) * radius,
+        r: 5 + 11 * ((node.degree || 0) / maxDegree),
+      })
+    })
+  }
+  return out
+})
+
+const posMap = computed(
+  () => new Map(laidNodes.value.map((n) => [n.node.name, n])),
+)
+
+const visibleNodes = computed(() =>
+  laidNodes.value.filter((n) => !hiddenCats.value.has(n.cat)),
+)
+
+const visibleEdges = computed(() => {
+  const out: Array<{ x1: number; y1: number; x2: number; y2: number; active: boolean }> = []
+  for (const rel of graph.value?.relations ?? []) {
+    const p1 = posMap.value.get(rel.source)
+    const p2 = posMap.value.get(rel.target)
+    if (!p1 || !p2) continue
+    if (hiddenCats.value.has(p1.cat) || hiddenCats.value.has(p2.cat)) continue
+    out.push({
+      x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+      active: !!selectedName.value && (rel.source === selectedName.value || rel.target === selectedName.value),
+    })
+  }
+  return out
+})
+
+const activeEdgeLabels = computed(() => {
+  if (!selectedName.value) return []
+  const out: Array<{ x: number; y: number; type: string }> = []
+  for (const rel of graph.value?.relations ?? []) {
+    if (rel.source !== selectedName.value && rel.target !== selectedName.value) continue
+    const p1 = posMap.value.get(rel.source)
+    const p2 = posMap.value.get(rel.target)
+    if (!p1 || !p2) continue
+    out.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, type: rel.type })
+  }
+  return out
+})
+
+const selectedNode = computed(() => {
+  if (!selectedName.value) return null
+  return graph.value?.nodes.find((n) => n.name === selectedName.value) ?? null
+})
+const selectedColor = computed(() => {
+  const n = selectedNode.value
+  return n ? catColor.value.get(categoryOf(n)) || '#999999' : '#999999'
+})
+const selectedRelations = computed(() => {
+  if (!selectedName.value) return []
+  const out: Array<{ type: string; other: string }> = []
+  for (const rel of graph.value?.relations ?? []) {
+    if (rel.source === selectedName.value) out.push({ type: rel.type, other: rel.target })
+    else if (rel.target === selectedName.value) out.push({ type: rel.type, other: rel.source })
+  }
+  return out
+})
+
+const searchActive = computed(() => searchText.value.trim().length > 0)
+const matchesSearch = (name: string) =>
+  !searchActive.value || name.toLowerCase().includes(searchText.value.trim().toLowerCase())
+
+// 交互：拖拽平移 + 滚轮缩放（以指针为中心）
+const pan = { active: false, x: 0, y: 0 }
+const onPanStart = (e: PointerEvent) => {
+  pan.active = true
+  pan.x = e.clientX
+  pan.y = e.clientY
+}
+const onPanMove = (e: PointerEvent) => {
+  if (!pan.active) return
+  view.x += e.clientX - pan.x
+  view.y += e.clientY - pan.y
+  pan.x = e.clientX
+  pan.y = e.clientY
+}
+const onPanEnd = () => {
+  pan.active = false
+}
+const onWheel = (e: WheelEvent) => {
+  e.preventDefault()
+  const el = svgEl.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const px = e.clientX - rect.left
+  const py = e.clientY - rect.top
+  const factor = Math.exp(-e.deltaY * 0.0015)
+  const k2 = Math.min(5, Math.max(0.15, view.k * factor))
+  view.x = px - ((px - view.x) / view.k) * k2
+  view.y = py - ((py - view.y) / view.k) * k2
+  view.k = k2
+}
+
+const fit = () => {
+  const el = canvasEl.value
+  const nodes = visibleNodes.value
+  if (!el || !nodes.length) {
+    view.x = 0
+    view.y = 0
+    view.k = 1
+    return
+  }
+  const w = el.clientWidth || 800
+  const h = el.clientHeight || 600
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const n of nodes) {
+    minX = Math.min(minX, n.x - n.r)
+    minY = Math.min(minY, n.y - n.r)
+    maxX = Math.max(maxX, n.x + n.r)
+    maxY = Math.max(maxY, n.y + n.r)
+  }
+  const pad = 60
+  const k = Math.min(
+    (w - pad * 2) / Math.max(maxX - minX, 1),
+    (h - pad * 2) / Math.max(maxY - minY, 1),
+    1.6,
+  )
+  view.k = k
+  view.x = w / 2 - ((minX + maxX) / 2) * k
+  view.y = h / 2 - ((minY + maxY) / 2) * k
+}
+
+const toggleCat = (cat: string) => {
+  const next = new Set(hiddenCats.value)
+  if (next.has(cat)) next.delete(cat)
+  else next.add(cat)
+  hiddenCats.value = next
+}
+
+const load = async () => {
+  loading.value = true
+  loadError.value = ''
+  try {
+    graph.value = await getKbEntityGraph(props.knowledgeBaseId, maxNodes)
+    selectedName.value = null
+    fit()
+  } catch (e: any) {
+    graph.value = null
+    loadError.value = e?.message || t('knowledgeEditor.entityGraph.errorLoad')
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(() => props.knowledgeBaseId, () => {
+  hiddenCats.value = new Set()
+  selectedName.value = null
+  load()
+})
+watch(visibleNodes, () => fit())
+
+onMounted(() => {
+  svgEl.value?.addEventListener('wheel', onWheel, { passive: false })
+  load()
+})
+onBeforeUnmount(() => {
+  svgEl.value?.removeEventListener('wheel', onWheel)
+})
+</script>
+
+<style lang="less" scoped>
+.entity-graph {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.entity-graph__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  flex-wrap: wrap;
+}
+
+.entity-graph__search {
+  width: 200px;
+}
+
+.entity-graph__stat {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  white-space: nowrap;
+}
+
+.entity-graph__legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 0 16px 8px;
+}
+
+.entity-graph__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--td-border-level-2-color);
+  background: var(--td-bg-color-container);
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--td-text-color-primary);
+
+  &.is-hidden {
+    opacity: 0.4;
+
+    .entity-graph__chip-name {
+      text-decoration: line-through;
+    }
+  }
+}
+
+.entity-graph__chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.entity-graph__chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-graph__chip-count {
+  color: var(--td-text-color-secondary);
+}
+
+.entity-graph__canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--td-border-level-1-color);
+  overflow: hidden;
+  user-select: none;
+}
+
+.entity-graph__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.entity-graph__edge {
+  stroke: var(--td-text-color-disabled);
+  stroke-opacity: 0.35;
+  stroke-width: 1;
+
+  &.is-active {
+    stroke: var(--td-brand-color);
+    stroke-opacity: 0.9;
+    stroke-width: 1.6;
+  }
+}
+
+.entity-graph__edge-label {
+  fill: var(--td-text-color-secondary);
+  font-size: 10px;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--td-bg-color-container);
+  stroke-width: 3px;
+}
+
+.entity-graph__node {
+  cursor: pointer;
+
+  circle {
+    stroke: var(--td-bg-color-container);
+    stroke-width: 1.5;
+    transition: stroke 0.15s;
+  }
+
+  &.is-selected circle {
+    stroke: var(--td-brand-color);
+    stroke-width: 3;
+  }
+
+  &.is-dimmed {
+    opacity: 0.18;
+  }
+}
+
+.entity-graph__label {
+  fill: var(--td-text-color-primary);
+  font-size: 11px;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--td-bg-color-container);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.entity-graph__mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  z-index: 6;
+}
+
+.entity-graph__mask--error {
+  color: var(--td-error-color);
+}
+
+.entity-graph__mask-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.entity-graph__mask-text {
+  margin: 0;
+  font-size: 13px;
+  max-width: 420px;
+  text-align: center;
+}
+
+.entity-graph__detail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 280px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: var(--app-radius-md, 6px);
+  border: 1px solid var(--td-border-level-1-color);
+  background: var(--td-bg-color-container);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  z-index: 5;
+}
+
+.entity-graph__detail-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.entity-graph__detail-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.entity-graph__detail-name {
+  margin: 0;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-graph__detail-close {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--td-text-color-secondary);
+  padding: 0;
+
+  &:hover {
+    color: var(--td-text-color-primary);
+  }
+}
+
+.entity-graph__detail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--td-text-color-primary);
+}
+
+.entity-graph__detail-label {
+  color: var(--td-text-color-secondary);
+}
+
+.entity-graph__detail-attrs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.entity-graph__detail-sub {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--td-text-color-secondary);
+}
+
+.entity-graph__detail-relations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+
+    &:hover {
+      background: var(--td-bg-color-container-hover);
+    }
+  }
+}
+
+.entity-graph__rel-type {
+  flex-shrink: 0;
+  color: var(--td-brand-color);
+}
+
+.entity-graph__rel-other {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-text-color-primary);
+}
+
+.entity-graph__detail-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+</style>

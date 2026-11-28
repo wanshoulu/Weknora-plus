@@ -1,0 +1,1954 @@
+package handler
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/gin-gonic/gin"
+)
+
+// graph-builder orchestration endpoints dispatched from the /graph-builder
+// catch-all proxy. Mapping contract: one graph-builder asset per KB, asset id
+// "kb-{kbId}" (lower-cased, characters outside [a-z0-9-] folded to '-').
+//
+// Routes (all under /api/v1/graph-builder, permission follows routes_graph.go):
+//   POST /kbs/{kbId}/build       -> ExtractKBGraph      (Contributor)
+//   GET  /kbs/{kbId}/graph       -> GetKBGraphData      (Viewer)
+//   GET  /kbs/{kbId}/versions    -> ListKBGraphVersions (Viewer)
+//   POST /kbs/{kbId}/publish     -> PublishKBGraph      (Contributor)
+//   POST /kbs/{kbId}/save-draft  -> SaveKBGraphDraft    (Editor)
+//   POST /kbs/{kbId}/rollback    -> RollbackKBGraph     (Editor)
+
+const (
+	gbTemplateID       = "intent-graph-v4"
+	gbTemplateVersion  = "1.0.0"
+	gbMaxSourceChars   = 190000 // parse-document truncates at 190000 anyway; cap before base64
+	gbHTTPTimeout      = 120 * time.Second
+	gbDeployPollEvery  = 2 * time.Second
+	gbDeployPollBudget = 60 * time.Second
+)
+
+// gbAssetKeyPattern folds KB ids into graph-builder asset ids.
+var gbAssetKeyPattern = regexp.MustCompile(`[^a-z0-9-]+`)
+
+type gbExtractedEntity struct {
+	Name        string         `json:"name"`
+	Type        string         `json:"type"`
+	Description string         `json:"description"`
+	Fields      map[string]any `json:"fields"`
+}
+
+type gbExtractedRelation struct {
+	Source string `json:"source"`
+	Type   string `json:"type"`
+	Target string `json:"target"`
+}
+
+// dispatchGraphBuilderOrchestration routes /kbs/{kbId}/(build|graph|versions|publish)
+// to the orchestration handlers. It returns false when the request does not
+// match, in which case the caller falls through to the transparent proxy.
+func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Context) bool {
+	path := strings.Trim(c.Param("path"), "/")
+	segs := strings.Split(path, "/")
+	if len(segs) != 3 || segs[0] != "kbs" || segs[1] == "" {
+		return false
+	}
+	kbId, action := segs[1], segs[2]
+	switch {
+	case action == "build" && c.Request.Method == http.MethodPost:
+		h.BuildKBGraph(c, kbId)
+	case action == "graph" && c.Request.Method == http.MethodGet:
+		h.GetKBGraphData(c, kbId)
+	case action == "versions" && c.Request.Method == http.MethodGet:
+		h.ListKBGraphVersions(c, kbId)
+	case action == "publish" && c.Request.Method == http.MethodPost:
+		h.PublishKBGraph(c, kbId)
+	case action == "save-draft" && c.Request.Method == http.MethodPost:
+		h.SaveKBGraphDraft(c, kbId)
+	case action == "rollback" && c.Request.Method == http.MethodPost:
+		h.RollbackKBGraph(c, kbId)
+	default:
+		return false
+	}
+	return true
+}
+
+// resolveOrchestratedKB applies the same KB access resolution as the other
+// handler-level endpoints (own / org-shared / shared-agent), with the role
+// aligned to the catch-all guard (Viewer for GET, Editor for POST).
+func (h *GraphBuilderProxyHandler) resolveOrchestratedKB(c *gin.Context, kbId string, role types.OrgMemberRole) (*access.KBAccess, bool) {
+	grant, err := resolveHandlerKBAccessFor(c, kbId,
+		h.kbHandler.service, h.kbHandler.kbShareService, h.kbHandler.agentShareService, role)
+	if err != nil {
+		_ = c.Error(err)
+		return nil, false
+	}
+	// native（通用自动建图）模式下 schema 画布编排不可用：图数据由原生抽取管线
+	// 维护，画布/版本/发布操作没有意义；切回 schema 模式后恢复。
+	if grant.KnowledgeBase != nil && grant.KnowledgeBase.IsNativeGraphBuild() {
+		_ = c.Error(apperrors.NewBadRequestError(
+			"该图谱知识库当前为通用自动建图模式，模板画布与版本功能不可用；请在知识库设置中切换回模板建图模式"))
+		return nil, false
+	}
+	return grant, true
+}
+
+// gbAssetKey maps a KB id to its graph-builder asset id deterministically.
+func gbAssetKey(kbId string) string {
+	return "kb-" + gbAssetKeyPattern.ReplaceAllString(strings.ToLower(kbId), "-")
+}
+
+// ---------------------------------------------------------------------------
+// template schema: derived from the asset's template snapshot
+// ---------------------------------------------------------------------------
+
+// gbFieldSpec mirrors one node-type field declaration of a graph-builder
+// template (node_types[].fields[]): the release gate rejects properties a
+// type does not declare, so normalization needs the full whitelist plus the
+// required-field defaults.
+type gbFieldSpec struct {
+	Key      string
+	Type     string // "string" | "enum" | "tags" | "multiline" | ...
+	Required bool
+	Default  any
+}
+
+// gbTemplateSchema is the working subset of a graph-builder template derived
+// from the asset's template snapshot (GET /api/org-graph/template?asset=):
+// allowed node/edge types, per-type property whitelist with required-field
+// defaults, and the tree-skeleton roles the normalizer needs (root type,
+// demote type for extra roots, leaf type, tree edge type). Any template that
+// follows the tree-skeleton family (node_types + edge_types + layout.
+// tree_edges) drops in without code changes; gbFallbackSchema reproduces the
+// legacy intent-graph-v4 behavior when the snapshot is unavailable.
+type gbTemplateSchema struct {
+	TemplateID      string
+	TemplateVersion string
+	NodeTypes       []string // declared order, e.g. ROOT, DOMAIN, CATEGORY, LEAF
+	nodeCanon       map[string]string
+	nodeFields      map[string][]gbFieldSpec
+	allowedEdges    map[string]bool
+	edgeTypes       []string
+	rootType        string
+	demoteType      string
+	leafType        string
+	treeEdgeType    string
+	fallbackEdge    string
+	synthScenes     bool
+}
+
+// canonNode folds a raw node type onto the declared canonical name; unknown
+// types land on the leaf tier (deepest declared node type) like the legacy
+// "unknown -> LEAF" fold.
+func (s *gbTemplateSchema) canonNode(raw string) string {
+	if canon, ok := s.nodeCanon[strings.ToUpper(strings.TrimSpace(raw))]; ok {
+		return canon
+	}
+	return s.leafType
+}
+
+// canonEdge folds a raw edge type onto a declared one; unknown types land on
+// the fallback edge (related_to for the intent template) so non-tree relations
+// never mutate the hierarchy.
+func (s *gbTemplateSchema) canonEdge(raw string) string {
+	if v := strings.TrimSpace(raw); s.allowedEdges[v] {
+		return v
+	}
+	return s.fallbackEdge
+}
+
+func (s *gbTemplateSchema) fields(nodeType string) []gbFieldSpec {
+	return s.nodeFields[nodeType]
+}
+
+func (s *gbTemplateSchema) allowedProps(nodeType string) map[string]bool {
+	allowed := map[string]bool{}
+	for _, f := range s.nodeFields[nodeType] {
+		allowed[f.Key] = true
+	}
+	return allowed
+}
+
+type gbTemplateFieldJSON struct {
+	Key      string `json:"key"`
+	Type     string `json:"type"`
+	Required bool   `json:"required"`
+	Default  any    `json:"default"`
+}
+
+type gbTemplateNodeTypeJSON struct {
+	Type   string                `json:"type"`
+	Fields []gbTemplateFieldJSON `json:"fields"`
+}
+
+type gbTemplateEdgeTypeJSON struct {
+	Type        string   `json:"type"`
+	SourceTypes []string `json:"source_types"`
+	TargetTypes []string `json:"target_types"`
+}
+
+// gbTemplateJSON is the subset of the graph-builder template wire format the
+// orchestrator consumes. Registration snapshots the full template next to the
+// asset (graphs/org/custom/<asset>/template.json), so every build/save/publish
+// derives its schema from the same source the release gate validates against.
+type gbTemplateJSON struct {
+	TemplateID      string                   `json:"template_id"`
+	TemplateVersion string                   `json:"template_version"`
+	NodeTypes       []gbTemplateNodeTypeJSON `json:"node_types"`
+	EdgeTypes       []gbTemplateEdgeTypeJSON `json:"edge_types"`
+	Layout          struct {
+		TreeEdges []struct {
+			Type string `json:"type"`
+		} `json:"tree_edges"`
+	} `json:"layout"`
+}
+
+// toSchema derives the normalization schema from a parsed template:
+//   - root/leaf types come from the tree edge's source/target asymmetry
+//     (ROOT appears as source only, LEAF as target only for intent-graph-v4),
+//   - the demote type is the first declared type after the root,
+//   - the fallback edge is "related_to" when declared, else the first
+//     non-tree edge, else the tree edge itself,
+//   - scene synthesis only applies when the leaf tier declares a scenes
+//     field (the release pipeline vectorizes LEAF.scenes).
+func (t *gbTemplateJSON) toSchema() *gbTemplateSchema {
+	s := &gbTemplateSchema{
+		TemplateID:      firstNonEmpty(t.TemplateID, gbTemplateID),
+		TemplateVersion: firstNonEmpty(t.TemplateVersion, gbTemplateVersion),
+		nodeCanon:       map[string]string{},
+		nodeFields:      map[string][]gbFieldSpec{},
+		allowedEdges:    map[string]bool{},
+	}
+	for _, nt := range t.NodeTypes {
+		canon := strings.TrimSpace(nt.Type)
+		if canon == "" {
+			continue
+		}
+		if _, dup := s.nodeCanon[strings.ToUpper(canon)]; dup {
+			continue
+		}
+		s.nodeCanon[strings.ToUpper(canon)] = canon
+		s.NodeTypes = append(s.NodeTypes, canon)
+		fields := make([]gbFieldSpec, 0, len(nt.Fields))
+		for _, f := range nt.Fields {
+			key := strings.TrimSpace(f.Key)
+			if key == "" {
+				continue
+			}
+			fields = append(fields, gbFieldSpec{
+				Key:      key,
+				Type:     strings.TrimSpace(f.Type),
+				Required: f.Required,
+				Default:  f.Default,
+			})
+		}
+		s.nodeFields[canon] = fields
+	}
+	for _, et := range t.EdgeTypes {
+		v := strings.TrimSpace(et.Type)
+		if v == "" || s.allowedEdges[v] {
+			continue
+		}
+		s.allowedEdges[v] = true
+		s.edgeTypes = append(s.edgeTypes, v)
+	}
+
+	s.treeEdgeType = "has_child"
+	if v := strings.TrimSpace(t.Layout.TreeEdges[0].Type); len(t.Layout.TreeEdges) > 0 && v != "" {
+		s.treeEdgeType = v
+	}
+	if !s.allowedEdges[s.treeEdgeType] && len(s.edgeTypes) > 0 {
+		s.treeEdgeType = s.edgeTypes[0]
+	}
+	sources, targets := map[string]bool{}, map[string]bool{}
+	for _, et := range t.EdgeTypes {
+		if strings.TrimSpace(et.Type) != s.treeEdgeType {
+			continue
+		}
+		for _, v := range et.SourceTypes {
+			sources[strings.ToUpper(strings.TrimSpace(v))] = true
+		}
+		for _, v := range et.TargetTypes {
+			targets[strings.ToUpper(strings.TrimSpace(v))] = true
+		}
+	}
+	s.rootType, s.leafType = firstNonEmpty(s.NodeTypes...), lastOf(s.NodeTypes)
+	var rootOnly, leafOnly []string
+	for _, n := range s.NodeTypes {
+		upper := strings.ToUpper(n)
+		switch {
+		case sources[upper] && !targets[upper]:
+			rootOnly = append(rootOnly, n)
+		case targets[upper] && !sources[upper]:
+			leafOnly = append(leafOnly, n)
+		}
+	}
+	if len(rootOnly) > 0 {
+		s.rootType = rootOnly[0]
+	}
+	if len(leafOnly) > 0 {
+		s.leafType = leafOnly[len(leafOnly)-1]
+	}
+	s.demoteType = s.leafType
+	for _, n := range s.NodeTypes {
+		if strings.ToUpper(n) != strings.ToUpper(s.rootType) {
+			s.demoteType = n
+			break
+		}
+	}
+
+	s.fallbackEdge = "related_to"
+	if !s.allowedEdges[s.fallbackEdge] {
+		for _, e := range s.edgeTypes {
+			if e != s.treeEdgeType {
+				s.fallbackEdge = e
+				break
+			}
+		}
+	}
+	if !s.allowedEdges[s.fallbackEdge] {
+		s.fallbackEdge = s.treeEdgeType
+	}
+	for _, f := range s.nodeFields[s.leafType] {
+		if f.Key == "scenes" {
+			s.synthScenes = true
+		}
+	}
+	return s
+}
+
+func lastOf(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[len(values)-1]
+}
+
+// gbFallbackSchema mirrors the intent-graph-v4 declaration subset, so a
+// missing/unreachable template snapshot degrades to the exact legacy
+// behavior instead of failing the build.
+func gbFallbackSchema() *gbTemplateSchema {
+	tier := func(nodeRole string, extra ...gbTemplateFieldJSON) gbTemplateNodeTypeJSON {
+		return gbTemplateNodeTypeJSON{
+			Type: "",
+			Fields: append([]gbTemplateFieldJSON{
+				{Key: "title", Type: "string", Required: true},
+				{Key: "func_id", Type: "string"},
+				{Key: "node_role", Type: "enum", Required: true, Default: nodeRole},
+			}, extra...),
+		}
+	}
+	domain := tier("domain",
+		gbTemplateFieldJSON{Key: "description", Type: "multiline"},
+		gbTemplateFieldJSON{Key: "scope_in", Type: "tags", Required: true, Default: []any{}},
+		gbTemplateFieldJSON{Key: "scope_out", Type: "tags"},
+		gbTemplateFieldJSON{Key: "navigation_terms", Type: "tags"},
+		gbTemplateFieldJSON{Key: "menu", Type: "string"},
+		gbTemplateFieldJSON{Key: "business_objects", Type: "tags"},
+		gbTemplateFieldJSON{Key: "policies", Type: "tags"},
+		gbTemplateFieldJSON{Key: "observability", Type: "string"},
+		gbTemplateFieldJSON{Key: "scenes", Type: "multiline"},
+		gbTemplateFieldJSON{Key: "lifecycle", Type: "enum"},
+	)
+	domain.Type = "DOMAIN"
+	category := domain
+	category.Type = "CATEGORY"
+	category.Fields = append([]gbTemplateFieldJSON(nil), domain.Fields...)
+	category.Fields[2] = gbTemplateFieldJSON{Key: "node_role", Type: "enum", Required: true, Default: "category"}
+	leaf := domain
+	leaf.Type = "LEAF"
+	leaf.Fields = append([]gbTemplateFieldJSON(nil), domain.Fields...)
+	leaf.Fields[2] = gbTemplateFieldJSON{Key: "node_role", Type: "enum", Required: true, Default: "leaf"}
+	tpl := gbTemplateJSON{
+		TemplateID:      gbTemplateID,
+		TemplateVersion: gbTemplateVersion,
+		NodeTypes: []gbTemplateNodeTypeJSON{
+			{
+				Type: "ROOT",
+				Fields: []gbTemplateFieldJSON{
+					{Key: "title", Type: "string", Required: true},
+					{Key: "func_id", Type: "string"},
+					{Key: "node_role", Type: "enum", Required: true, Default: "root"},
+					{Key: "lifecycle", Type: "enum"},
+				},
+			},
+			domain, category, leaf,
+		},
+		EdgeTypes: []gbTemplateEdgeTypeJSON{
+			{Type: "has_child", SourceTypes: []string{"ROOT", "DOMAIN", "CATEGORY"}, TargetTypes: []string{"DOMAIN", "CATEGORY", "LEAF"}},
+			{Type: "same_as"},
+			{Type: "confusable_with"},
+			{Type: "related_to"},
+		},
+	}
+	tpl.Layout.TreeEdges = append(tpl.Layout.TreeEdges, struct {
+		Type string `json:"type"`
+	}{Type: "has_child"})
+	return tpl.toSchema()
+}
+
+// gbLoadAssetSchema fetches the asset's template snapshot and derives the
+// normalization schema from it. The snapshot is authoritative: the asset was
+// registered with a specific templateKey, and the release gate validates
+// against the same snapshot, so builds stay consistent no matter what the
+// template library looks like later.
+func (h *GraphBuilderProxyHandler) gbLoadAssetSchema(ctx context.Context, asset string) *gbTemplateSchema {
+	var tpl gbTemplateJSON
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/template?asset="+asset, nil, &tpl); err != nil {
+		logger.Warn(ctx, fmt.Sprintf(
+			"[graph-builder orchestration] template snapshot of %s unavailable, falling back to intent schema: %v", asset, err))
+		return gbFallbackSchema()
+	}
+	if len(tpl.NodeTypes) == 0 {
+		logger.Warn(ctx, fmt.Sprintf(
+			"[graph-builder orchestration] template snapshot of %s declares no node types, falling back to intent schema", asset))
+		return gbFallbackSchema()
+	}
+	return tpl.toSchema()
+}
+
+// gbAssetRegistered reports whether the graph-builder asset already exists
+// (a status probe failing for any reason counts as "not registered").
+func (h *GraphBuilderProxyHandler) gbAssetRegistered(ctx context.Context, asset string) bool {
+	var status struct {
+		AssetID string `json:"assetId"`
+	}
+	return h.gbCall(ctx, http.MethodGet, "/api/org-graph/status?asset="+asset, nil, &status) == nil
+}
+
+// gbValidateTemplateKey checks a requested template key against the
+// graph-builder template library so typos fail fast with a 400 instead of a
+// 500 from asset registration. An unreachable library returns nil: the
+// registration call will surface the real error.
+func (h *GraphBuilderProxyHandler) gbValidateTemplateKey(ctx context.Context, key string) error {
+	var library struct {
+		Templates []struct {
+			Key string `json:"key"`
+		} `json:"templates"`
+	}
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/templates", nil, &library); err != nil {
+		return nil
+	}
+	for _, t := range library.Templates {
+		if t.Key == key {
+			return nil
+		}
+	}
+	return apperrors.NewBadRequestError(fmt.Sprintf("graph-builder 模板 %q 不存在，请检查模板库", key))
+}
+
+// resolveKBTemplateBinding decides which template library key the KB's
+// graph-builder asset is registered with. A template_key in the build request
+// only takes effect while the asset does not exist yet — afterwards the
+// registration snapshot is authoritative and the request key is ignored (with
+// a warning) so an accidental re-build cannot silently swap the schema. The
+// chosen key is persisted on the KB before registration.
+func (h *GraphBuilderProxyHandler) resolveKBTemplateBinding(ctx context.Context, kb *types.KnowledgeBase, requested, asset string) (string, error) {
+	if kb == nil {
+		return types.DefaultGraphTemplateKey, nil
+	}
+	key := strings.TrimSpace(requested)
+	if h.gbAssetRegistered(ctx, asset) {
+		if key != "" && key != strings.TrimSpace(kb.GraphTemplateKey) {
+			logger.Warn(ctx, fmt.Sprintf(
+				"[graph-builder orchestration] template_key %q ignored: asset %s already registered, its template snapshot is authoritative",
+				key, asset))
+		}
+		return kb.EffectiveGraphTemplateKey(), nil
+	}
+	if key == "" {
+		key = kb.EffectiveGraphTemplateKey()
+	}
+	if err := h.gbValidateTemplateKey(ctx, key); err != nil {
+		return "", err
+	}
+	if key != strings.TrimSpace(kb.GraphTemplateKey) {
+		if _, err := h.kbHandler.service.SetGraphTemplateKey(ctx, kb.ID, key); err != nil {
+			// 落库失败不阻断建图：注册仍按该 key 进行，仅记录告警。
+			logger.Warn(ctx, fmt.Sprintf(
+				"[graph-builder orchestration] persist graph template key %q for KB %s failed: %v", key, kb.ID, err))
+		}
+	}
+	return key, nil
+}
+
+// ---------------------------------------------------------------------------
+// graph-builder REST client
+// ---------------------------------------------------------------------------
+
+// gbUpstreamError carries a non-2xx graph-builder response so callers can
+// branch on the status code (e.g. the publish release gate's 409) and parse
+// the original body instead of re-parsing the formatted message.
+type gbUpstreamError struct {
+	Method string
+	Path   string
+	Status int
+	Body   string
+}
+
+func (e *gbUpstreamError) Error() string {
+	return fmt.Sprintf("graph-builder %s %s: HTTP %d: %s", e.Method, e.Path, e.Status, e.Body)
+}
+
+// gbUpstreamConflict converts a 409 graph-builder response into a typed HTTP
+// 409 AppError that carries the upstream body to the client (the release gate
+// rejection includes the blockers detail: code/message/topRules). Returns nil
+// when the error is not an upstream 409.
+func gbUpstreamConflict(err error) *apperrors.AppError {
+	var upstream *gbUpstreamError
+	if !errors.As(err, &upstream) || upstream.Status != http.StatusConflict {
+		return nil
+	}
+	message := "graph-builder request rejected (409)"
+	var body map[string]any
+	if json.Unmarshal([]byte(upstream.Body), &body) == nil {
+		if errObj, ok := body["error"].(map[string]any); ok {
+			if msg, ok := errObj["message"].(string); ok && strings.TrimSpace(msg) != "" {
+				message = strings.TrimSpace(msg)
+			}
+		}
+		if details, ok := body["details"]; ok && details != nil {
+			return apperrors.NewConflictError(message).WithDetails(details)
+		}
+	}
+	return apperrors.NewConflictError(message).WithDetails(gin.H{"raw": upstream.Body})
+}
+
+// gbCall performs one graph-builder call under the configured address. The
+// upstream error body is passed through verbatim so operators see the real
+// failure reason.
+func (h *GraphBuilderProxyHandler) gbCall(ctx context.Context, method, path string, body any, out any) error {
+	addr := strings.TrimSuffix(strings.TrimSpace(h.addr), "/")
+	if addr == "" {
+		return apperrors.NewServiceUnavailableError("GRAPH_BUILDER_ADDR is not configured")
+	}
+	var reader io.Reader
+	if body != nil {
+		buf, err := json.Marshal(body)
+		if err != nil {
+			return apperrors.NewInternalServerError(fmt.Sprintf("encode graph-builder request: %v", err))
+		}
+		reader = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, addr+path, reader)
+	if err != nil {
+		return apperrors.NewInternalServerError(fmt.Sprintf("build graph-builder request: %v", err))
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if h.client == nil {
+		h.client = &http.Client{Timeout: gbHTTPTimeout}
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		return apperrors.NewServiceUnavailableError(fmt.Sprintf("graph-builder %s %s unreachable: %v", method, path, err))
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return apperrors.NewServiceUnavailableError(fmt.Sprintf("graph-builder %s %s read body: %v", method, path, err))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return &gbUpstreamError{
+			Method: method,
+			Path:   path,
+			Status: resp.StatusCode,
+			Body:   strings.TrimSpace(string(raw)),
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	var envelope struct {
+		Success bool            `json:"success"`
+		Data    json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return fmt.Errorf("graph-builder %s %s: decode response: %v", method, path, err)
+	}
+	if !envelope.Success {
+		return fmt.Errorf("graph-builder %s %s: %s", method, path, strings.TrimSpace(string(raw)))
+	}
+	if len(envelope.Data) > 0 && out != nil {
+		if err := json.Unmarshal(envelope.Data, out); err != nil {
+			return fmt.Errorf("graph-builder %s %s: decode data: %v", method, path, err)
+		}
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// POST /kbs/{kbId}/build
+// ---------------------------------------------------------------------------
+
+func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	grant, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor)
+	if !ok {
+		return
+	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	var req struct {
+		DocumentIDs []string `json:"document_ids"`
+		// TemplateKey selects the schema template for this KB. It only takes
+		// effect while the graph-builder asset does not exist yet (first
+		// build): registration snapshots the template, and afterwards the
+		// snapshot is authoritative. Empty keeps the KB's bound template or
+		// the default intent template.
+		TemplateKey string `json:"template_key"`
+	}
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid build request body"))
+		return
+	}
+	req.DocumentIDs = uniqueStrings(req.DocumentIDs)
+	if len(req.DocumentIDs) == 0 || len(req.DocumentIDs) > 50 {
+		_ = c.Error(apperrors.NewBadRequestError("document_ids must contain 1..50 document ids"))
+		return
+	}
+
+	asset := gbAssetKey(kbId)
+	templateKey, err := h.resolveKBTemplateBinding(ctx, grant.KnowledgeBase, req.TemplateKey, asset)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	if err := h.ensureGraphBuilderAsset(ctx, asset, kbId, templateKey); err != nil {
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+	// The normalization schema always follows the asset's template snapshot,
+	// never the request: save/publish validate against the same snapshot.
+	schema := h.gbLoadAssetSchema(ctx, asset)
+
+	// 1. Pull chunk text for every document, ordered by chunk index.
+	var builder strings.Builder
+	totalDocs := 0
+	for _, docID := range req.DocumentIDs {
+		chunks, err := h.chunkRepo.ListChunksByKnowledgeID(ctx, grant.EffectiveTenantID, docID)
+		if err != nil {
+			_ = c.Error(apperrors.NewInternalServerError(fmt.Sprintf("load chunks of document %s: %v", docID, err)))
+			return
+		}
+		sort.Slice(chunks, func(i, j int) bool { return chunks[i].ChunkIndex < chunks[j].ChunkIndex })
+		var texts []string
+		for _, ch := range chunks {
+			// Only chunks that really belong to this KB (defence in depth:
+			// the repo query is already tenant-scoped).
+			if ch.KnowledgeBaseID != "" && kbId != "" && ch.KnowledgeBaseID != kbId {
+				continue
+			}
+			if strings.TrimSpace(ch.Content) == "" {
+				continue
+			}
+			texts = append(texts, ch.Content)
+		}
+		if len(texts) == 0 {
+			continue
+		}
+		totalDocs++
+		builder.WriteString(fmt.Sprintf("## 文档 %s\n\n", docID))
+		builder.WriteString(strings.Join(texts, "\n\n"))
+		builder.WriteString("\n\n")
+		if builder.Len() >= gbMaxSourceChars {
+			break
+		}
+	}
+	sourceText := strings.TrimSpace(builder.String())
+	if sourceText == "" || totalDocs == 0 {
+		_ = c.Error(apperrors.NewBadRequestError("no text chunks found for the given documents"))
+		return
+	}
+	if len(sourceText) > gbMaxSourceChars {
+		sourceText = sourceText[:gbMaxSourceChars]
+	}
+
+	// 2. Assemble a minimal OOXML docx and hand it to parse-document (the
+	// base64 channel that graph-builder is verified against).
+	docxBytes, err := buildMinimalDocx(sourceText)
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError(fmt.Sprintf("assemble docx: %v", err)))
+		return
+	}
+	var parsed struct {
+		Text       string `json:"text"`
+		Format     string `json:"format"`
+		TotalChars int    `json:"totalLength"`
+		Truncated  bool   `json:"truncated"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/parse-document", gin.H{
+		"fileName": asset + ".docx",
+		"base64":   base64.StdEncoding.EncodeToString(docxBytes),
+	}, &parsed); err != nil {
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+	if strings.TrimSpace(parsed.Text) == "" {
+		_ = c.Error(apperrors.NewInternalServerError("graph-builder parse-document returned empty text"))
+		return
+	}
+
+	// 3. Real LLM extraction.
+	var extracted struct {
+		Entities  []gbExtractedEntity  `json:"entities"`
+		Relations []gbExtractedRelation `json:"relations"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/extract", gin.H{
+		"asset":    asset,
+		"fileName": asset + ".md",
+		"content":  parsed.Text,
+	}, &extracted); err != nil {
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	// 4. Compose the graph document and store it as the asset draft.
+	document := gbNormalizeDocument(gbBuildDocument(extracted.Entities, extracted.Relations, kbId, schema), schema)
+	var saved struct {
+		Saved   bool   `json:"saved"`
+		AssetID string `json:"assetId"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/save", gin.H{
+		"asset":    asset,
+		"document": document,
+	}, &saved); err != nil {
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	// 5. Draft display version: v0.{n}.0, n = archived drafts + 1.
+	versionHint := gbDraftVersionHint(ctx, h, asset)
+
+	// Counts reported to the frontend must be the saved graph document's real
+	// node/edge numbers (after gbBuildDocument's orphan-edge drop and
+	// gbNormalizeDocument's root/reachability repair), not the raw extract
+	// report: the draft version row (registerRealBuild) and the canvas are
+	// both fed from this response and must stay consistent with /versions.
+	savedNodes := len(gbAsAnySlice(document["nodes"]))
+	savedEdges := len(gbAsAnySlice(document["edges"]))
+
+	logger.Info(ctx, fmt.Sprintf(
+		"[graph-builder orchestration] build done kb_id=%s asset=%s documents=%d nodes=%d edges=%d",
+		kbId, asset, totalDocs, savedNodes, savedEdges))
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"entity_count":   savedNodes,
+			"relation_count": savedEdges,
+			"version_hint":   versionHint,
+			"asset":          asset,
+			"documents":      totalDocs,
+			"chars":          len(parsed.Text),
+			"truncated":      parsed.Truncated,
+		},
+	})
+}
+
+// gbNormalizeEntityName strips full-width/half-width commas and surrounding
+// whitespace from extracted entity names. gbBuildDocument must apply it
+// identically to node ids and edge endpoints: the edge loop validates
+// source/target against nodeIDs, so any mismatch silently drops the edge.
+func gbNormalizeEntityName(name string) string {
+	return strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(name, "，", ""), ",", ""))
+}
+
+// gbBuildDocument converts extractor output into the intent-graph-v4 document
+// shape: nodes {id, type, properties{title, node_role, description, ...fields}},
+// edges {id, type, source, target}. Orphan edges and self loops are dropped;
+// unknown node/edge types are folded into the template enums derived from the
+// asset's template snapshot.
+func gbBuildDocument(entities []gbExtractedEntity, relations []gbExtractedRelation, kbId string, schema *gbTemplateSchema) gin.H {
+	nodeIDs := make(map[string]bool, len(entities))
+	nodes := make([]gin.H, 0, len(entities))
+	for _, e := range entities {
+		name := gbNormalizeEntityName(e.Name)
+		if name == "" || nodeIDs[name] {
+			continue
+		}
+		nodeIDs[name] = true
+		nodeType := schema.canonNode(e.Type)
+		allowed := schema.allowedProps(nodeType)
+		props := gin.H{
+			"title": name,
+		}
+		if allowed["node_role"] {
+			props["node_role"] = strings.ToLower(nodeType)
+		}
+		if strings.TrimSpace(e.Description) != "" && allowed["description"] {
+			props["description"] = strings.TrimSpace(e.Description)
+		}
+		for k, v := range e.Fields {
+			if _, exists := props[k]; !exists && v != nil && allowed[k] {
+				props[k] = v
+			}
+		}
+		nodes = append(nodes, gin.H{"id": name, "type": nodeType, "properties": props})
+	}
+
+	edges := make([]gin.H, 0, len(relations))
+	edgeCount := 0
+	for _, r := range relations {
+		source, target := gbNormalizeEntityName(r.Source), gbNormalizeEntityName(r.Target)
+		if source == "" || target == "" || source == target || !nodeIDs[source] || !nodeIDs[target] {
+			continue
+		}
+		edgeType := schema.canonEdge(r.Type)
+		edges = append(edges, gin.H{
+			"id":     fmt.Sprintf("edge-%d", edgeCount),
+			"type":   edgeType,
+			"source": source,
+			"target": target,
+			"properties": gin.H{},
+		})
+		edgeCount++
+	}
+
+	return gin.H{
+		"template_ref": gin.H{"template_id": schema.TemplateID, "template_version": schema.TemplateVersion},
+		"metadata": gin.H{
+			"source":       "weknora",
+			"kb_id":        kbId,
+			"generated_at": time.Now().UTC().Format(time.RFC3339),
+		},
+		"nodes": nodes,
+		"edges": edges,
+	}
+}
+
+func gbNodeString(v any) string {
+	s, _ := v.(string)
+	return strings.TrimSpace(s)
+}
+
+// gbAsAnySlice normalises the node/edge collections regardless of their Go
+// type ([]gin.H, []any, ...): builders emit []gin.H while loaded drafts decode
+// into []any, and a failed type assertion would silently skip normalisation.
+func gbAsAnySlice(v any) []any {
+	switch t := v.(type) {
+	case []any:
+		return t
+	case []gin.H:
+		out := make([]any, len(t))
+		for i, h := range t {
+			// gin.H is a named map type: keep the dynamic type as
+			// map[string]any or later assertions fail.
+			out[i] = map[string]any(h)
+		}
+		return out
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		var out []any
+		if json.Unmarshal(b, &out) != nil {
+			return nil
+		}
+		return out
+	}
+}
+
+func gbStringMap(v any) map[string]any {
+	switch t := v.(type) {
+	case map[string]any:
+		return t
+	case gin.H:
+		return map[string]any(t)
+	default:
+		if v == nil {
+			return nil
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		var out map[string]any
+		if json.Unmarshal(b, &out) != nil {
+			return nil
+		}
+		return out
+	}
+}
+
+func gbNextEdgeID(edges []map[string]any) int {
+	next := 0
+	for _, e := range edges {
+		if suffix, ok := strings.CutPrefix(gbNodeString(e["id"]), "edge-"); ok {
+			if v, err := strconv.Atoi(suffix); err == nil && v >= next {
+				next = v + 1
+			}
+		}
+	}
+	return next
+}
+
+// gbRetypeNode enforces one node's type onto the template declaration:
+// properties not declared for the new type are dropped (e.g. the ROOT tier of
+// the intent template has no description/scenes/scope_in), title falls back to
+// the node id, node_role is set from the type when declared, and required
+// fields receive their template defaults (scope_in -> [] for the intent
+// template). Used for type folding, ROOT promotion and extra-root demotion.
+func gbRetypeNode(n map[string]any, nodeType string, schema *gbTemplateSchema) {
+	n["type"] = nodeType
+	allowed := schema.allowedProps(nodeType)
+	props := gbStringMap(n["properties"])
+	if props == nil {
+		props = map[string]any{}
+	}
+	cleaned := make(map[string]any, len(props))
+	for k, v := range props {
+		if allowed[k] {
+			cleaned[k] = v
+		}
+	}
+	if allowed["title"] {
+		if gbNodeString(cleaned["title"]) == "" {
+			cleaned["title"] = gbNodeString(n["id"])
+		}
+	}
+	if allowed["node_role"] {
+		cleaned["node_role"] = strings.ToLower(nodeType)
+	}
+	for _, f := range schema.fields(nodeType) {
+		if !f.Required {
+			continue
+		}
+		if _, exists := cleaned[f.Key]; exists {
+			continue
+		}
+		if f.Type == "tags" {
+			cleaned[f.Key] = []any{}
+			continue
+		}
+		if f.Default != nil {
+			cleaned[f.Key] = f.Default
+		}
+	}
+	n["properties"] = cleaned
+}
+
+// gbNormalizeDocument aligns a graph document with the asset's template
+// snapshot and its release gate: commas are stripped from node ids/titles and
+// edge endpoints (the same cleaning gbBuildDocument applies to extractor
+// output — canvas edits and restored drafts may still carry raw names like
+// "余额,查询"), unknown properties are dropped (ROOT must not carry a
+// description), required fields receive template defaults (scope_in -> []),
+// self-loop and orphan edges are removed (template rules allow_self_loop=
+// false / no_orphan_edges), exactly one root-tier node exists, and every node
+// becomes reachable from it by attaching the top of each component
+// unreachable via the tree edge with a tree edge (the gate's G02 walk follows
+// tree edges only, so a node connected merely by related_to/same_as would
+// still be reported as 未挂树 — only component tops are re-parented to keep
+// the hierarchy shallow). Scene synthesis only applies when the template's
+// leaf tier declares a scenes field.
+func gbNormalizeDocument(document gin.H, schema *gbTemplateSchema) gin.H {
+	rawNodes := gbAsAnySlice(document["nodes"])
+	rawEdges := gbAsAnySlice(document["edges"])
+	nodes := make([]map[string]any, 0, len(rawNodes))
+	for _, n := range rawNodes {
+		if m, ok := n.(map[string]any); ok {
+			nodes = append(nodes, m)
+		}
+	}
+	edges := make([]map[string]any, 0, len(rawEdges))
+	for _, e := range rawEdges {
+		if m, ok := e.(map[string]any); ok {
+			edges = append(edges, m)
+		}
+	}
+	if len(nodes) == 0 {
+		return document
+	}
+
+	// Strip commas from node ids/titles and edge endpoints. The rename map
+	// keeps node ids and edge source/target consistent; when two ids collapse
+	// onto the same cleaned name the later node keeps its raw id so node ids
+	// stay unique.
+	rename := map[string]string{}
+	taken := map[string]bool{}
+	for _, n := range nodes {
+		id := gbNodeString(n["id"])
+		clean := gbNormalizeEntityName(id)
+		if clean == "" || taken[clean] {
+			clean = id
+		}
+		taken[clean] = true
+		if clean != id {
+			rename[id] = clean
+			n["id"] = clean
+		}
+		props := gbStringMap(n["properties"])
+		if props != nil {
+			if title := gbNodeString(props["title"]); title != "" {
+				props["title"] = gbNormalizeEntityName(title)
+			}
+		}
+	}
+	for _, e := range edges {
+		for _, k := range []string{"source", "target"} {
+			if mapped := rename[gbNodeString(e[k])]; mapped != "" {
+				e[k] = mapped
+			}
+		}
+	}
+	// Drop self-loop and orphan edges: the template rejects both
+	// (allow_self_loop=false, no_orphan_edges) and a self-loop is also a G02
+	// structural defect. Endpoint ids not present in the node set can only be
+	// orphans after the rename pass.
+	nodeIDs := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		nodeIDs[gbNodeString(n["id"])] = true
+	}
+	keptEdges := edges[:0]
+	for _, e := range edges {
+		source, target := gbNodeString(e["source"]), gbNodeString(e["target"])
+		if source == "" || target == "" || source == target || !nodeIDs[source] || !nodeIDs[target] {
+			continue
+		}
+		keptEdges = append(keptEdges, e)
+	}
+	edges = keptEdges
+
+	for _, n := range nodes {
+		nodeType := schema.canonNode(gbNodeString(n["type"]))
+		gbRetypeNode(n, nodeType, schema)
+	}
+
+	// Exactly one root-tier node: promote the highest out-degree node when
+	// absent, demote the rest to the tier below the root (a root description
+	// is not in the schema).
+	var roots []map[string]any
+	for _, n := range nodes {
+		if strings.EqualFold(gbNodeString(n["type"]), schema.rootType) {
+			roots = append(roots, n)
+		}
+	}
+	if len(roots) == 0 {
+		outDegree := map[string]int{}
+		for _, e := range edges {
+			outDegree[gbNodeString(e["source"])]++
+		}
+		best := nodes[0]
+		for _, n := range nodes[1:] {
+			if outDegree[gbNodeString(n["id"])] > outDegree[gbNodeString(best["id"])] {
+				best = n
+			}
+		}
+		gbRetypeNode(best, schema.rootType, schema)
+		roots = []map[string]any{best}
+	}
+	rootID := gbNodeString(roots[0]["id"])
+	for _, extra := range roots[1:] {
+		gbRetypeNode(extra, schema.demoteType, schema)
+	}
+
+	// Attach the top of every component unreachable from the root to the root.
+	// The adjacency follows tree edges only, mirroring the release gate's
+	// G02 reachability walk: a node connected merely by related_to/same_as is
+	// reported as 未挂树 by the gate and must be re-parented here too.
+	reachable := map[string]bool{rootID: true}
+	stack := []string{rootID}
+	adj := map[string][]string{}
+	for _, e := range edges {
+		if gbNodeString(e["type"]) != schema.treeEdgeType {
+			continue
+		}
+		adj[gbNodeString(e["source"])] = append(adj[gbNodeString(e["source"])], gbNodeString(e["target"]))
+	}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, t := range adj[cur] {
+			if !reachable[t] {
+				reachable[t] = true
+				stack = append(stack, t)
+			}
+		}
+	}
+	unreachable := map[string]bool{}
+	for _, n := range nodes {
+		if id := gbNodeString(n["id"]); !reachable[id] {
+			unreachable[id] = true
+		}
+	}
+	if len(unreachable) > 0 {
+		hasIncoming := map[string]bool{}
+		for _, e := range edges {
+			if gbNodeString(e["type"]) != schema.treeEdgeType {
+				continue
+			}
+			if unreachable[gbNodeString(e["source"])] {
+				hasIncoming[gbNodeString(e["target"])] = true
+			}
+		}
+		next := gbNextEdgeID(edges)
+		for _, n := range nodes {
+			if id := gbNodeString(n["id"]); unreachable[id] && !hasIncoming[id] {
+				edges = append(edges, map[string]any{
+					"id":     fmt.Sprintf("edge-%d", next),
+					"type":   schema.treeEdgeType,
+					"source": rootID,
+					"target": id,
+					"properties": map[string]any{},
+				})
+				next++
+			}
+		}
+	}
+
+	// The release pipeline vectorizes scene materials and aborts without any
+	// ("该文档没有可向量化的场景素材（无 LEAF.scenes）"). scenes is a multiline
+	// string holding a JSON array of scene objects; the root must not carry
+	// scenes. Synthesize one QUERY scene per leaf-tier node from the node's
+	// own extracted title/description so deploy has real material. Templates
+	// whose leaf tier does not declare a scenes field skip this entirely.
+	if schema.synthScenes {
+		for _, n := range nodes {
+			if !strings.EqualFold(gbNodeString(n["type"]), schema.leafType) {
+				continue
+			}
+			props := gbStringMap(n["properties"])
+			if props == nil {
+				props = map[string]any{}
+			}
+			if gbNodeString(props["scenes"]) != "" {
+				continue
+			}
+			title := gbNodeString(props["title"])
+			if title == "" {
+				title = gbNodeString(n["id"])
+			}
+			desc := gbNodeString(props["description"])
+			if desc == "" {
+				desc = title
+			}
+			scene := []any{map[string]any{
+				"scene_type": "QUERY",
+				"semantic_definition": map[string]any{
+					"intentType":  "QUERY",
+					"userGoal":    title,
+					"description": desc,
+				},
+				"retrieval_profile": map[string]any{
+					"aliases": []any{title},
+				},
+			}}
+			if b, err := json.Marshal(scene); err == nil {
+				props["scenes"] = string(b)
+			}
+			n["properties"] = props
+		}
+	}
+
+	outNodes := make([]any, len(nodes))
+	for i, n := range nodes {
+		outNodes[i] = n
+	}
+	outEdges := make([]any, len(edges))
+	for i, e := range edges {
+		outEdges[i] = e
+	}
+	document["nodes"] = outNodes
+	document["edges"] = outEdges
+	return document
+}
+
+// ensureGraphBuilderAsset registers the KB asset when it does not exist yet,
+// binding it to the KB's resolved template key so the registration snapshots
+// the chosen schema template.
+func (h *GraphBuilderProxyHandler) ensureGraphBuilderAsset(ctx context.Context, asset, kbId, templateKey string) error {
+	var status struct {
+		AssetID string `json:"assetId"`
+	}
+	err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/status?asset="+asset, nil, &status)
+	if err == nil {
+		return nil // asset already registered: its template snapshot is authoritative
+	}
+	if key := strings.TrimSpace(templateKey); key == "" {
+		templateKey = types.DefaultGraphTemplateKey
+	}
+	var registered struct {
+		AssetID string `json:"assetId"`
+		Created bool   `json:"created"`
+	}
+	if regErr := h.gbCall(ctx, http.MethodPost, "/api/org-graph/assets", gin.H{
+		"assetId":     asset,
+		"name":        "WeKnora KB " + kbId,
+		"description": "WeKnora knowledge base graph asset",
+		"templateKey": templateKey,
+	}, &registered); regErr != nil {
+		return fmt.Errorf("ensure asset %s failed: status check: %v; register: %v", asset, err, regErr)
+	}
+	return nil
+}
+
+// gbDraftVersionHint returns the display version of the current draft,
+// numbered after the archived draft history.
+func gbDraftVersionHint(ctx context.Context, h *GraphBuilderProxyHandler, asset string) string {
+	_, n := gbDraftHistoryLen(ctx, h, asset)
+	return fmt.Sprintf("v0.%d.0", n+1)
+}
+
+// gbDraftHistoryLen fetches the archived draft history; the second return is
+// the number of archived drafts (0 when graph-builder is unreachable).
+func gbDraftHistoryLen(ctx context.Context, h *GraphBuilderProxyHandler, asset string) ([]gbDraftHistoryItem, int) {
+	var history struct {
+		Items []gbDraftHistoryItem `json:"items"`
+	}
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/draft-history?asset="+asset, nil, &history); err != nil {
+		return nil, 0
+	}
+	return history.Items, len(history.Items)
+}
+
+type gbDraftHistoryItem struct {
+	File     string `json:"file"`
+	SavedAt  string `json:"savedAt"`
+	Nodes    int    `json:"nodes"`
+	Edges    int    `json:"edges"`
+}
+
+// ---------------------------------------------------------------------------
+// GET /kbs/{kbId}/graph — serve the graph-builder graph in the canvas
+// loadGraph protocol shape
+// ---------------------------------------------------------------------------
+
+func (h *GraphBuilderProxyHandler) GetKBGraphData(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	data, err := h.gbLoadCanvasGraph(ctx, kbId, gbAssetKey(kbId))
+	if err != nil {
+		_ = c.Error(apperrors.NewNotFoundError(err.Error()))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+}
+
+// gbLoadCanvasGraph fetches the asset graph from graph-builder and renders it
+// in the canvas loadGraph protocol shape {meta, nodes, edges}. The payload is
+// shared by GET /graph and POST /rollback responses. Node properties pass
+// through as "props" so canvas edits round-trip without data loss.
+func (h *GraphBuilderProxyHandler) gbLoadCanvasGraph(ctx context.Context, kbId, asset string) (gin.H, error) {
+	var loaded struct {
+		Nodes      []json.RawMessage `json:"nodes"`
+		Edges      []json.RawMessage `json:"edges"`
+		Metadata   map[string]any    `json:"metadata"`
+		TemplateRef map[string]any   `json:"template_ref"`
+		IsStarter  bool              `json:"is_starter"`
+		LoadedFrom string            `json:"loaded_from"`
+	}
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/load?asset="+asset, nil, &loaded); err != nil {
+		return nil, fmt.Errorf("graph not built yet: %v", err)
+	}
+	// Starter / empty graph -> error so the frontend falls back to the demo data.
+	if loaded.IsStarter || (len(loaded.Nodes) == 0 && len(loaded.Edges) == 0) {
+		return nil, fmt.Errorf("graph not built yet")
+	}
+
+	nodes := make([]gin.H, 0, len(loaded.Nodes))
+	for _, raw := range loaded.Nodes {
+		var n struct {
+			ID         string         `json:"id"`
+			Type       string         `json:"type"`
+			Properties map[string]any `json:"properties"`
+		}
+		if json.Unmarshal(raw, &n) != nil {
+			continue
+		}
+		name := n.ID
+		description := ""
+		if n.Properties != nil {
+			if v, ok := n.Properties["title"].(string); ok && v != "" {
+				name = v
+			}
+			if v, ok := n.Properties["description"].(string); ok {
+				description = v
+			}
+		}
+		props := map[string]any{}
+		if n.Properties != nil {
+			for k, v := range n.Properties {
+				props[k] = v
+			}
+		}
+		nodes = append(nodes, gin.H{
+			"id":          n.ID,
+			"type":        n.Type,
+			"name":        name,
+			"description": description,
+			"props":       props,
+		})
+	}
+	edges := make([]gin.H, 0, len(loaded.Edges))
+	for _, raw := range loaded.Edges {
+		var e struct {
+			ID     string `json:"id"`
+			Type   string `json:"type"`
+			Source string `json:"source"`
+			Target string `json:"target"`
+		}
+		if json.Unmarshal(raw, &e) != nil {
+			continue
+		}
+		edges = append(edges, gin.H{"id": e.ID, "type": e.Type, "source": e.Source, "target": e.Target})
+	}
+
+	status := "published"
+	version := ""
+	switch loaded.LoadedFrom {
+	case "draft":
+		status = "draft"
+		_, n := gbDraftHistoryLen(ctx, h, asset)
+		version = fmt.Sprintf("v0.%d.0", n+1)
+	case "version":
+		var st struct {
+			ActiveVersion string `json:"activeVersion"`
+		}
+		if h.gbCall(ctx, http.MethodGet, "/api/org-graph/status?asset="+asset, nil, &st) == nil {
+			version = st.ActiveVersion
+		}
+	}
+
+	templateID := gbTemplateID
+	if loaded.TemplateRef != nil {
+		if v, ok := loaded.TemplateRef["template_id"].(string); ok && v != "" {
+			templateID = v
+		}
+	}
+	generatedAt := ""
+	if loaded.Metadata != nil {
+		if v, ok := loaded.Metadata["updated_at"].(string); ok {
+			generatedAt = v
+		}
+	}
+
+	return gin.H{
+		"meta": gin.H{
+			"version":      version,
+			"status":       status,
+			"kb_id":        kbId,
+			"asset":        asset,
+			"generated_at": generatedAt,
+			"template_id":  templateID,
+			"loaded_from":  loaded.LoadedFrom,
+		},
+		"nodes": nodes,
+		"edges": edges,
+	}, nil
+}
+
+// ---------------------------------------------------------------------------
+// GET /kbs/{kbId}/versions — draft-history (+ published versions)
+// ---------------------------------------------------------------------------
+
+type gbVersionEntry struct {
+	Version    string `json:"version"`
+	PublishedAt string `json:"published_at"`
+	Note       string `json:"note"`
+	Stats      struct {
+		Nodes int `json:"nodes"`
+		Edges int `json:"edges"`
+	} `json:"stats"`
+}
+
+func (h *GraphBuilderProxyHandler) ListKBGraphVersions(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+
+	var status struct {
+		AssetID       string           `json:"assetId"`
+		ActiveVersion string           `json:"activeVersion"`
+		Versions      []gbVersionEntry `json:"versions"`
+		Draft         struct {
+			Nodes     int    `json:"nodes"`
+			Edges     int    `json:"edges"`
+			UpdatedAt string `json:"updated_at"`
+		} `json:"draft"`
+	}
+	err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/status?asset="+asset, nil, &status)
+	if err != nil {
+		// Unknown asset (or graph-builder down) -> 404 so the frontend keeps
+		// its demo version list.
+		_ = c.Error(apperrors.NewNotFoundError("no graph-builder versions: " + err.Error()))
+		return
+	}
+
+	rows := make([]gin.H, 0, len(status.Versions)+1)
+	// Published versions, newest first.
+	for i := len(status.Versions) - 1; i >= 0; i-- {
+		v := status.Versions[i]
+		remark := strings.TrimSpace(v.Note)
+		if remark == "" {
+			remark = "graph-builder 发布"
+		}
+		rows = append(rows, gin.H{
+			"version":     v.Version,
+			"status":      "published",
+			"node_count":  v.Stats.Nodes,
+			"edge_count":  v.Stats.Edges,
+			"created_at":  v.PublishedAt,
+			"remark":      remark,
+		})
+	}
+	// Draft rows: archived drafts (oldest first -> v0.1.0 ...), then the
+	// current draft as the next sequence number.
+	items, n := gbDraftHistoryLen(ctx, h, asset)
+	for i := len(items) - 1; i >= 0; i-- {
+		rows = append(rows, gin.H{
+			"version":     fmt.Sprintf("v0.%d.0", len(items)-i),
+			"status":      "draft",
+			"node_count":  items[i].Nodes,
+			"edge_count":  items[i].Edges,
+			"created_at":  items[i].SavedAt,
+			"remark":      "graph-builder 历史草稿",
+			"file":        items[i].File,
+		})
+	}
+	if status.Draft.Nodes+status.Draft.Edges > 0 {
+		rows = append(rows, gin.H{
+			"version":     fmt.Sprintf("v0.%d.0", n+1),
+			"status":      "draft",
+			"node_count":  status.Draft.Nodes,
+			"edge_count":  status.Draft.Edges,
+			"created_at":  status.Draft.UpdatedAt,
+			"remark":      "graph-builder 当前草稿",
+		})
+	}
+	if len(rows) == 0 {
+		_ = c.Error(apperrors.NewNotFoundError("no versions recorded for asset " + asset))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": rows})
+}
+
+// ---------------------------------------------------------------------------
+// POST /kbs/{kbId}/save-draft — persist canvas edits as the asset draft
+// ---------------------------------------------------------------------------
+
+// gbCanvasDocument converts the canvas round-trip payload ({nodes, edges} in
+// the GraphDocument wire shape; node properties ride along as node.props) into
+// the graph document envelope. Unreachable/orphan edges are dropped, unknown
+// node/edge types fold onto the template snapshot's declarations, and the rest
+// is normalized by gbNormalizeDocument afterwards.
+func gbCanvasDocument(reqNodes, reqEdges []map[string]any, kbId string, schema *gbTemplateSchema) gin.H {
+	nodeIDs := map[string]bool{}
+	nodes := make([]gin.H, 0, len(reqNodes))
+	for _, n := range reqNodes {
+		id := gbNodeString(n["id"])
+		if id == "" || nodeIDs[id] {
+			continue
+		}
+		nodeIDs[id] = true
+		nodeType := schema.canonNode(gbNodeString(n["type"]))
+		allowed := schema.allowedProps(nodeType)
+		props := gbStringMap(n["props"])
+		if props == nil {
+			props = gin.H{}
+		}
+		if allowed["title"] {
+			props["title"] = firstNonEmpty(gbNodeString(n["name"]), id)
+		}
+		if desc := gbNodeString(n["description"]); desc != "" && allowed["description"] {
+			props["description"] = desc
+		}
+		nodes = append(nodes, gin.H{"id": id, "type": nodeType, "properties": props})
+	}
+
+	edges := make([]gin.H, 0, len(reqEdges))
+	edgeCount := 0
+	for _, e := range reqEdges {
+		source, target := gbNodeString(e["source"]), gbNodeString(e["target"])
+		if source == "" || target == "" || source == target || !nodeIDs[source] || !nodeIDs[target] {
+			continue
+		}
+		edgeType := gbNodeString(e["type"])
+		if edgeType == "" {
+			edgeType = gbNodeString(e["label"])
+		}
+		edgeType = schema.canonEdge(edgeType)
+		edgeID := gbNodeString(e["id"])
+		if edgeID == "" {
+			edgeID = fmt.Sprintf("edge-%d", edgeCount)
+		}
+		edges = append(edges, gin.H{
+			"id": edgeID, "type": edgeType, "source": source, "target": target,
+			"properties": gin.H{},
+		})
+		edgeCount++
+	}
+
+	return gin.H{
+		"template_ref": gin.H{"template_id": schema.TemplateID, "template_version": schema.TemplateVersion},
+		"metadata": gin.H{
+			"source":       "weknora-canvas-edit",
+			"kb_id":        kbId,
+			"generated_at": time.Now().UTC().Format(time.RFC3339),
+		},
+		"nodes": nodes,
+		"edges": edges,
+	}
+}
+
+// firstNonEmpty returns the first non-blank string, or "".
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func (h *GraphBuilderProxyHandler) SaveKBGraphDraft(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var req struct {
+		Nodes []map[string]any `json:"nodes"`
+		Edges []map[string]any `json:"edges"`
+	}
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid save-draft request body"))
+		return
+	}
+	// 空图防护：节点与关系全空的草稿会破坏知识库（GET /graph 将 404），
+	// 与前端空保存防护形成双保险，一律 400 拒绝。
+	if len(req.Nodes) == 0 && len(req.Edges) == 0 {
+		logger.Warn(ctx, fmt.Sprintf(
+			"[graph-builder orchestration] save-draft rejected: empty graph kb_id=%s", kbId))
+		_ = c.Error(apperrors.NewBadRequestError("Empty graph draft is not allowed: refusing to wipe the current draft"))
+		return
+	}
+
+	schema := h.gbLoadAssetSchema(ctx, asset)
+	document := gbNormalizeDocument(gbCanvasDocument(req.Nodes, req.Edges, kbId, schema), schema)
+	var saved struct {
+		Saved bool `json:"saved"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/save", gin.H{
+		"asset":    asset,
+		"document": document,
+	}, &saved); err != nil {
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	nodeCount := len(gbAsAnySlice(document["nodes"]))
+	edgeCount := len(gbAsAnySlice(document["edges"]))
+	logger.Info(ctx, fmt.Sprintf(
+		"[graph-builder orchestration] save-draft kb_id=%s asset=%s nodes=%d edges=%d",
+		kbId, asset, nodeCount, edgeCount))
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"saved": true,
+			"nodes": nodeCount,
+			"edges": edgeCount,
+		},
+	})
+}
+
+// ---------------------------------------------------------------------------
+// POST /kbs/{kbId}/rollback — restore a published version or an archived
+// draft as the current draft and return the post-rollback draft graph
+// ---------------------------------------------------------------------------
+
+// gbDraftSeqPattern parses the draft display version "v0.{k}.0".
+var gbDraftSeqPattern = regexp.MustCompile(`^v0\.(\d+)\.0$`)
+
+func gbParseDraftSeq(version string) (int, bool) {
+	m := gbDraftSeqPattern.FindStringSubmatch(version)
+	if m == nil {
+		return 0, false
+	}
+	k, err := strconv.Atoi(m[1])
+	if err != nil || k < 1 {
+		return 0, false
+	}
+	return k, true
+}
+
+func (h *GraphBuilderProxyHandler) RollbackKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
+	var req struct {
+		Version string `json:"version"`
+		File    string `json:"file"`
+	}
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid rollback request body"))
+		return
+	}
+	version := strings.TrimSpace(req.Version)
+	if version == "" {
+		_ = c.Error(apperrors.NewBadRequestError("version is required"))
+		return
+	}
+
+	// Resolve the version kind first: published versions come from the asset
+	// status, draft rows (v0.{k}.0) map into the archived draft history.
+	isPublished := false
+	var status struct {
+		Versions []gbVersionEntry `json:"versions"`
+	}
+	statusErr := h.gbCall(ctx, http.MethodGet, "/api/org-graph/status?asset="+asset, nil, &status)
+	if statusErr == nil {
+		for _, v := range status.Versions {
+			if v.Version == version {
+				isPublished = true
+				break
+			}
+		}
+	}
+
+	switch {
+	case isPublished:
+		// Published version -> rollbackVersionToDraft restores it as the draft.
+		var res struct {
+			Saved bool `json:"saved"`
+		}
+		if err := h.gbCall(ctx, http.MethodPost,
+			fmt.Sprintf("/api/org-graph/assets/%s/versions/%s/to-draft",
+				asset, url.PathEscape(version)), gin.H{}, &res); err != nil {
+			_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+			return
+		}
+	default:
+		k, ok := gbParseDraftSeq(version)
+		if !ok {
+			if statusErr != nil {
+				_ = c.Error(apperrors.NewServiceUnavailableError(
+					fmt.Sprintf("graph-builder status: %v", statusErr)))
+				return
+			}
+			_ = c.Error(apperrors.NewNotFoundError(
+				fmt.Sprintf("version %s not found for asset %s", version, asset)))
+			return
+		}
+		// Resolve the archived draft file to restore. The caller may pass the
+		// stable per-row "file" name from the versions listing — preferred,
+		// because positional labels (v0.{k}.0 <-> items[n-k]) drift once a
+		// restore or publish appends a new archive. Fall back to the label
+		// mapping when no file is given.
+		items, n := gbDraftHistoryLen(ctx, h, asset)
+		targetFile := strings.TrimSpace(req.File)
+		if targetFile != "" {
+			known := false
+			for _, item := range items {
+				if item.File == targetFile {
+					known = true
+					break
+				}
+			}
+			if !known {
+				_ = c.Error(apperrors.NewNotFoundError(
+					fmt.Sprintf("draft file %s not found for asset %s", targetFile, asset)))
+				return
+			}
+		} else {
+			// Draft history items are newest first: v0.{k}.0 -> items[n-k] for
+			// 1 <= k <= n; k == n+1 is the current draft itself (a no-op).
+			switch {
+			case k == n+1 && items != nil:
+				// Rolling back to the current draft: nothing to restore.
+			case k >= 1 && k <= n && len(items) == n:
+				targetFile = items[n-k].File
+			default:
+				_ = c.Error(apperrors.NewNotFoundError(
+					fmt.Sprintf("draft version %s not found for asset %s", version, asset)))
+				return
+			}
+		}
+		if targetFile != "" {
+			var res struct {
+				Restored bool `json:"restored"`
+			}
+			if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/draft-restore", gin.H{
+				"asset": asset,
+				"file":  targetFile,
+			}, &res); err != nil {
+				_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+				return
+			}
+		}
+	}
+
+	data, err := h.gbLoadCanvasGraph(ctx, kbId, asset)
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+	logger.Info(ctx, fmt.Sprintf(
+		"[graph-builder orchestration] rollback kb_id=%s asset=%s version=%s",
+		kbId, asset, version))
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+}
+
+// ---------------------------------------------------------------------------
+// POST /kbs/{kbId}/publish — publish draft + deploy to Neo4j
+// ---------------------------------------------------------------------------
+
+func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+
+	// The published document is the current draft.
+	var loaded struct {
+		Nodes      []json.RawMessage `json:"nodes"`
+		Edges      []json.RawMessage `json:"edges"`
+		Document   json.RawMessage   `json:"document"`
+		Metadata   map[string]any    `json:"metadata"`
+		TemplateRef map[string]any   `json:"template_ref"`
+		IsStarter  bool              `json:"is_starter"`
+		LoadedFrom string            `json:"loaded_from"`
+	}
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/load?asset="+asset, nil, &loaded); err != nil {
+		_ = c.Error(apperrors.NewNotFoundError("no draft to publish: " + err.Error()))
+		return
+	}
+	if loaded.IsStarter || loaded.LoadedFrom != "draft" || (len(loaded.Nodes) == 0 && len(loaded.Edges) == 0) {
+		_ = c.Error(apperrors.NewConflictError("no draft available to publish for asset " + asset))
+		return
+	}
+	schema := h.gbLoadAssetSchema(ctx, asset)
+	document := gbNormalizeDocument(decodeLoadedDocument(loaded.Document, loaded.Metadata, loaded.TemplateRef, loaded.Nodes, loaded.Edges, schema), schema)
+
+	// Sync the normalized draft back to graph-builder before publishing: the
+	// release gate quality-scans the stored draft, and the digest alignment
+	// note on the upstream save requires the caller to sync, otherwise the
+	// scan runs against a stale source model and reports a false G02 drift.
+	// Saving first also makes the canvas show exactly what gets published.
+	var saved struct {
+		Saved bool `json:"saved"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/save", gin.H{
+		"asset":    asset,
+		"document": document,
+	}, &saved); err != nil {
+		if conflict := gbUpstreamConflict(err); conflict != nil {
+			_ = c.Error(conflict)
+			return
+		}
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	var pubRes struct {
+		PendingApproval bool `json:"pendingApproval"`
+		Request         struct {
+			ID string `json:"id"`
+		} `json:"request"`
+		Published *struct {
+			Version string `json:"version"`
+		} `json:"published"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/publish", gin.H{
+		"asset":    asset,
+		"document": document,
+		"note":     "WeKnora publish " + time.Now().UTC().Format(time.RFC3339),
+	}, &pubRes); err != nil {
+		// A release-gate rejection arrives as HTTP 409 ORG_GRAPH_RELEASE_GATE_
+		// BLOCKED with the blockers detail (code/message/topRules): surface it
+		// as 409 instead of a generic 500 so the frontend can render it.
+		if conflict := gbUpstreamConflict(err); conflict != nil {
+			_ = c.Error(conflict)
+			return
+		}
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	// Publish-approval gate: approve the pending request before deploying.
+	version := ""
+	if pubRes.Published != nil {
+		version = pubRes.Published.Version
+	}
+	if pubRes.PendingApproval && pubRes.Request.ID != "" {
+		var approveRes struct {
+			Published *struct {
+				Version string `json:"version"`
+			} `json:"published"`
+		}
+		if err := h.gbCall(ctx, http.MethodPost,
+			fmt.Sprintf("/api/org-graph/assets/%s/publish-requests/%s/approve", asset, pubRes.Request.ID),
+			gin.H{}, &approveRes); err != nil {
+			_ = c.Error(apperrors.NewInternalServerError("publish approval failed: " + err.Error()))
+			return
+		}
+		if approveRes.Published != nil {
+			version = approveRes.Published.Version
+		}
+	}
+	if version == "" {
+		_ = c.Error(apperrors.NewInternalServerError("publish did not return a version"))
+		return
+	}
+
+	// Deploy the published version to the remote Neo4j target.
+	var deployRes struct {
+		DeployID string `json:"deployId"`
+		Status   string `json:"status"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/deploy-graph", gin.H{
+		"asset":   asset,
+		"version": version,
+		"mode":    "full",
+		"targets": []string{"remote"},
+	}, &deployRes); err != nil {
+		_ = c.Error(apperrors.NewInternalServerError(fmt.Sprintf("publish %s ok, deploy failed: %v", version, err)))
+		return
+	}
+
+	deployStatus := deployRes.Status
+	if deployStatus == "" {
+		deployStatus = "started"
+	}
+	deadline := time.Now().Add(gbDeployPollBudget)
+	for deployStatus != "done" && deployStatus != "failed" && time.Now().Before(deadline) {
+		time.Sleep(gbDeployPollEvery)
+		var progress struct {
+			Status string         `json:"status"`
+			Steps  map[string]any `json:"steps"`
+		}
+		if err := h.gbCall(ctx, http.MethodGet,
+			fmt.Sprintf("/api/org-graph/deploy-progress?asset=%s&deployId=%s", asset, deployRes.DeployID), nil, &progress); err != nil {
+			deployStatus = "unknown: " + err.Error()
+			break
+		}
+		deployStatus = progress.Status
+	}
+
+	logger.Info(ctx, fmt.Sprintf(
+		"[graph-builder orchestration] publish done kb_id=%s asset=%s version=%s deploy_id=%s deploy_status=%s",
+		kbId, asset, version, deployRes.DeployID, deployStatus))
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"version":       version,
+			"asset":         asset,
+			"deploy_id":     deployRes.DeployID,
+			"deploy_status": deployStatus,
+			"neo4j_target":  "remote",
+		},
+	})
+}
+
+// decodeLoadedDocument rebuilds the graph document for the publish call. The
+// /load response returns nodes/edges/metadata/template_ref as separate fields,
+// while publish expects the full document envelope.
+func decodeLoadedDocument(raw json.RawMessage, metadata map[string]any, templateRef map[string]any, nodes, edges []json.RawMessage, schema *gbTemplateSchema) gin.H {
+	if len(raw) > 0 {
+		var doc gin.H
+		if err := json.Unmarshal(raw, &doc); err == nil && doc["nodes"] != nil {
+			return doc
+		}
+	}
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	if templateRef == nil {
+		templateRef = map[string]any{"template_id": schema.TemplateID, "template_version": schema.TemplateVersion}
+	}
+	return gin.H{
+		"template_ref": templateRef,
+		"metadata":     metadata,
+		"nodes":        nodes,
+		"edges":        edges,
+	}
+}
+
+// ---------------------------------------------------------------------------
+// minimal OOXML docx assembly (zip + [Content_Types] + rels + document.xml)
+// ---------------------------------------------------------------------------
+
+func buildMinimalDocx(text string) ([]byte, error) {
+	buf := &bytes.Buffer{}
+	zw := zip.NewWriter(buf)
+
+	contentTypes := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`
+	rels := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`
+
+	var doc bytes.Buffer
+	doc.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`)
+	doc.WriteString(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`)
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimRight(line, "\r")
+		doc.WriteString(`<w:p><w:r><w:t xml:space="preserve">`)
+		doc.WriteString(html.EscapeString(line))
+		doc.WriteString(`</w:t></w:r></w:p>`)
+	}
+	doc.WriteString(`</w:body></w:document>`)
+
+	files := []struct{ name, content string }{
+		{"[Content_Types].xml", contentTypes},
+		{"_rels/.rels", rels},
+		{"word/document.xml", doc.String()},
+	}
+	for _, f := range files {
+		w, err := zw.Create(f.name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := w.Write([]byte(f.content)); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// uniqueStrings preserves order while dropping duplicates and blanks.
+func uniqueStrings(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}

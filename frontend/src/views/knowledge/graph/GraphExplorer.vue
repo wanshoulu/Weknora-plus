@@ -1,0 +1,1156 @@
+<template>
+  <div class="graph-explorer">
+    <div class="graph-explorer__toolbar">
+      <t-select v-model="layoutMode" size="small" class="graph-explorer__layout" @change="applyLayout">
+        <t-option value="force" :label="t('knowledgeEditor.graphExplorer.layoutForce')" />
+        <t-option value="hierarchical" :label="t('knowledgeEditor.graphExplorer.layoutHierarchical')" />
+      </t-select>
+      <t-input
+        v-model="searchText"
+        size="small"
+        clearable
+        class="graph-explorer__search"
+        :placeholder="t('knowledgeEditor.graphExplorer.searchPlaceholder')"
+        @clear="onSearch"
+        @enter="onSearch"
+      >
+        <template #prefixIcon><t-icon name="search" /></template>
+      </t-input>
+      <t-tooltip :content="t('knowledgeEditor.graphExplorer.fitView')">
+        <t-button variant="text" size="small" @click="fit">
+          <template #icon><t-icon name="fullscreen-2" /></template>
+        </t-button>
+      </t-tooltip>
+      <span class="graph-explorer__stat">
+        {{ t('knowledgeEditor.graphExplorer.statNodes', { n: nodeCount }) }}
+        ·
+        {{ t('knowledgeEditor.graphExplorer.statEdges', { n: edgeCount }) }}
+      </span>
+      <t-tooltip
+        v-if="graphMeta.version"
+        :content="t('knowledgeEditor.graphExplorer.readonlyTip')"
+      >
+        <t-tag size="small" variant="outline" class="graph-explorer__version">
+          {{ t('knowledgeEditor.graphExplorer.versionLabel') }} {{ graphMeta.version }}
+          · {{ graphMeta.status === 'published'
+            ? t('knowledgeEditor.graphExplorer.statusPublished')
+            : t('knowledgeEditor.graphExplorer.statusDraft') }}
+        </t-tag>
+      </t-tooltip>
+      <t-tooltip :content="t('knowledgeEditor.graphExplorer.demoTip')">
+        <t-tag v-if="demoMode" size="small" theme="warning" variant="light">
+          {{ t('knowledgeEditor.graphExplorer.demoBadge') }}
+        </t-tag>
+      </t-tooltip>
+      <!-- 画布编辑组：仅草稿状态（非演示数据）开放，保存时全量取画布数据 -->
+      <template v-if="canEditCanvas">
+        <t-divider layout="vertical" class="graph-explorer__divider" />
+        <t-tooltip
+          :content="editMode
+            ? t('knowledgeEditor.graphExplorer.editOnTip')
+            : t('knowledgeEditor.graphExplorer.editOffTip')"
+        >
+          <t-button
+            variant="text"
+            size="small"
+            :theme="editMode ? 'primary' : 'default'"
+            @click="toggleEdit"
+          >
+            <template #icon><t-icon name="edit-1" /></template>
+            {{ t('knowledgeEditor.graphExplorer.editToggle') }}
+          </t-button>
+        </t-tooltip>
+        <t-tooltip :content="t('knowledgeEditor.graphExplorer.connectTip')">
+          <t-button
+            variant="text"
+            size="small"
+            :disabled="!editMode"
+            :theme="connectMode ? 'primary' : 'default'"
+            @click="toggleConnect"
+          >
+            <template #icon><t-icon name="link" /></template>
+            {{ t('knowledgeEditor.graphExplorer.connectToggle') }}
+          </t-button>
+        </t-tooltip>
+        <t-tooltip :content="t('knowledgeEditor.graphExplorer.undoTip')">
+          <t-button variant="text" size="small" :disabled="!editMode" @click="undoEdit">
+            <template #icon><t-icon name="swap-left" /></template>
+          </t-button>
+        </t-tooltip>
+        <t-tooltip :content="t('knowledgeEditor.graphExplorer.redoTip')">
+          <t-button variant="text" size="small" :disabled="!editMode" @click="redoEdit">
+            <template #icon><t-icon name="swap-right" /></template>
+          </t-button>
+        </t-tooltip>
+        <t-button
+          variant="text"
+          size="small"
+          :theme="dirty ? 'warning' : 'default'"
+          :loading="savingDraft"
+          @click="saveDraft"
+        >
+          <template #icon><t-icon name="save" /></template>
+          {{ t('knowledgeEditor.graphExplorer.saveDraft') }}
+        </t-button>
+        <t-tag v-if="dirty" size="small" theme="warning" variant="light">
+          {{ t('knowledgeEditor.graphExplorer.unsavedBadge') }}
+        </t-tag>
+      </template>
+      <t-button theme="primary" size="small" class="graph-explorer__build" @click="openBuildDrawer">
+        <template #icon><t-icon name="add" /></template>
+        {{ t('knowledgeEditor.graphExplorer.buildButton') }}
+      </t-button>
+    </div>
+
+    <div class="graph-explorer__canvas">
+      <iframe
+        ref="canvasFrame"
+        class="graph-explorer__frame"
+        :src="canvasUrl"
+        :title="t('knowledgeEditor.graphExplorer.tabGraph')"
+      />
+      <!-- 加载失败占位：任何环节出错都不允许画布静默空白 -->
+      <div v-if="loadError" class="graph-explorer__load-error">
+        <t-icon name="error-circle" size="28px" />
+        <p class="graph-explorer__load-error-text">{{ loadError }}</p>
+        <t-button size="small" variant="outline" @click="loadGraph">
+          <template #icon><t-icon name="refresh" /></template>
+          {{ t('knowledgeEditor.graphExplorer.retryLoad') }}
+        </t-button>
+      </div>
+      <div v-if="selectedNode" class="graph-explorer__detail">
+        <div class="graph-explorer__detail-head">
+          <span class="graph-explorer__detail-dot" :style="{ background: nodeColor(selectedNode.type) }" />
+          <span class="graph-explorer__detail-name">{{ selectedNode.name }}</span>
+          <t-tag size="small" variant="light">{{ nodeTypeLabel(selectedNode.type) }}</t-tag>
+          <button type="button" class="graph-explorer__detail-close" @click="selectedNode = null">
+            <t-icon name="close" size="14px" />
+          </button>
+        </div>
+        <p v-if="selectedNode.description" class="graph-explorer__detail-desc">{{ selectedNode.description }}</p>
+        <p class="graph-explorer__detail-meta">
+          {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
+        </p>
+      </div>
+    </div>
+
+    <!-- 构建图谱抽屉：选文档 → 选模板 → 本地模拟抽取 → 结果摘要 -->
+    <t-drawer
+      v-model:visible="buildDrawerVisible"
+      :header="t('knowledgeEditor.graphExplorer.buildTitle')"
+      size="520px"
+      :footer="null"
+      :close-btn="true"
+    >
+      <t-steps :current="buildStage" readonly class="graph-explorer__steps">
+        <t-step-item :title="t('knowledgeEditor.graphExplorer.stepSetup')" />
+        <t-step-item :title="t('knowledgeEditor.graphExplorer.stepBuild')" />
+        <t-step-item :title="t('knowledgeEditor.graphExplorer.stepDone')" />
+      </t-steps>
+
+      <template v-if="buildStage === 0">
+        <div class="graph-explorer__section">
+          <p class="graph-explorer__section-title">
+            {{ t('knowledgeEditor.graphExplorer.docsHint') }}
+            <t-tag
+              v-if="gbConnected"
+              size="small"
+              theme="success"
+              variant="light-outline"
+              class="graph-explorer__connected-badge"
+            >
+              {{ t('knowledgeEditor.graphExplorer.connectedBadge') }}
+            </t-tag>
+          </p>
+          <t-checkbox-group v-model="selectedDocIds" class="graph-explorer__docs">
+            <t-loading :loading="docsLoading" size="small" class="graph-explorer__docs-loading">
+              <t-checkbox v-for="doc in kbDocuments" :key="doc.id" :value="doc.id" :label="doc.name" />
+            </t-loading>
+          </t-checkbox-group>
+          <p v-if="!docsLoading && kbDocuments.length === 0" class="graph-explorer__empty">
+            {{ t('knowledgeEditor.graphExplorer.docsEmpty') }}
+          </p>
+        </div>
+        <div class="graph-explorer__section">
+          <p class="graph-explorer__section-title">{{ t('knowledgeEditor.graphExplorer.templateHint') }}</p>
+          <t-radio-group v-model="selectedTemplateId" class="graph-explorer__templates">
+            <t-radio
+              v-for="tpl in templates"
+              :key="tpl.key"
+              :value="tpl.key"
+              :disabled="templateLocked"
+              class="graph-explorer__template"
+              :title="templateLocked
+                ? t('knowledgeEditor.graphExplorer.templateLockedTip')
+                : templateDesc(tpl)"
+            >
+              <div class="graph-explorer__template-body">
+                <span class="graph-explorer__template-name">{{ templateLabel(tpl) }}</span>
+                <span class="graph-explorer__template-desc">{{ templateDesc(tpl) }}</span>
+              </div>
+            </t-radio>
+          </t-radio-group>
+          <p v-if="templateLocked" class="graph-explorer__template-locked">
+            {{ t('knowledgeEditor.graphExplorer.templateLockedTip') }}
+          </p>
+        </div>
+        <t-button
+          theme="primary"
+          size="medium"
+          class="graph-explorer__start"
+          :disabled="selectedDocIds.length === 0 || !selectedTemplateId"
+          @click="startBuild"
+        >
+          {{ t('knowledgeEditor.graphExplorer.startBuild') }}
+        </t-button>
+      </template>
+
+      <template v-else-if="buildStage === 1">
+        <div class="graph-explorer__progress">
+          <t-progress :percentage="buildPercent" theme="plump" :status="buildPercent >= 100 ? 'success' : 'active'" />
+          <p class="graph-explorer__progress-text">{{ buildPhaseText }}</p>
+          <p class="graph-explorer__progress-hint">
+            {{ t(gbConnected ? 'knowledgeEditor.graphExplorer.buildingHintReal' : 'knowledgeEditor.graphExplorer.buildingHint') }}
+          </p>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="graph-explorer__result">
+          <p class="graph-explorer__result-title">{{ t('knowledgeEditor.graphExplorer.resultTitle') }}</p>
+          <div class="graph-explorer__result-nums">
+            <div class="graph-explorer__result-num">
+              <span class="graph-explorer__result-value">{{ buildVersion?.node_count }}</span>
+              <span class="graph-explorer__result-label">{{ t('knowledgeEditor.graphExplorer.resultEntities') }}</span>
+            </div>
+            <div class="graph-explorer__result-num">
+              <span class="graph-explorer__result-value">{{ buildVersion?.edge_count }}</span>
+              <span class="graph-explorer__result-label">{{ t('knowledgeEditor.graphExplorer.resultRelations') }}</span>
+            </div>
+          </div>
+          <p v-if="buildVersion" class="graph-explorer__result-version">
+            {{ t('knowledgeEditor.graphExplorer.resultVersionLine', { version: buildVersion.version }) }}
+          </p>
+          <p class="graph-explorer__section-title">{{ t('knowledgeEditor.graphExplorer.resultGroups') }}</p>
+          <div class="graph-explorer__result-groups">
+            <t-tag
+              v-for="group in buildReport?.groups || []"
+              :key="group.name"
+              size="small"
+              variant="light"
+              class="graph-explorer__group-tag"
+            >
+              {{ group.name }} {{ group.count }}
+            </t-tag>
+          </div>
+          <p class="graph-explorer__publish-note">
+            <t-icon name="info-circle" size="14px" />
+            {{ t(realBuildOk ? 'knowledgeEditor.graphExplorer.publishNoteReal' : 'knowledgeEditor.graphExplorer.publishNote') }}
+          </p>
+          <t-button theme="primary" size="medium" block @click="refreshAfterBuild">
+            {{ t('knowledgeEditor.graphExplorer.refreshGraph') }}
+          </t-button>
+        </div>
+      </template>
+    </t-drawer>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { MessagePlugin } from 'tdesign-vue-next';
+import { useI18n } from 'vue-i18n';
+import { listKnowledgeFiles } from '@/api/knowledge-base';
+import {
+  fetchGraphDocument,
+  fetchGraphTemplates,
+  fetchAssetTemplate,
+  realBuildGraph,
+  saveGraphDraft,
+  type GraphDocument,
+  type GraphMeta,
+  type GraphTemplate,
+  type GraphVersion,
+} from '@/api/graph-builder';
+import {
+  demoBuildReport,
+  demoGraphDocument,
+  demoGraphTemplates,
+  demoSessionBuildDocument,
+  getSessionBuildVersion,
+  registerRealBuild,
+  registerSessionBuild,
+} from '@/api/graph-builder/mock';
+import { useGraphCanvas } from './useGraphCanvas';
+
+const props = defineProps<{ knowledgeBaseId: string }>();
+const { t, te } = useI18n();
+
+const canvasUrl = `${import.meta.env.BASE_URL}tools/graph-intent-visual.html?embed=1`;
+const canvasFrame = ref<HTMLIFrameElement | null>(null);
+const { frameReady, post, onCanvasMessage } = useGraphCanvas(canvasFrame);
+
+const demoMode = ref(false);
+const graphDoc = ref<GraphDocument | null>(null);
+const graphMeta = ref<GraphMeta>({});
+// 加载失败占位：fetch 失败且演示数据也渲染失败、或画布渲染报错时置位
+const loadError = ref('');
+const layoutMode = ref<'force' | 'hierarchical'>('force');
+const searchText = ref('');
+const selectedNode = ref<{ id: string; name: string; type: string; description?: string } | null>(null);
+
+const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
+const edgeCount = computed(() => graphDoc.value?.edges.length || 0);
+
+/* ---------- 画布编辑（仅草稿状态开放）：编辑/连线/撤销/重做/保存草稿 ---------- */
+const emit = defineEmits<{ (e: 'graph-saved'): void }>();
+
+const editMode = ref(false);
+const connectMode = ref(false);
+const dirty = ref(false);
+const savingDraft = ref(false);
+const canEditCanvas = computed(() => !demoMode.value && graphMeta.value.status === 'draft');
+
+const toggleEdit = () => {
+  const next = !editMode.value;
+  editMode.value = next;
+  if (!next && connectMode.value) {
+    connectMode.value = false;
+    post({ type: 'setConnectMode', enabled: false });
+  }
+  post({ type: 'setReadOnly', enabled: !next });
+};
+
+const toggleConnect = () => {
+  const next = !connectMode.value;
+  connectMode.value = next;
+  post({ type: 'setConnectMode', enabled: next });
+};
+
+const undoEdit = () => {
+  if (post({ type: 'undo' })) dirty.value = true;
+};
+
+const redoEdit = () => {
+  if (post({ type: 'redo' })) dirty.value = true;
+};
+
+/* ---------- 实体类型配色 / 文案 ----------
+ * 配色优先取资产模板快照（node_types[].style.color，模板驱动渲染），
+ * 取不到时回退到这份金融演示默认色，最后落到默认蓝。 */
+const TYPE_COLORS: Record<string, string> = {
+  product: '#1667d9',
+  share_class: '#4a9dff',
+  fee_rate: '#d29922',
+  redeem_rule: '#e07b39',
+  trade_rule: '#8957e5',
+  custodian: '#0f9d8c',
+  sales_org: '#d9559e',
+  risk_level: '#d54941',
+  benchmark: '#8c8c8c',
+  manager: '#2ba471',
+  person: '#2ba471',
+  organization: '#1667d9',
+  concept: '#8957e5',
+  event: '#d29922',
+  ROOT: '#7b5af5',
+  DOMAIN: '#2ba471',
+  CATEGORY: '#1667d9',
+  LEAF: '#4a9dff',
+};
+// 资产模板快照派生的类型样式/标签（含中文 label），loadGraph 成功后填充
+const assetTypeStyle = reactive<Record<string, { color?: string; label?: string }>>({});
+const nodeColor = (type?: string) => assetTypeStyle[type || '']?.color || TYPE_COLORS[type || ''] || '#4a9dff';
+
+const nodeTypeLabel = (type?: string) => {
+  const styled = assetTypeStyle[type || ''];
+  if (styled?.label) return styled.label;
+  const key = `knowledgeEditor.graphExplorer.nodeTypes.${type}`;
+  return te(key) ? t(key) : (type || '');
+};
+
+const nodeDegree = (id: string) =>
+  graphDoc.value?.edges.filter(e => e.source === id || e.target === id).length || 0;
+
+/* ---------- GraphDocument → 画布 payload ----------
+ * 对 /graph 响应做全量防御：过滤非法/重复节点、悬空边，缺失字段给默认值，
+ * 避免 undefined 进入画布导致渲染失败或画布空白。 */
+const toCanvasPayload = (doc: GraphDocument) => {
+  const rawNodes = Array.isArray(doc?.nodes) ? doc.nodes : [];
+  const rawEdges = Array.isArray(doc?.edges) ? doc.edges : [];
+  const seenIds = new Set<string>();
+  const nodes = rawNodes
+    .filter((n: any) => n && typeof n === 'object' && n.id !== undefined && n.id !== null && String(n.id) !== '')
+    .filter((n: any) => {
+      const id = String(n.id);
+      if (seenIds.has(id)) return false; // vis-network 重复 id 会抛错
+      seenIds.add(id);
+      return true;
+    })
+    .map(n => ({
+      id: String(n.id),
+      label: String(n.name ?? n.id ?? ''),
+      fullLabel: String(n.name ?? n.id ?? ''),
+      nodeType: String(n.type ?? ''),
+      domain: nodeTypeLabel(String(n.type ?? '')),
+      color: {
+        background: nodeColor(String(n.type ?? '')),
+        border: nodeColor(String(n.type ?? '')),
+        highlight: { background: nodeColor(String(n.type ?? '')), border: '#1f2329' },
+        hover: { background: nodeColor(String(n.type ?? '')), border: '#1f2329' },
+      },
+      size: 20,
+      font: { color: '#1f2329', size: 12, face: 'inherit' },
+      title: String(n.description || n.name || n.id || ''),
+      // 原始属性随画布节点透传，保存草稿时全量带回，避免二次归一化丢字段
+      props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
+    }));
+  const edges = rawEdges
+    .filter((e: any) => e && typeof e === 'object'
+      && e.source !== undefined && e.source !== null && String(e.source) !== ''
+      && e.target !== undefined && e.target !== null && String(e.target) !== ''
+      && seenIds.has(String(e.source)) && seenIds.has(String(e.target)))
+    .map(e => ({
+      id: String(e.id ?? `${e.source}->${e.target}`),
+      from: String(e.source),
+      to: String(e.target),
+      label: String(e.type ?? 'related_to'),
+      font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
+      arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+    }));
+  return {
+    summary: { nodeCount: nodes.length, edgeCount: edges.length },
+    graph: { nodes, edges },
+  };
+};
+
+let pendingPayload: Record<string, unknown> | null = null;
+const sendGraph = (doc: GraphDocument | null) => {
+  if (!doc) return;
+  try {
+    const payload = toCanvasPayload(doc);
+    const ok = post({ type: 'loadGraph', payload });
+    if (!ok) pendingPayload = { type: 'loadGraph', payload };
+    post({ type: 'setReadOnly', enabled: true });
+  } catch (error) {
+    // 映射/投递异常：给出可见错误态而不是静默空白
+    console.error('[GraphExplorer] sendGraph failed:', error);
+    loadError.value = t('knowledgeEditor.graphExplorer.loadFailed');
+  }
+};
+
+watch(frameReady, ready => {
+  if (ready && pendingPayload) {
+    post(pendingPayload);
+    pendingPayload = null;
+    post({ type: 'setReadOnly', enabled: true });
+  }
+});
+
+onCanvasMessage(msg => {
+  if (msg.type === 'nodeSelected' && msg.nodeData) {
+    const data = msg.nodeData as { id: string; label?: string; nodeType?: string; title?: string };
+    const source = graphDoc.value?.nodes.find(n => n.id === data.id);
+    selectedNode.value = {
+      id: data.id,
+      name: source?.name || data.label || data.id,
+      type: source?.type || data.nodeType || '',
+      description: source?.description,
+    };
+  } else if (msg.type === 'connectRequest' && editMode.value && connectMode.value) {
+    // 连线模式：iframe 只上报请求，父页按默认关系类型回写画布；
+    // 编辑期间不逐条记账，保存草稿时 getData 全量取
+    const source = String(msg.source || '');
+    const target = String(msg.target || '');
+    if (source && target && source !== target) {
+      post({
+        type: 'addEdge',
+        edge: {
+          id: `edge-edit-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`,
+          from: source,
+          to: target,
+          label: 'related_to',
+          font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
+          arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+        },
+      });
+      dirty.value = true;
+    }
+  } else if (msg.type === 'dragEnd') {
+    // 拖拽等画布变动只标脏（保存按钮高亮），不逐条记账
+    dirty.value = true;
+  } else if (msg.type === 'graphError') {
+    // iframe 渲染 loadGraph 载荷失败：展示错误占位而非空白画布
+    console.error('[GraphExplorer] canvas render failed:', (msg as any)?.error);
+    loadError.value = t('knowledgeEditor.graphExplorer.loadFailed');
+  } else if (msg.type === 'graphData') {
+    const resolve = pendingCanvasData;
+    if (resolve) {
+      pendingCanvasData = null;
+      resolve({
+        nodes: Array.isArray(msg.nodes) ? (msg.nodes as CanvasNode[]) : [],
+        edges: Array.isArray(msg.edges) ? (msg.edges as CanvasEdge[]) : [],
+      });
+    }
+  }
+});
+
+/* ---------- 数据加载：真实 API 优先，失败回退演示数据 ---------- */
+const loadGraph = async () => {
+  loadError.value = '';
+  pendingPayload = null;
+  try {
+    let doc: GraphDocument;
+    try {
+      doc = await fetchGraphDocument(props.knowledgeBaseId);
+      demoMode.value = false;
+    } catch (fetchError) {
+      // graph-builder 服务未部署或图谱尚未构建（404）：回退内置演示数据。
+      // 会话内模拟构建过则展示构建版本（与版本列表同一来源），否则回 v0.1.0。
+      console.error('[GraphExplorer] fetch graph failed, fallback to demo data:', fetchError);
+      doc = getSessionBuildVersion() ? demoSessionBuildDocument() : demoGraphDocument('v1');
+      demoMode.value = true;
+    }
+    if (!doc || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) {
+      throw new Error('invalid graph document payload');
+    }
+    graphDoc.value = doc;
+    graphMeta.value = doc.meta || {};
+    // 新图载入：退出编辑态并清除脏标记（画布默认只读）
+    editMode.value = false;
+    connectMode.value = false;
+    dirty.value = false;
+    // 按资产模板快照派生节点配色/文案（失败回退内置默认色，不阻断渲染）
+    if (doc.meta?.asset && !demoMode.value) {
+      fetchAssetTemplate(doc.meta.asset)
+        .then(tpl => {
+          for (const nt of tpl.node_types) {
+            assetTypeStyle[nt.type] = {
+              color: nt.style?.color || assetTypeStyle[nt.type]?.color,
+              label: nt.label || assetTypeStyle[nt.type]?.label,
+            };
+          }
+          sendGraph(doc);
+        })
+        .catch(() => {/* 保持默认配色 */});
+    }
+    sendGraph(doc);
+  } catch (error) {
+    // 整条加载链兜底：映射/投递任一异常都以错误占位呈现，画布不再静默空白
+    console.error('[GraphExplorer] loadGraph failed:', error);
+    loadError.value = t('knowledgeEditor.graphExplorer.loadFailed');
+  }
+};
+
+const applyLayout = () => {
+  post({ type: 'setLayout', mode: layoutMode.value });
+};
+
+const fit = () => post({ type: 'fitView' });
+
+/* ---------- 保存草稿：向 iframe 取全量画布数据 → POST /save-draft ---------- */
+interface CanvasNode {
+  id: string;
+  label?: string;
+  fullLabel?: string;
+  nodeType?: string;
+  title?: string;
+  props?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+interface CanvasEdge {
+  id?: string;
+  from?: string;
+  to?: string;
+  label?: string;
+  [key: string]: unknown;
+}
+
+let pendingCanvasData: ((v: { nodes: CanvasNode[]; edges: CanvasEdge[] } | null) => void) | null = null;
+
+const requestCanvasData = () =>
+  new Promise<{ nodes: CanvasNode[]; edges: CanvasEdge[] } | null>(resolve => {
+    pendingCanvasData = resolve;
+    if (!post({ type: 'getData' })) {
+      pendingCanvasData = null;
+      resolve(null);
+      return;
+    }
+    // iframe 未应答（未握手/未加载/已卸载）时超时兜底：3s 无响应视为握手失败
+    window.setTimeout(() => {
+      if (pendingCanvasData === resolve) {
+        pendingCanvasData = null;
+        resolve(null);
+      }
+    }, 3000);
+  });
+
+/** 画布节点 → GraphDocument 线格式（props 原样带回，还原草稿时不丢模板字段） */
+const canvasToDocument = (nodes: CanvasNode[], edges: CanvasEdge[]) => ({
+  nodes: nodes.map(n => ({
+    id: String(n.id),
+    type: String(n.nodeType || 'LEAF'),
+    name: String(n.fullLabel || n.label || n.id),
+    description:
+      typeof n.title === 'string' && n.title && n.title !== (n.fullLabel || n.label || n.id)
+        ? n.title
+        : '',
+    props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
+  })),
+  edges: edges.map(e => ({
+    id: String(e.id || `edge-${e.from}-${e.to}`),
+    type: String(e.label || 'related_to'),
+    source: String(e.from || ''),
+    target: String(e.to || ''),
+  })),
+});
+
+const saveDraft = async () => {
+  if (savingDraft.value || !graphDoc.value) return;
+  savingDraft.value = true;
+  try {
+    const got = await requestCanvasData();
+    // 空保存防护：iframe 未握手/加载失败（null）或画布 0 节点 0 边时，
+    // 一律禁止调 POST /save-draft，防止把非空草稿清空
+    if (!got || (got.nodes.length === 0 && got.edges.length === 0)) {
+      console.error('[GraphExplorer] saveDraft blocked: canvas data is empty', {
+        handshakeFailed: !got,
+        draftNodes: graphDoc.value?.nodes.length ?? 0,
+        draftEdges: graphDoc.value?.edges.length ?? 0,
+      });
+      MessagePlugin.warning(t('knowledgeEditor.graphExplorer.canvasEmptyNotSaved'));
+      return;
+    }
+    const doc = canvasToDocument(got.nodes, got.edges);
+    const res = await saveGraphDraft(props.knowledgeBaseId, doc);
+    dirty.value = false;
+    MessagePlugin.success(
+      t('knowledgeEditor.graphExplorer.saveDraftSuccess', { n: res.nodes, m: res.edges }),
+    );
+    emit('graph-saved');
+    // 保存会把上一版草稿归档：静默重拉版本头（version +1），不重绘画布以保留编辑现场
+    try {
+      const fresh = await fetchGraphDocument(props.knowledgeBaseId);
+      if (!demoMode.value) graphMeta.value = fresh.meta;
+    } catch {
+      /* 保留原版本头 */
+    }
+  } catch (error) {
+    const detail = (error as { message?: string })?.message || String(error);
+    MessagePlugin.error(`${t('knowledgeEditor.graphExplorer.saveDraftFailed')}${detail ? `: ${detail}` : ''}`);
+  } finally {
+    savingDraft.value = false;
+  }
+};
+
+defineExpose({ reload: loadGraph });
+
+/* ---------- 搜索高亮 ---------- */
+const matchedIds = computed(() => {
+  const q = searchText.value.trim().toLowerCase();
+  if (!q || !graphDoc.value) return [];
+  return graphDoc.value.nodes
+    .filter(n => n.name.toLowerCase().includes(q) || (n.description || '').toLowerCase().includes(q))
+    .map(n => n.id);
+});
+
+const onSearch = () => {
+  if (matchedIds.value.length === 0) {
+    post({ type: 'clearHighlights' });
+    return;
+  }
+  post({
+    type: 'highlightElements',
+    nodes: matchedIds.value.map(id => ({ id, color: '#ed7b2f', borderWidth: 4 })),
+    edges: [],
+  });
+};
+
+watch(matchedIds, onSearch);
+
+/* ---------- 构建抽屉 ---------- */
+const buildDrawerVisible = ref(false);
+const buildStage = ref(0);
+const kbDocuments = ref<Array<{ id: string; name: string }>>([]);
+const docsLoading = ref(false);
+const selectedDocIds = ref<string[]>([]);
+const templates = ref<GraphTemplate[]>([]);
+const selectedTemplateId = ref('');
+const buildPercent = ref(0);
+const buildReport = ref<Awaited<ReturnType<typeof demoBuildReport>> | null>(null);
+// 完成页摘要与版本行读 registerSessionBuild 返回的会话版本（与画布/版本列表同一数据源）
+const buildVersion = ref<GraphVersion | null>(null);
+// graph-builder 探活：templates 请求 200 即视为接入，构建走真实链路
+const gbConnected = ref(false);
+// 最近一次构建是否走了真实链路（决定完成页文案与画布刷新来源）
+const realBuildOk = ref(false);
+let buildTimer: ReturnType<typeof setInterval> | null = null;
+
+const templateLabel = (tpl: GraphTemplate) => tpl.name || tpl.key;
+const templateDesc = (tpl: GraphTemplate) => tpl.description || '';
+
+// 资产已注册（图谱至少构建过一次）后模板随资产固化：radio 锁定，
+// 选中项强制对齐资产模板快照对应的模板。
+const templateLocked = computed(() => !!graphMeta.value?.asset);
+
+const alignTemplateToAsset = async () => {
+  const asset = graphMeta.value?.asset;
+  if (!asset) return;
+  try {
+    const tpl = await fetchAssetTemplate(asset);
+    // 资产快照只带 template_id，映射回模板库 key 选中
+    if (tpl.node_types?.length) {
+      for (const nt of tpl.node_types) {
+        assetTypeStyle[nt.type] = {
+          color: nt.style?.color || assetTypeStyle[nt.type]?.color,
+          label: nt.label || assetTypeStyle[nt.type]?.label,
+        };
+      }
+    }
+    if (templates.value.length === 0) {
+      try {
+        templates.value = await fetchGraphTemplates();
+        gbConnected.value = true;
+      } catch {
+        templates.value = demoGraphTemplates;
+        gbConnected.value = false;
+      }
+    }
+    const bound = templates.value.find(tplx => tplx.id === tpl.template_id);
+    if (bound) selectedTemplateId.value = bound.key;
+  } catch {
+    // 资产模板拉取失败：保持模板列表默认选中，配色走 TYPE_COLORS 回退
+  }
+};
+
+let assetTemplateAligned = false;
+
+const openBuildDrawer = async () => {
+  buildDrawerVisible.value = true;
+  if (buildStage.value === 0 && kbDocuments.value.length === 0) {
+    docsLoading.value = true;
+    try {
+      const res: any = await listKnowledgeFiles(props.knowledgeBaseId, { page: 1, page_size: 100 });
+      const items: any[] = res?.data || [];
+      kbDocuments.value = items.map(k => ({
+        id: k.id,
+        name: k.file_name || k.title || k.name || k.id,
+      }));
+    } catch {
+      MessagePlugin.error(t('knowledgeEditor.graphExplorer.docsLoadFailed'));
+    } finally {
+      docsLoading.value = false;
+    }
+  }
+  if (templates.value.length === 0) {
+    try {
+      templates.value = await fetchGraphTemplates();
+      // 探活成功：graph-builder 已接入，构建抽屉走真实链路
+      gbConnected.value = true;
+    } catch {
+      templates.value = demoGraphTemplates;
+      gbConnected.value = false;
+    }
+    if (!selectedTemplateId.value) selectedTemplateId.value = templates.value[0]?.key || '';
+  }
+  // 已建图：拉资产模板快照，锁定选中项并对齐画布配色
+  if (templateLocked.value && !assetTemplateAligned) {
+    assetTemplateAligned = true;
+    await alignTemplateToAsset();
+  }
+};
+
+const BUILD_PHASE_KEYS = [
+  'buildingParse',
+  'buildingExtract',
+  'buildingLink',
+  'buildingPersist',
+] as const;
+
+const realBuildPending = ref(false);
+
+const buildPhaseText = computed(() => {
+  const idx = Math.min(
+    BUILD_PHASE_KEYS.length - 1,
+    Math.floor((buildPercent.value / 100) * BUILD_PHASE_KEYS.length),
+  );
+  const key =
+    idx === BUILD_PHASE_KEYS.length - 1 && gbConnected.value && realBuildPending.value
+      ? 'knowledgeEditor.graphExplorer.buildingPersistReal'
+      : `knowledgeEditor.graphExplorer.${BUILD_PHASE_KEYS[idx]}`;
+  return t(key);
+});
+
+/** 模拟构建：本地 8-15 秒抽取进度（真实链路失败时回退此路径） */
+const simulateMockBuild = () => {
+  // 预览版：本地模拟 8-15 秒抽取进度（接入 graph-builder 后替换为真实任务轮询）
+  const totalMs = 8000 + Math.random() * 7000;
+  const startedAt = Date.now();
+  if (buildTimer) clearInterval(buildTimer);
+  buildTimer = setInterval(() => {
+    const pct = Math.min(100, Math.round(((Date.now() - startedAt) / totalMs) * 100));
+    buildPercent.value = pct;
+    if (pct >= 100) {
+      if (buildTimer) clearInterval(buildTimer);
+      buildTimer = null;
+      realBuildPending.value = false;
+      buildReport.value = demoBuildReport(selectedDocIds.value.length, selectedTemplateId.value);
+      // 注册会话构建版本：画布版本头、版本列表与完成页摘要读同一来源（mock.ts 模块级状态）
+      buildVersion.value = registerSessionBuild(selectedDocIds.value.length);
+      buildStage.value = 2;
+    }
+  }, 120);
+};
+
+const startBuild = () => {
+  if (selectedDocIds.value.length === 0 || !selectedTemplateId.value) {
+    MessagePlugin.warning(t('knowledgeEditor.graphExplorer.needDocs'));
+    return;
+  }
+  buildStage.value = 1;
+  buildPercent.value = 0;
+  realBuildOk.value = false;
+  if (!gbConnected.value) {
+    simulateMockBuild();
+    return;
+  }
+  // 真实链路：后端同步执行解析 → LLM 抽取 → 保存草稿（耗时与文档量成正比）。
+  // 动画 12s 内推进到 92% 并停在“生成图谱”阶段，等待真实结果返回。
+  realBuildPending.value = true;
+  const startedAt = Date.now();
+  if (buildTimer) clearInterval(buildTimer);
+  buildTimer = setInterval(() => {
+    const pct = Math.min(92, Math.round(((Date.now() - startedAt) / 12000) * 92));
+    buildPercent.value = pct;
+  }, 120);
+  // 模板 key 随构建请求带给后端：仅首次建图（资产未注册）时生效，
+  // 后端校验模板存在并落库绑定；已建图时后端会忽略该参数（模板已随资产固化）。
+  realBuildGraph(props.knowledgeBaseId, selectedDocIds.value, selectedTemplateId.value)
+    .then(result => {
+      if (buildTimer) clearInterval(buildTimer);
+      buildTimer = null;
+      realBuildPending.value = false;
+      realBuildOk.value = true;
+      buildPercent.value = 100;
+      buildReport.value = { documents: selectedDocIds.value.length, groups: [] } as Awaited<
+        ReturnType<typeof demoBuildReport>
+      >;
+      // 用真实实体/关系数与后端 version_hint 注册版本行（sessionBuildVersion 机制）
+      buildVersion.value = registerRealBuild(result.version_hint, result.entity_count, result.relation_count);
+      buildStage.value = 2;
+    })
+    .catch(error => {
+      // 真实链路失败：透传 graph-builder 错误原文，并回退本地模拟（完成页保留旧文案）
+      if (buildTimer) clearInterval(buildTimer);
+      buildTimer = null;
+      realBuildPending.value = false;
+      const detail = (error as { message?: string })?.message || String(error);
+      MessagePlugin.error(`${t('knowledgeEditor.graphExplorer.buildFailed')}: ${detail}`);
+      simulateMockBuild();
+    });
+};
+
+const refreshAfterBuild = () => {
+  buildDrawerVisible.value = false;
+  // toast 版本号来自本次构建注册的会话版本（真实链路为后端返回的 version_hint）
+  const doneVersion = buildVersion.value?.version || 'v0.1.0';
+  if (realBuildOk.value) {
+    // 真实构建：草稿已保存到 graph-builder，直接从后端拉真实图数据渲染
+    loadGraph();
+    MessagePlugin.success(t('knowledgeEditor.graphExplorer.buildDoneMsg', { version: doneVersion }));
+    return;
+  }
+  // 会话构建版本对应的画布数据（demo v2 数据，与结果摘要 32/47 一致）
+  const next = demoSessionBuildDocument();
+  graphDoc.value = next;
+  graphMeta.value = next.meta;
+  demoMode.value = true;
+  editMode.value = false;
+  connectMode.value = false;
+  dirty.value = false;
+  post({ type: 'loadGraph', payload: toCanvasPayload(next) });
+  post({ type: 'setReadOnly', enabled: true });
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.buildDoneMsg', { version: doneVersion }));
+};
+
+onMounted(loadGraph);
+
+onUnmounted(() => {
+  if (buildTimer) clearInterval(buildTimer);
+});
+</script>
+
+<style lang="less" scoped>
+.graph-explorer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.graph-explorer__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  flex-wrap: wrap;
+}
+
+.graph-explorer__layout {
+  width: 132px;
+}
+
+.graph-explorer__search {
+  width: 200px;
+}
+
+.graph-explorer__stat {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  white-space: nowrap;
+}
+
+.graph-explorer__version {
+  white-space: nowrap;
+}
+
+.graph-explorer__build {
+  margin-left: auto;
+}
+
+.graph-explorer__canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--td-border-level-1-color);
+}
+
+.graph-explorer__frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+}
+
+.graph-explorer__load-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  z-index: 6;
+}
+
+.graph-explorer__load-error-text {
+  margin: 0;
+  font-size: 13px;
+}
+
+.graph-explorer__detail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  max-width: 320px;
+  padding: 10px 12px;
+  border-radius: var(--app-radius-md, 6px);
+  border: 1px solid var(--td-border-level-1-color);
+  background: var(--td-bg-color-container);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  z-index: 5;
+}
+
+.graph-explorer__detail-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.graph-explorer__detail-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.graph-explorer__detail-name {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-explorer__detail-close {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--td-text-color-secondary);
+  display: flex;
+  padding: 2px;
+
+  &:hover {
+    color: var(--td-text-color-primary);
+  }
+}
+
+.graph-explorer__detail-desc {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  line-height: 1.5;
+}
+
+.graph-explorer__detail-meta {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+.graph-explorer__steps {
+  margin-bottom: 16px;
+}
+
+.graph-explorer__section {
+  margin-bottom: 16px;
+}
+
+.graph-explorer__section-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.graph-explorer__connected-badge {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
+.graph-explorer__docs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.graph-explorer__docs-loading {
+  display: block;
+}
+
+.graph-explorer__empty {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+.graph-explorer__templates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.graph-explorer__template-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.graph-explorer__template-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.graph-explorer__template-desc {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  line-height: 1.4;
+}
+
+.graph-explorer__template-locked {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--td-warning-color);
+}
+
+.graph-explorer__start {
+  margin-top: 8px;
+}
+
+.graph-explorer__progress {
+  padding: 24px 0 8px;
+}
+
+.graph-explorer__progress-text {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+}
+
+.graph-explorer__progress-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+.graph-explorer__result-title {
+  margin: 16px 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.graph-explorer__result-nums {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 16px;
+}
+
+.graph-explorer__result-num {
+  display: flex;
+  flex-direction: column;
+}
+
+.graph-explorer__result-value {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.graph-explorer__result-label {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
+
+.graph-explorer__result-version {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--td-text-color-secondary);
+}
+
+.graph-explorer__result-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.graph-explorer__group-tag {
+  font-size: 12px;
+}
+
+.graph-explorer__publish-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 16px;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
+</style>

@@ -1,0 +1,259 @@
+/**
+ * graph-builder 类型化客户端。
+ *
+ * graph-builder-java 服务已通过 WeKnora 后端反代接入（GRAPH_BUILDER_ADDR）。
+ * GET /graph、GET /versions、GET /templates、POST /build、POST /publish 走真实
+ * 链路；任何失败由调用方（GraphExplorer / GraphVersionsTab）catch 后回退到
+ * ./mock.ts 的内置演示数据，并在画布右上角显示“演示数据”标签。
+ */
+import { get, post } from '@/utils/request';
+
+export interface GraphNode {
+  id: string;
+  /** 实体类型，如 product / share_class / fee_rate / custodian */
+  type: string;
+  /** 展示名 */
+  name: string;
+  description?: string;
+  /** 其余模板字段 */
+  props?: Record<string, unknown>;
+}
+
+export interface GraphEdge {
+  id: string;
+  /** 关系类型，如 has_share_class / custodied_by */
+  type: string;
+  source: string;
+  target: string;
+}
+
+export interface GraphMeta {
+  version?: string;
+  status?: 'draft' | 'published';
+  kb_id?: string;
+  /** graph-builder 资产 id（kb-<折叠后的 kbId>），用于拉资产模板快照 */
+  asset?: string;
+  generated_at?: string;
+  template_id?: string;
+}
+
+export interface GraphDocument {
+  meta: GraphMeta;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface GraphVersion {
+  version: string;
+  status: 'draft' | 'published';
+  node_count: number;
+  edge_count: number;
+  created_at: string;
+  remark?: string;
+  /** 历史草稿的归档文件名，回滚时透传以精确定位（发布版本无此字段） */
+  file?: string;
+}
+
+export interface GraphTemplate {
+  /** 模板库 key（= graph-builder 模板目录下的文件名），建图时传给后端 */
+  key: string;
+  /** 模板声明的 template_id（如 intent-graph-v4），仅用于展示比对 */
+  id: string;
+  name: string;
+  description: string;
+  node_types: string[];
+  edge_types: string[];
+}
+
+export interface GraphBuildPayload {
+  document_ids: string[];
+  /** schema 模板的库 key；仅在首次建图（资产未注册）时生效 */
+  template_key: string;
+  version_note?: string;
+}
+
+export interface GraphBuildReport {
+  entities: number;
+  relations: number;
+  groups: Array<{ name: string; count: number }>;
+  version: string;
+}
+
+const BASE = '/api/v1/graph-builder';
+
+/** 拉取某个知识库当前生效的图谱文档。payload 不合法时抛错，由调用方回退 mock。 */
+export async function fetchGraphDocument(kbId: string): Promise<GraphDocument> {
+  const res = await get<{ success?: boolean; data?: GraphDocument }>(
+    `${BASE}/kbs/${kbId}/graph`,
+  );
+  const doc = res?.data;
+  if (!doc || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) {
+    throw new Error('invalid graph document payload');
+  }
+  return doc;
+}
+
+/** 拉取版本列表。 */
+export async function fetchGraphVersions(kbId: string): Promise<GraphVersion[]> {
+  const res = await get<{ success?: boolean; data?: GraphVersion[] }>(
+    `${BASE}/kbs/${kbId}/versions`,
+  );
+  if (!Array.isArray(res?.data)) {
+    throw new Error('invalid graph versions payload');
+  }
+  return res.data;
+}
+
+/** 模板列表（graph-builder 服务提供）。key 即注册用的模板库 key，直接透传。 */
+export async function fetchGraphTemplates(): Promise<GraphTemplate[]> {
+  const res = await get<{ success?: boolean; data?: { templates?: Array<Record<string, unknown>> } }>(
+    `${BASE}/templates`,
+  );
+  const raw = res?.data?.templates;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error('no graph templates');
+  }
+  // graph-builder 模板对象是 camelCase 元信息（key/templateId/name/
+  // description/nodeTypeCount/edgeTypeCount...），映射为前端 GraphTemplate；
+  // node_types/edge_types 只有数量没有枚举，留空数组。
+  const templates = raw
+    .map((t) => ({
+      key: String(t.key ?? ''),
+      id: String(t.templateId ?? t.key ?? ''),
+      name: String(t.name ?? t.templateId ?? t.key ?? ''),
+      description: String(t.description ?? ''),
+      node_types: [] as string[],
+      edge_types: [] as string[],
+    }))
+    .filter((t) => t.key);
+  if (templates.length === 0) {
+    throw new Error('invalid graph templates payload');
+  }
+  return templates;
+}
+
+/** 资产模板快照里的节点类型声明（用于按模板派生节点颜色）。 */
+export interface AssetTemplateNodeType {
+  type: string;
+  label?: string;
+  style?: { color?: string; shape?: string };
+}
+
+/** 资产模板快照（GET /api/org-graph/template?asset= 经后端代理透传）。 */
+export async function fetchAssetTemplate(
+  asset: string,
+): Promise<{ template_id: string; template_version?: string; name?: string; node_types: AssetTemplateNodeType[] }> {
+  const res = await get<{
+    success?: boolean;
+    data?: { template_id?: string; template_version?: string; name?: string; node_types?: AssetTemplateNodeType[] };
+  }>(`${BASE}/template?asset=${encodeURIComponent(asset)}`);
+  const tpl = res?.data;
+  if (!tpl || !Array.isArray(tpl.node_types) || tpl.node_types.length === 0) {
+    throw new Error('invalid asset template payload');
+  }
+  return {
+    template_id: String(tpl.template_id ?? ''),
+    template_version: tpl.template_version,
+    name: tpl.name,
+    node_types: tpl.node_types,
+  };
+}
+
+export interface GraphBuildResult {
+  entity_count: number;
+  relation_count: number;
+  version_hint: string;
+  asset?: string;
+  documents?: number;
+  chars?: number;
+  truncated?: boolean;
+}
+
+export interface GraphPublishResult {
+  version: string;
+  asset?: string;
+  deploy_id?: string;
+  deploy_status?: string;
+  neo4j_target?: string;
+}
+
+/**
+ * 发起一次真实图谱构建：WeKnora 后端拉 chunks → graph-builder 解析 + LLM 抽取
+ * → 保存草稿。templateKey 选 schema 模板（仅首次建图资产未注册时生效，后端会
+ * 校验并落库绑定）。同步接口（LLM 抽取耗时与文档体量成正比，上限 120s），失败
+ * 时抛出带 graph-builder 错误原文的异常，由调用方决定是否回退本地模拟。
+ */
+export async function realBuildGraph(
+  kbId: string,
+  documentIds: string[],
+  templateKey?: string,
+): Promise<GraphBuildResult> {
+  const res = await post<{ success?: boolean; data?: GraphBuildResult }>(
+    `${BASE}/kbs/${kbId}/build`,
+    { document_ids: documentIds, ...(templateKey ? { template_key: templateKey } : {}) },
+    { timeout: 130000 },
+  );
+  const result = res?.data;
+  if (!result || typeof result.entity_count !== 'number' || typeof result.relation_count !== 'number') {
+    throw new Error('invalid graph build result payload');
+  }
+  return result;
+}
+
+/** 发布当前草稿并部署到 Neo4j（graph-builder publish + deploy-graph）。 */
+export async function publishGraphVersion(kbId: string, version?: string): Promise<GraphPublishResult> {
+  const res = await post<{ success?: boolean; data?: GraphPublishResult }>(
+    `${BASE}/kbs/${kbId}/publish`,
+    { version },
+    { timeout: 130000 },
+  );
+  const result = res?.data;
+  if (!result || !result.version) {
+    throw new Error('invalid graph publish result payload');
+  }
+  return result;
+}
+
+export interface GraphSaveDraftResult {
+  saved: boolean;
+  nodes: number;
+  edges: number;
+}
+
+/**
+ * 画布编辑保存：把当前画布全量图（节点/关系，含 props 原始字段）写入
+ * graph-builder 草稿。同步覆盖草稿，上一版草稿自动归档进 draft-history。
+ */
+export async function saveGraphDraft(
+  kbId: string,
+  doc: { nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>> },
+): Promise<GraphSaveDraftResult> {
+  const res = await post<{ success?: boolean; data?: GraphSaveDraftResult }>(
+    `${BASE}/kbs/${kbId}/save-draft`,
+    doc,
+    { timeout: 60000 },
+  );
+  const result = res?.data;
+  if (!result || !result.saved) {
+    throw new Error('invalid graph save-draft result payload');
+  }
+  return result;
+}
+
+/** 回滚到发布版本或历史草稿（都落成新草稿），返回回滚后的草稿图数据。 */
+export async function rollbackGraphVersion(
+  kbId: string,
+  version: string,
+  file?: string,
+): Promise<GraphDocument> {
+  const res = await post<{ success?: boolean; data?: GraphDocument }>(
+    `${BASE}/kbs/${kbId}/rollback`,
+    { version, ...(file ? { file } : {}) },
+    { timeout: 60000 },
+  );
+  const result = res?.data;
+  if (!result || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) {
+    throw new Error('invalid graph rollback result payload');
+  }
+  return result;
+}
