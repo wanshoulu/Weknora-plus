@@ -78,6 +78,13 @@ public class GraphBuilderProperties {
      */
     private long slowRequestMs = 5000L;
 
+    /**
+     * 内网服务令牌（{@code GRAPH_BUILDER_SERVICE_TOKEN}）。留空 = 不校验，
+     * 独立部署零影响；WeKnora 反代与本服务必须配置同一个值，见
+     * {@code ServiceTokenFilter}。
+     */
+    private String serviceToken = "";
+
     private final Llm llm = new Llm();
     private final Deploy deploy = new Deploy();
     private final Web web = new Web();
@@ -138,6 +145,14 @@ public class GraphBuilderProperties {
 
     public void setSlowRequestMs(long slowRequestMs) {
         this.slowRequestMs = slowRequestMs;
+    }
+
+    public String getServiceToken() {
+        return serviceToken;
+    }
+
+    public void setServiceToken(String serviceToken) {
+        this.serviceToken = serviceToken == null ? "" : serviceToken;
     }
 
     public Llm getLlm() {

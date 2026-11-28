@@ -43,6 +43,7 @@ import com.graphbuilder.server.store.AssetStore;
 import com.graphbuilder.server.store.DataPaths;
 import com.graphbuilder.server.web.BodyLimitFilter;
 import com.graphbuilder.server.web.RequestLogFilter;
+import com.graphbuilder.server.web.ServiceTokenFilter;
 import com.graphbuilder.server.web.VectorQaController;
 import com.graphbuilder.server.web.VectorQaOptionsFilter;
 import com.graphbuilder.server.web.VectorQaRouter;
@@ -215,6 +216,18 @@ public class GraphBuilderServerConfiguration {
     @ConditionalOnMissingBean
     public DocumentTextExtractors documentTextExtractors(ObjectProvider<DocumentTextExtractor> extractors) {
         return new DocumentTextExtractors(extractors.orderedStream().toList());
+    }
+
+    /**
+     * 内网服务令牌校验。未配置 GRAPH_BUILDER_SERVICE_TOKEN 时过滤器自行短路，
+     * 因此独立部署（含自带前端）的行为完全不变。顺序排在访问日志之后、
+     * 请求体限制之前，401 也会被 RequestLogFilter 记到。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @Order(Ordered.HIGHEST_PRECEDENCE + 10)
+    public ServiceTokenFilter serviceTokenFilter(GraphBuilderProperties properties) {
+        return new ServiceTokenFilter(properties);
     }
 
     @Bean

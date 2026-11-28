@@ -62,6 +62,10 @@ graph-builder:
   log-level: ${LOG_LEVEL:}
   # 单个请求超过该毫秒数记一条「慢请求」warn（Node 侧是 server.js 的 SLOW_REQUEST_MS）
   slow-request-ms: ${SLOW_REQUEST_MS:5000}
+  # 内网服务令牌：WeKnora 反代在 X-Graph-Builder-Token 里注入同一个值。
+  # 留空 = 关闭校验（独立部署，graph-builder 自带前端直连）；
+  # 配置后所有 /api/* 都要令牌，仅 /healthz 与 /api/health 放行。
+  service-token: ${GRAPH_BUILDER_SERVICE_TOKEN:}
   # 对应 routes/org-graph.js 的 LARGE_BODY_PATHS（64MB）与 parseBody 默认值（1MB）
   large-body-limit-bytes: 67108864
   default-body-limit-bytes: 1048576
