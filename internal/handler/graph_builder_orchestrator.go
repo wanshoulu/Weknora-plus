@@ -102,7 +102,7 @@ type gbExtractedRelation struct {
 	Target string `json:"target"`
 }
 
-// dispatchGraphBuilderOrchestration routes /kbs/{kbId}/(build|graph|versions|publish)
+// dispatchGraphBuilderOrchestration routes /kbs/{kbId}/(build|graph|versions|publish|quality-scan)
 // to the orchestration handlers. It returns false when the request does not
 // match, in which case the caller falls through to the transparent proxy.
 func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Context) bool {
@@ -125,6 +125,8 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.SaveKBGraphDraft(c, kbId)
 	case action == "rollback" && c.Request.Method == http.MethodPost:
 		h.RollbackKBGraph(c, kbId)
+	case action == "quality-scan" && c.Request.Method == http.MethodPost:
+		h.QualityScanKBGraph(c, kbId)
 	default:
 		return false
 	}
@@ -1299,6 +1301,39 @@ func (h *GraphBuilderProxyHandler) GetKBGraphData(c *gin.Context, kbId string) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+}
+
+// QualityScanKBGraph proxies POST /quality/scan for the KB's asset. The
+// document is taken from the request body (canvas state) or left empty so
+// graph-builder scans its draft. The response passes through verbatim: the
+// frontend renders the score card, layers and findings from it.
+func (h *GraphBuilderProxyHandler) QualityScanKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid quality scan request body"))
+		return
+	}
+	asset := gbAssetKey(kbId)
+	// Drop caller-controlled asset scoping; the orchestration always scans
+	// the KB's own asset.
+	body := gin.H{"asset": asset}
+	for k, v := range payload {
+		if k == "asset" {
+			continue
+		}
+		body[k] = v
+	}
+	var report json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/quality/scan", body, &report); err != nil {
+		_ = c.Error(gbReadError(err, "quality scan unavailable"))
+		return
+	}
+	c.Data(http.StatusOK, "application/json", report)
 }
 
 // gbLoadCanvasGraph fetches the asset graph from graph-builder and renders it

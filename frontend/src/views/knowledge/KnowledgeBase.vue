@@ -113,7 +113,7 @@ const isWiki = computed(() => !!kbInfo.value?.indexing_strategy?.wiki_enabled);
 const isGraphKB = computed(() => (kbInfo.value?.type || '') === 'graph');
 // native 模式图谱库：LLM 通用自动建图，图谱 tab 渲染原生实体图，无画布/版本
 const isNativeGraphKB = computed(() => isGraphKB.value && kbInfo.value?.graph_build_mode === 'native');
-const validTabs = ['documents', 'wiki', 'graph', 'versions', 'gallery'] as const
+const validTabs = ['documents', 'wiki', 'graph', 'versions', 'quality', 'gallery'] as const
 type KbTab = typeof validTabs[number]
 const initTab = validTabs.includes(route.query.tab as any) ? (route.query.tab as KbTab) : 'documents'
 const activeKbTab = ref<KbTab>(initTab);
@@ -149,6 +149,7 @@ const kbViewTabs = computed(() => {
       tabs.push(
         { key: 'graph', icon: 'link', label: t(`${g}.tabGraph`), tip: t(`${g}.tabGraphTip`) },
         { key: 'versions', icon: 'history', label: t(`${g}.tabVersions`), tip: t(`${g}.tabVersionsTip`) },
+        { key: 'quality', icon: 'chart-bar', label: t(`${g}.tabQuality`), tip: t(`${g}.tabQualityTip`) },
       )
     }
     return tabs
@@ -2574,7 +2575,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
       </div>
 
       <!-- 知识图谱库：图谱 / 版本（native 模式实体图无画布与版本） -->
-      <div v-if="isGraphKB && (activeKbTab === 'graph' || activeKbTab === 'versions')" class="wiki-main-area">
+      <div v-if="isGraphKB && (activeKbTab === 'graph' || activeKbTab === 'versions' || activeKbTab === 'quality')" class="wiki-main-area">
         <EntityGraphTab
           v-if="isNativeGraphKB && activeKbTab === 'graph' && kbId"
           :key="'entity-' + kbId"
@@ -2593,6 +2594,11 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           ref="graphVersionsRef"
           :knowledge-base-id="kbId"
           @rolled-back="onGraphMutated"
+        />
+        <GraphQualityTab
+          v-else-if="!isNativeGraphKB && activeKbTab === 'quality' && kbId"
+          :key="'quality-' + kbId"
+          :knowledge-base-id="kbId"
         />
       </div>
 
