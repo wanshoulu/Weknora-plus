@@ -1687,10 +1687,10 @@ const treeNodes = computed(() =>
 /** 树骨架：模板 layout.tree_edges 声明的关系类型 + 父端字段构建邻接表 */
 const treeChildren = computed<Map<string, string[]>>(() => {
   const out = new Map<string, string[]>();
-  const treeEdges = templateLayout?.tree_edges;
+  const treeEdges = templateLayout.value?.tree_edges;
   if (!treeEdges?.length) return out;
   const types = new Set(treeEdges.map(e => e.type));
-  const parentIsSource = (templateLayout?.tree_parent || 'source') === 'source';
+  const parentIsSource = (templateLayout.value?.tree_parent || 'source') === 'source';
   for (const e of graphDoc.value?.edges ?? []) {
     if (!types.has(e.type)) continue;
     const parent = parentIsSource ? e.source : e.target;
@@ -1702,7 +1702,8 @@ const treeChildren = computed<Map<string, string[]>>(() => {
 });
 
 /** 模板 layout（一次性拉取，失败降级为空树） */
-let templateLayout: { tree_edges?: Array<{ type: string }>; tree_parent?: string } | null = null;
+/** 模板 layout（响应式：treeChildren 依赖它，异步拉取后必须触发重算） */
+const templateLayout = ref<{ tree_edges?: Array<{ type: string }>; tree_parent?: string } | null>(null);
 const templateLayoutLoaded = ref(false);
 const loadTemplateLayout = async () => {
   if (templateLayoutLoaded.value || !props.knowledgeBaseId) return;
@@ -1713,9 +1714,9 @@ const loadTemplateLayout = async () => {
       // 透明代理要求 asset 为 kb- 前缀的资产格式（gbAssetKey 折叠规则），直接传 kbId 会 400
       `/api/v1/graph-builder/template?asset=kb-${encodeURIComponent(props.knowledgeBaseId.toLowerCase())}`,
     );
-    templateLayout = res?.data?.layout ?? null;
+    templateLayout.value = res?.data?.layout ?? null;
   } catch {
-    templateLayout = null;
+    templateLayout.value = null;
   }
 };
 onMounted(loadTemplateLayout);
