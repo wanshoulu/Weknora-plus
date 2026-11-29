@@ -2025,15 +2025,22 @@ func (h *GraphBuilderProxyHandler) gbLoadCanvasGraph(ctx context.Context, kbId, 
 	edges := make([]gin.H, 0, len(loaded.Edges))
 	for _, raw := range loaded.Edges {
 		var e struct {
-			ID     string `json:"id"`
-			Type   string `json:"type"`
-			Source string `json:"source"`
-			Target string `json:"target"`
+			ID         string         `json:"id"`
+			Type       string         `json:"type"`
+			Source      string         `json:"source"`
+			Target      string         `json:"target"`
+			Properties map[string]any `json:"properties"`
 		}
 		if json.Unmarshal(raw, &e) != nil {
 			continue
 		}
-		edges = append(edges, gin.H{"id": e.ID, "type": e.Type, "source": e.Source, "target": e.Target})
+		props := map[string]any{}
+		if e.Properties != nil {
+			for k, v := range e.Properties {
+				props[k] = v
+			}
+		}
+		edges = append(edges, gin.H{"id": e.ID, "type": e.Type, "source": e.Source, "target": e.Target, "props": props})
 	}
 
 	status := "published"

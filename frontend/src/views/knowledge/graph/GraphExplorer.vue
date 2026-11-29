@@ -411,7 +411,7 @@
           <span class="graph-explorer__endpoint" :title="selectedEdge.target">{{ nodeName(selectedEdge.target) }}</span>
         </div>
 
-        <!-- 编辑模式：改关系类型 / 删除边 -->
+        <!-- 编辑模式：改关系类型 / schema 字段编辑 / 删除边 -->
         <template v-if="editMode">
           <div class="graph-explorer__edit-field">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.edgeTypeLabel') }}</p>
@@ -420,6 +420,40 @@
               :options="availableEdgeTypes.map(t2 => ({ label: t2, value: t2 }))"
               size="small"
               @change="changeEdgeType"
+            />
+          </div>
+          <!-- 边 schema 字段（依据/负责人/状态/权重等，按模板 edge_types[].fields 渲染） -->
+          <div
+            v-for="field in currentEdgeFields"
+            :key="field.key"
+            class="graph-explorer__edit-field-group"
+          >
+            <p class="graph-explorer__edit-field-label">
+              {{ field.label }}<em v-if="field.required" class="graph-explorer__edit-required">*</em>
+            </p>
+            <t-select
+              v-if="field.type === 'enum'"
+              :value="edgeFieldValueOf(field) || undefined"
+              :options="(field.options || []).map(o => ({ label: o, value: o }))"
+              size="small"
+              clearable
+              :placeholder="field.label"
+              @change="(v: unknown) => setEdgeFieldValue(field, String(v ?? ''))"
+            />
+            <t-textarea
+              v-else-if="field.type === 'multiline'"
+              :value="edgeFieldValueOf(field)"
+              size="small"
+              :autosize="{ minRows: 2, maxRows: 5 }"
+              :placeholder="field.label"
+              @change="(v: string) => setEdgeFieldValue(field, v)"
+            />
+            <t-input
+              v-else
+              :value="edgeFieldValueOf(field)"
+              size="small"
+              :placeholder="field.type === 'tags' ? t('knowledgeEditor.graphExplorer.tagsPlaceholder') : field.label"
+              @change="(v: string) => setEdgeFieldValue(field, v)"
             />
           </div>
           <div class="graph-explorer__edit-actions">
@@ -431,6 +465,16 @@
                 {{ t('knowledgeEditor.graphExplorer.edgeDelete') }}
               </t-button>
             </t-popconfirm>
+          </div>
+        </template>
+        <template v-else>
+          <!-- 浏览模式：边 schema 字段展示 -->
+          <div v-if="browseEdgeRows.length" class="graph-explorer__detail-props">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
+            <div v-for="row in browseEdgeRows" :key="row.key" class="graph-explorer__detail-row">
+              <span class="graph-explorer__detail-label">{{ row.label }}</span>
+              <span class="graph-explorer__detail-value">{{ row.value }}</span>
+            </div>
           </div>
         </template>
       </div>
@@ -677,7 +721,7 @@ const loadError = ref('');
 const layoutMode = ref<'force' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'clustered'>('force');
 const searchText = ref('');
 const selectedNode = ref<{ id: string; name: string; type: string; description?: string; props?: Record<string, unknown> } | null>(null);
-const selectedEdge = ref<{ id: string; type: string; source: string; target: string } | null>(null);
+const selectedEdge = ref<{ id: string; type: string; source: string; target: string; props?: Record<string, unknown> } | null>(null);
 
 const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
 const nodeName = (id: string) => graphDoc.value?.nodes.find(n => n.id === id)?.name || id;
@@ -1156,9 +1200,12 @@ const toCanvasPayload = (doc: GraphDocument) => {
       from: String(e.source),
       to: String(e.target),
       label: String(e.type ?? 'related_to'),
-      color: { color: '#c4c9d0', highlight: '#58a6ff', hover: '#c4c9d0' },
+      color: { color: '#c4c9d0', highlight: '#0f6fff', hover: '#c4c9d0' },
       font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+      smooth: { enabled: true, type: 'continuous' },
+      // 边的 schema 字段随画布透传，保存草稿时带回
+      props: ((e as any).props && typeof (e as any).props === 'object' ? (e as any).props : {}) as Record<string, unknown>,
     }));
   return {
     summary: { nodeCount: nodes.length, edgeCount: edges.length },
@@ -1211,6 +1258,7 @@ onCanvasMessage(msg => {
       type: source?.type || data.label || 'related_to',
       source: String(data.from || source?.source || ''),
       target: String(data.to || source?.target || ''),
+      props: { ...((source as any)?.props || {}) },
     };
     selectedNode.value = null;
   } else if (msg.type === 'connectRequest' && editMode.value && connectMode.value) {
@@ -1468,6 +1516,7 @@ const canvasToDocument = (nodes: CanvasNode[], edges: CanvasEdge[]) => ({
     type: String(e.label || 'related_to'),
     source: String(e.from || ''),
     target: String(e.to || ''),
+    props: ((e as any).props && typeof (e as any).props === 'object' ? (e as any).props : {}) as Record<string, unknown>,
   })),
 });
 
@@ -1652,6 +1701,53 @@ onMounted(prefetchDraftCount);
 
 /* 定位节点：外部(质检问题清单)调用，画布聚焦并选中 */
 /** 选中节点的直接关联（带方向与边类型），详情卡展示、点击跳转 */
+/** 边的 schema 字段（选中边的类型对应模板 edge_types[].fields） */
+const currentEdgeFields = computed<SchemaField[]>(() => {
+  const se = selectedEdge.value;
+  if (!se) return [];
+  return edgeSchemaFields.value[se.type] ?? [];
+});
+const edgeFieldValueOf = (field: SchemaField): string => {
+  const se = selectedEdge.value;
+  if (!se) return '';
+  const v = (se.props || {})[field.key];
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.join(', ');
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+};
+const setEdgeFieldValue = (field: SchemaField, raw: string) => {
+  const se = selectedEdge.value;
+  if (!se) return;
+  const props = { ...(se.props || {}) };
+  if (field.type === 'tags') {
+    props[field.key] = raw.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
+  } else if (field.type === 'number') {
+    props[field.key] = raw === '' ? undefined : Number(raw);
+  } else {
+    props[field.key] = raw;
+  }
+  se.props = props;
+  // 同步本地 graphDoc 的边
+  const local = graphDoc.value?.edges.find(e => e.id === se.id);
+  if (local) (local as any).props = props;
+  dirty.value = true;
+};
+/** 浏览模式边字段表 */
+const browseEdgeRows = computed<Array<{ key: string; label: string; value: string }>>(() => {
+  const se = selectedEdge.value;
+  if (!se) return [];
+  const fields = edgeSchemaFields.value[se.type] ?? [];
+  const out: Array<{ key: string; label: string; value: string }> = [];
+  for (const f of fields) {
+    const v = (se.props || {})[f.key];
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
+    const text = Array.isArray(v) ? v.join('\u3001') : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+    out.push({ key: f.key, label: f.label || f.key, value: text });
+  }
+  return out;
+});
+
 /** 浏览模式字段表：schema label 化的全部非空字段（tags 数组转顿号串） */
 const browseFieldRows = computed<Array<{ key: string; label: string; value: string }>>(() => {
   const se = selectedNode.value;
