@@ -89,12 +89,16 @@ const router = createRouter({
     {
       // 旧版入口（历史上直接挂 KnowledgeBase.vue，无子路由）。子路径
       // /knowledgeBase/knowledge-bases/:id 曾不匹配任何路由 -> 白屏。
-      // 现整组重定向到 /platform 等价路径，保住旧书签与外链。
-      path: "/knowledgeBase",
+      // 通配子路径接住任意深度，整体重定向到 /platform 等价路径。
+      path: "/knowledgeBase/:pathMatch(.*)*",
       redirect: to => {
         const rest = to.path.slice("/knowledgeBase".length);
         return "/platform" + (rest || "/knowledge-bases");
       },
+    },
+    {
+      path: "/knowledgeBase",
+      redirect: "/platform/knowledge-bases",
     },
     {
       path: "/platform",
