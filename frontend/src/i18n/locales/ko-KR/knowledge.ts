@@ -436,6 +436,7 @@ export default {
       refreshGraph: 'Refresh graph',
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
+      neighborsTitle: '직접 관계',
       versions: {
         refresh: 'Refresh',
         colVersion: 'Version',

@@ -49,9 +49,25 @@
             </template>
           </template>
         </div>
-        <p v-if="!domainGroups.length" class="domain-tree__empty">
-          {{ t('knowledgeEditor.graphExplorer.treeEmpty') }}
-        </p>
+        <!-- 树骨架为空（模板缺失）：兜底按类型分组扁平展示 -->
+        <template v-if="!domainGroups.length">
+          <div v-for="g in nodesByType" :key="g.type" class="domain-tree__group">
+            <p class="domain-tree__group-title">{{ g.label }}</p>
+            <div
+              v-for="n in g.nodes"
+              :key="n.id"
+              class="domain-tree__row domain-tree__row--flat"
+              :class="{ 'is-selected': selectedId === n.id }"
+              @click="$emit('select', n.id)"
+            >
+              <span class="domain-tree__dot" :style="{ background: colorOf(n.type) }" />
+              <span class="domain-tree__name" :title="n.name">{{ n.name }}</span>
+            </div>
+          </div>
+          <p v-if="!nodesByType.length" class="domain-tree__empty">
+            {{ t('knowledgeEditor.graphExplorer.treeEmpty') }}
+          </p>
+        </template>
       </template>
     </div>
   </div>
@@ -107,6 +123,18 @@ const domainGroups = computed<Array<{ domain: string; roots: TreeRow[] }>>(() =>
 });
 
 const domainOf = (n: { type: string }) => n.type || 'other';
+
+/** 兜底分组：树骨架为空时按类型分组扁平列出全部节点 */
+const nodesByType = computed(() => {
+  if (domainGroups.value.length) return [];
+  const groups = new Map<string, { id: string; name: string; type: string }[]>();
+  for (const n of props.nodes) {
+    const k = n.type || 'other';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(n);
+  }
+  return [...groups.entries()].map(([type, nodes]) => ({ type, label: type, nodes }));
+});
 
 const filteredNodes = computed(() => {
   const q = query.value.trim().toLowerCase();

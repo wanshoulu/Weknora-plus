@@ -1259,6 +1259,7 @@ export default {
       buildDoneMsg: '已生成 {version}，画布已切换到新版本',
       detailRelations: '关联 {n} 条关系',
       detailProps: '属性',
+      neighborsTitle: '直接关联',
       draftHistoryButton: '草稿历史 {n}',
       treeSearch: '搜索节点…',
       treeEmpty: '暂无树形结构',

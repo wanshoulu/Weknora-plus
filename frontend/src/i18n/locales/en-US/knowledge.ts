@@ -1874,6 +1874,7 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       detailProps: 'Properties',
+      neighborsTitle: 'Direct relations',
       draftHistoryButton: 'History {n}',
       treeSearch: 'Search nodes…',
       treeEmpty: 'No tree structure',

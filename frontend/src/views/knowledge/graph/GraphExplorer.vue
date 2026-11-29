@@ -317,6 +317,21 @@
           <p class="graph-explorer__detail-meta">
             {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
           </p>
+          <!-- 直接关联列表：点击跳转选中 -->
+          <div v-if="nodeNeighbors(selectedNode.id).length" class="graph-explorer__neighbors">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.neighborsTitle') }}</p>
+            <button
+              v-for="nb in nodeNeighbors(selectedNode.id)"
+              :key="nb.id"
+              type="button"
+              class="graph-explorer__neighbor-row"
+              @click="focusNode(nb.id)"
+            >
+              <span class="graph-explorer__neighbor-arrow" :title="nb.direction">{{ nb.direction === 'out' ? '→' : '←' }}</span>
+              <span class="graph-explorer__neighbor-name">{{ nb.name }}</span>
+              <span class="graph-explorer__neighbor-type">{{ nb.edgeType }}</span>
+            </button>
+          </div>
           <div v-if="nodePropEntries(selectedNode).length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
             <dl class="graph-explorer__props-table">
@@ -858,6 +873,15 @@ const toCanvasPayload = (doc: GraphDocument) => {
   const rawNodes = Array.isArray(doc?.nodes) ? doc.nodes : [];
   const rawEdges = Array.isArray(doc?.edges) ? doc.edges : [];
   const seenIds = new Set<string>();
+  // 度数（hub 节点加大）：边两端各计 1
+  const degree = new Map<string, number>();
+  for (const e of rawEdges) {
+    const s = String((e as any)?.source ?? '');
+    const t = String((e as any)?.target ?? '');
+    if (s) degree.set(s, (degree.get(s) || 0) + 1);
+    if (t) degree.set(t, (degree.get(t) || 0) + 1);
+  }
+  const sizeFor = (deg: number) => 14 + Math.min(18, deg * 2); // 14~32 渐进
   const nodes = rawNodes
     .filter((n: any) => n && typeof n === 'object' && n.id !== undefined && n.id !== null && String(n.id) !== '')
     .filter((n: any) => {
@@ -866,24 +890,33 @@ const toCanvasPayload = (doc: GraphDocument) => {
       seenIds.add(id);
       return true;
     })
-    .map(n => ({
-      id: String(n.id),
-      label: String(n.name ?? n.id ?? ''),
-      fullLabel: String(n.name ?? n.id ?? ''),
-      nodeType: String(n.type ?? ''),
-      domain: nodeTypeLabel(String(n.type ?? '')),
-      color: {
-        background: nodeColor(String(n.type ?? '')),
-        border: nodeColor(String(n.type ?? '')),
-        highlight: { background: nodeColor(String(n.type ?? '')), border: '#1f2329' },
-        hover: { background: nodeColor(String(n.type ?? '')), border: '#1f2329' },
-      },
-      size: 20,
-      font: { color: '#1f2329', size: 12, face: 'inherit' },
-      title: String(n.description || n.name || n.id || ''),
-      // 原始属性随画布节点透传，保存草稿时全量带回，避免二次归一化丢字段
-      props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
-    }));
+    .map(n => {
+      const id = String(n.id);
+      const type = String(n.type ?? '');
+      const deg = degree.get(id) || 0;
+      const c = nodeColor(type);
+      const big = deg >= 8;
+      return {
+        id,
+        label: String(n.name ?? n.id ?? ''),
+        fullLabel: String(n.name ?? n.id ?? ''),
+        nodeType: type,
+        domain: nodeTypeLabel(type),
+        color: {
+          background: big ? c : '#ffffff',
+          border: c,
+          highlight: { background: big ? c : '#f2f3f5', border: c },
+          hover: { background: big ? c : '#fafafa', border: c },
+        },
+        borderWidth: 2,
+        // hub 实心彩底，普通节点白底彩边
+        size: sizeFor(deg),
+        font: { color: '#1f2329', size: deg >= 8 ? 13 : 11, face: 'inherit' },
+        title: String(n.description || n.name || n.id || ''),
+        // 原始属性随画布节点透传，保存草稿时全量带回，避免二次归一化丢字段
+        props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
+      };
+    });
   const edges = rawEdges
     .filter((e: any) => e && typeof e === 'object'
       && e.source !== undefined && e.source !== null && String(e.source) !== ''
@@ -894,6 +927,7 @@ const toCanvasPayload = (doc: GraphDocument) => {
       from: String(e.source),
       to: String(e.target),
       label: String(e.type ?? 'related_to'),
+      color: { color: '#c4c9d0', highlight: '#58a6ff', hover: '#c4c9d0' },
       font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
     }));
@@ -1352,6 +1386,16 @@ const prefetchDraftCount = async () => {
 onMounted(prefetchDraftCount);
 
 /* 定位节点：外部(质检问题清单)调用，画布聚焦并选中 */
+/** 选中节点的直接关联（带方向与边类型），详情卡展示、点击跳转 */
+const nodeNeighbors = (id: string): Array<{ id: string; name: string; edgeType: string; direction: 'in' | 'out' }> => {
+  const out: Array<{ id: string; name: string; edgeType: string; direction: 'in' | 'out' }> = [];
+  for (const e of graphDoc.value?.edges ?? []) {
+    if (e.source === id) out.push({ id: e.target, name: nodeName(e.target), edgeType: e.type, direction: 'out' });
+    else if (e.target === id) out.push({ id: e.source, name: nodeName(e.source), edgeType: e.type, direction: 'in' });
+  }
+  return out.slice(0, 20);
+};
+
 const focusNode = (nodeId: string) => {
   if (!nodeId) return;
   post({ type: 'focusNode', nodeId });
@@ -1921,6 +1965,39 @@ onUnmounted(() => {
   &.is-good { color: var(--td-success-color); }
   &.is-mid { color: var(--td-warning-color); }
   &.is-bad { color: var(--td-error-color); }
+}
+.graph-explorer__neighbors {
+  margin-top: 8px;
+}
+.graph-explorer__neighbor-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--app-radius-sm);
+  cursor: pointer;
+  text-align: left;
+  font-size: var(--app-text-xs);
+  &:hover { background: var(--td-bg-color-secondarycontainer); }
+}
+.graph-explorer__neighbor-arrow {
+  color: var(--td-text-color-placeholder);
+  flex-shrink: 0;
+}
+.graph-explorer__neighbor-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__neighbor-type {
+  color: var(--td-text-color-secondary);
+  font-size: 10px;
+  flex-shrink: 0;
 }
 .graph-explorer__ai-review {
   margin-top: 10px;
