@@ -19,6 +19,45 @@
       >
         <template #prefixIcon><t-icon name="search" /></template>
       </t-input>
+      <!-- 显示内容开关：节点类型 / 边类型显隐（graph-builder 同款） -->
+      <t-popover trigger="click" placement="bottom-right">
+        <t-button variant="text" size="small">
+          <template #icon><t-icon name="setting-1" /></template>
+        </t-button>
+        <template #content>
+          <div class="graph-explorer__layer-panel">
+            <p class="graph-explorer__layer-title">{{ t('knowledgeEditor.graphExplorer.layerNodeTypes') }}</p>
+            <label
+              v-for="(cnt, type) in nodeTypeCounts"
+              :key="'nt-' + type"
+              class="graph-explorer__layer-row"
+            >
+              <input
+                type="checkbox"
+                :checked="!hiddenNodeTypes[type]"
+                @change="toggleNodeType(String(type))"
+              />
+              <span class="graph-explorer__layer-dot" :style="{ background: nodeColor(String(type)) }" />
+              <span class="graph-explorer__layer-name">{{ nodeTypeLabel(String(type)) }}</span>
+              <span class="graph-explorer__layer-count">{{ cnt }}</span>
+            </label>
+            <p class="graph-explorer__layer-title">{{ t('knowledgeEditor.graphExplorer.layerEdgeTypes') }}</p>
+            <label
+              v-for="(cnt, type) in edgeTypeCounts"
+              :key="'et-' + type"
+              class="graph-explorer__layer-row"
+            >
+              <input
+                type="checkbox"
+                :checked="!hiddenEdgeTypes[type]"
+                @change="toggleEdgeType(String(type))"
+              />
+              <span class="graph-explorer__layer-name">{{ type }}</span>
+              <span class="graph-explorer__layer-count">{{ cnt }}</span>
+            </label>
+          </div>
+        </template>
+      </t-popover>
       <t-tooltip :content="t('knowledgeEditor.graphExplorer.fitView')">
         <t-button variant="text" size="small" @click="fit">
           <template #icon><t-icon name="fullscreen-2" /></template>
@@ -718,7 +757,7 @@ const graphDoc = ref<GraphDocument | null>(null);
 const graphMeta = ref<GraphMeta>({});
 // 加载失败占位：fetch 失败且演示数据也渲染失败、或画布渲染报错时置位
 const loadError = ref('');
-const layoutMode = ref<'force' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'clustered'>('force');
+const layoutMode = ref<'force' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'clustered'>('hierarchical');
 const searchText = ref('');
 const selectedNode = ref<{ id: string; name: string; type: string; description?: string; props?: Record<string, unknown> } | null>(null);
 const selectedEdge = ref<{ id: string; type: string; source: string; target: string; props?: Record<string, unknown> } | null>(null);
@@ -1461,6 +1500,32 @@ const computeClusteredPositions = (): Array<{ id: string; x: number; y: number }
 };
 
 const fit = () => post({ type: 'fitView' });
+
+/* ---------- 显示内容开关（graph-builder 同款：节点类型/边类型显隐） ---------- */
+const hiddenNodeTypes = ref<Record<string, boolean>>({});
+const hiddenEdgeTypes = ref<Record<string, boolean>>({});
+/** 按类型计数（画布数据） */
+const nodeTypeCounts = computed(() => {
+  const m: Record<string, number> = {};
+  for (const n of graphDoc.value?.nodes ?? []) m[n.type || 'other'] = (m[n.type || 'other'] || 0) + 1;
+  return m;
+});
+const edgeTypeCounts = computed(() => {
+  const m: Record<string, number> = {};
+  for (const e of graphDoc.value?.edges ?? []) m[e.type || 'related_to'] = (m[e.type || 'related_to'] || 0) + 1;
+  return m;
+});
+const pushFilter = () => {
+  post({ type: 'setFilter', hiddenNodeTypes: { ...hiddenNodeTypes.value }, hiddenEdgeTypes: { ...hiddenEdgeTypes.value } });
+};
+const toggleNodeType = (type: string) => {
+  hiddenNodeTypes.value = { ...hiddenNodeTypes.value, [type]: !hiddenNodeTypes.value[type] };
+  pushFilter();
+};
+const toggleEdgeType = (type: string) => {
+  hiddenEdgeTypes.value = { ...hiddenEdgeTypes.value, [type]: !hiddenEdgeTypes.value[type] };
+  pushFilter();
+};
 
 /* ---------- 保存草稿：向 iframe 取全量画布数据 → POST /save-draft ---------- */
 interface CanvasNode {
@@ -2492,6 +2557,43 @@ onUnmounted(() => {
   color: var(--td-text-color-primary);
   word-break: break-all;
   white-space: pre-wrap;
+}
+.graph-explorer__layer-panel {
+  min-width: 180px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.graph-explorer__layer-title {
+  margin: 8px 0 4px;
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+  &:first-child { margin-top: 0; }
+}
+.graph-explorer__layer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: var(--app-text-xs);
+  cursor: pointer;
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__layer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.graph-explorer__layer-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-explorer__layer-count {
+  color: var(--td-text-color-placeholder);
+  font-size: 10px;
 }
 .graph-explorer__neighbors {
   margin-top: 8px;

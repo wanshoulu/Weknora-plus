@@ -439,6 +439,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: 'Связи',
+      layerNodeTypes: 'Типы узлов',
+      layerEdgeTypes: 'Типы связей',
       tagsPlaceholder: 'Разделяйте запятыми',
       tagsHint: 'Через запятую; сохраняется как массив тегов',
       aiApplyConfirm: 'Применить это AI-предложение?',

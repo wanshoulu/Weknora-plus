@@ -439,6 +439,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '直接關聯',
+      layerNodeTypes: '節點類型',
+      layerEdgeTypes: '關係類型',
       tagsPlaceholder: '多個值用逗號分隔',
       tagsHint: '逗號分隔，儲存後轉為標籤陣列',
       aiApplyConfirm: '採納該 AI 建議寫入目前值？',

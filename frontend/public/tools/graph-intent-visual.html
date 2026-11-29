@@ -250,6 +250,14 @@ function handleMessage(e) {
       physicsOverride = null;
     }
     rebuildNetwork(layoutOptions(mode));
+  } else if (msg.type === 'setFilter') {
+    /* 图层开关：hiddenNodeTypes/hiddenEdgeTypes 为 true 的类型隐藏；undefined 清空 */
+    hiddenNodeTypes = msg.hiddenNodeTypes || {};
+    hiddenEdgeTypes = msg.hiddenEdgeTypes || {};
+    if (network && graphData && graphData.graph) {
+      rebuildNetwork();
+      try { network.fit({ animation: true }); } catch(_) {}
+    }
   } else if (msg.type === 'setPhysics' && typeof msg.enabled !== 'undefined') {
     physicsOverride = !!msg.enabled;
     if (network) {
@@ -355,6 +363,13 @@ function graphItems(){
   const nodeIdSet = new Set(ns.map(n => n.id));
   let es = graphData.graph.edges.filter(e => nodeIdSet.has(e.from) && nodeIdSet.has(e.to));
   
+  /* 类型开关过滤：节点按 nodeType、边按 label */
+  if (hiddenNodeTypes && Object.keys(hiddenNodeTypes).length) {
+    ns = ns.filter(function(n) { return !hiddenNodeTypes[n.nodeType]; });
+  }
+  if (hiddenEdgeTypes && Object.keys(hiddenEdgeTypes).length) {
+    es = es.filter(function(e) { var t = e.label || 'related_to'; return !hiddenEdgeTypes[t]; });
+  }
   if(searchText){
     const q = searchText.toLowerCase();
     const keep = new Set();

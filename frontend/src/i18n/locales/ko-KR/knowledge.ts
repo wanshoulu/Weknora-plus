@@ -439,6 +439,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '직접 관계',
+      layerNodeTypes: '노드 유형',
+      layerEdgeTypes: '관계 유형',
       tagsPlaceholder: '쉼표로 구분하여 입력',
       tagsHint: '쉼표 구분, 저장 시 태그 배열로 변환',
       aiApplyConfirm: '이 AI 제안을 현재 값에 적용할까요?',

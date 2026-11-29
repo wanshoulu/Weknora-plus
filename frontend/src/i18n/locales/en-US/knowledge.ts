@@ -1877,6 +1877,8 @@ export default {
       detailRelations: '{n} relations',
       detailProps: 'Properties',
       neighborsTitle: 'Direct relations',
+      layerNodeTypes: 'Node types',
+      layerEdgeTypes: 'Relation types',
       tagsPlaceholder: 'Separate with commas',
       tagsHint: 'Comma-separated; saved as a tag array',
       aiApplyConfirm: 'Apply this AI suggestion to the current value?',

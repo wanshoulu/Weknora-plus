@@ -439,6 +439,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '直接関係',
+      layerNodeTypes: 'ノードタイプ',
+      layerEdgeTypes: 'リレーションタイプ',
       tagsPlaceholder: 'カンマ区切りで入力',
       tagsHint: 'カンマ区切り、保存時にタグ配列に変換',
       aiApplyConfirm: 'このAI提案を現在の値に適用しますか？',

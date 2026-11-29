@@ -1262,6 +1262,8 @@ export default {
       detailRelations: '关联 {n} 条关系',
       detailProps: '属性',
       neighborsTitle: '直接关联',
+      layerNodeTypes: '节点类型',
+      layerEdgeTypes: '关系类型',
       tagsPlaceholder: '多个值用逗号分隔',
       tagsHint: '逗号分隔，保存后转为标签数组',
       aiApplyConfirm: '采纳该 AI 建议写入当前值？',
