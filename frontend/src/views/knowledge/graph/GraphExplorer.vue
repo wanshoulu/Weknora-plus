@@ -236,33 +236,43 @@
           </button>
         </div>
         <template v-if="editMode && editingNode">
-          <t-input
-            v-model="editingNode.name"
-            class="graph-explorer__edit-field"
-            :placeholder="t('knowledgeEditor.graphExplorer.editNamePlaceholder')"
-            :maxlength="120"
-          />
-          <t-textarea
-            v-model="editingNode.description"
-            class="graph-explorer__edit-field"
-            :placeholder="t('knowledgeEditor.graphExplorer.editDescPlaceholder')"
-            :maxlength="1000"
-            :autosize="{ minRows: 2, maxRows: 5 }"
-          />
-          <div v-if="editingNodeProps.length" class="graph-explorer__detail-props">
-            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
-            <div
-              v-for="entry in editingNodeProps"
-              :key="entry.key"
-              class="graph-explorer__edit-prop"
-            >
-              <span class="graph-explorer__edit-prop-key">{{ entry.key }}</span>
-              <t-input
-                :value="entry.value"
-                size="small"
-                @change="(v: string) => updateEditingProp(entry.key, v)"
-              />
-            </div>
+          <!-- schema 驱动表单：按模板 node_types[].fields 渲染（enum 下拉 / tags 逗号输入 / multiline 多行） -->
+          <div
+            v-for="field in currentFields"
+            :key="field.key"
+            class="graph-explorer__edit-field-group"
+          >
+            <p class="graph-explorer__edit-field-label">
+              {{ field.label }}<em v-if="field.required" class="graph-explorer__edit-required">*</em>
+            </p>
+            <t-select
+              v-if="field.type === 'enum'"
+              :value="fieldValueOf(field) || undefined"
+              :options="(field.options || []).map(o => ({ label: o, value: o }))"
+              size="small"
+              clearable
+              :placeholder="field.label"
+              @change="(v: unknown) => setFieldValue(field, String(v ?? ''))"
+            />
+            <t-textarea
+              v-else-if="field.type === 'multiline'"
+              :value="fieldValueOf(field)"
+              size="small"
+              :autosize="{ minRows: 2, maxRows: 6 }"
+              :placeholder="field.label"
+              @change="(v: string) => setFieldValue(field, v)"
+            />
+            <t-input
+              v-else
+              :value="fieldValueOf(field)"
+              size="small"
+              :placeholder="field.type === 'tags' ? t('knowledgeEditor.graphExplorer.tagsPlaceholder') : field.label"
+              :maxlength="field.type === 'tags' ? 2000 : 500"
+              @change="(v: string) => setFieldValue(field, v)"
+            />
+            <p v-if="field.type === 'tags'" class="graph-explorer__edit-field-hint">
+              {{ t('knowledgeEditor.graphExplorer.tagsHint') }}
+            </p>
           </div>
           <!-- AI 辅助审核：逐字段建议 -->
           <div class="graph-explorer__ai-review">
@@ -314,9 +324,50 @@
         </template>
         <template v-else>
           <p v-if="selectedNode.description" class="graph-explorer__detail-desc">{{ selectedNode.description }}</p>
+          <!-- schema 字段全量展示（label 化，tags 数组逐条） -->
+          <div v-if="browseFieldRows.length" class="graph-explorer__detail-props">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
+            <div v-for="row in browseFieldRows" :key="row.key" class="graph-explorer__detail-row">
+              <span class="graph-explorer__detail-label">{{ row.label }}</span>
+              <span class="graph-explorer__detail-value">{{ row.value }}</span>
+            </div>
+          </div>
           <p class="graph-explorer__detail-meta">
             {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
           </p>
+          <!-- AI 辅助审核：浏览模式直接对选中节点逐字段审（建议可采纳） -->
+          <div class="graph-explorer__ai-review">
+            <t-button
+              size="small"
+              variant="dashed"
+              :loading="aiReviewing"
+              @click="runAiReview"
+            >
+              <template #icon><t-icon name="robot" /></template>
+              {{ t('knowledgeEditor.graphExplorer.aiReview') }}
+            </t-button>
+            <div v-if="aiReviewItems.length" class="graph-explorer__ai-items">
+              <div v-for="(item, i) in aiReviewItems" :key="i" class="graph-explorer__ai-item">
+                <div class="graph-explorer__ai-issue">
+                  <t-tag size="small" :theme="item.severity === 'error' ? 'danger' : item.severity === 'warning' ? 'warning' : 'default'" variant="light">
+                    {{ item.fieldLabel }}
+                  </t-tag>
+                  <span>{{ item.issue }}</span>
+                </div>
+                <p v-if="item.suggestion" class="graph-explorer__ai-suggestion">{{ item.suggestion }}</p>
+                <div v-if="item.newValue" class="graph-explorer__ai-newvalue">
+                  <t-popconfirm
+                    :content="t('knowledgeEditor.graphExplorer.aiApplyConfirm')"
+                    @confirm="applyAiSuggestionThenSave(item)"
+                  >
+                    <t-button size="small" variant="text" theme="primary">
+                      {{ t('knowledgeEditor.graphExplorer.aiApply') }}
+                    </t-button>
+                  </t-popconfirm>
+                </div>
+              </div>
+            </div>
+          </div>
           <!-- 直接关联列表：点击跳转选中 -->
           <div v-if="nodeNeighbors(selectedNode.id).length" class="graph-explorer__neighbors">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.neighborsTitle') }}</p>
@@ -802,6 +853,15 @@ const aiReviewing = ref(false);
 const aiReviewItems = ref<AiReviewItem[]>([]);
 
 const runAiReview = async () => {
+  // 浏览模式可直接审: 无编辑态时从选中节点构造临时编辑对象（不切换编辑模式）
+  if (!editingNode.value && selectedNode.value) {
+    editingNode.value = {
+      id: selectedNode.value.id,
+      name: selectedNode.value.name,
+      description: selectedNode.value.description || '',
+      props: { ...(selectedNode.value.props || {}) },
+    };
+  }
   const e = editingNode.value;
   if (!e || aiReviewing.value) return;
   aiReviewing.value = true;
@@ -833,6 +893,22 @@ const runAiReview = async () => {
   } finally {
     aiReviewing.value = false;
   }
+};
+
+/** 浏览模式采纳：应用建议并标脏（自动保存/手动保存落草稿） */
+const applyAiSuggestionThenSave = (item: AiReviewItem) => {
+  applyAiSuggestion(item);
+  const e = editingNode.value;
+  if (!e) return;
+  // 同步到本地 graphDoc
+  const local = graphDoc.value?.nodes.find(n => n.id === e.id);
+  if (local) {
+    local.name = e.name;
+    local.description = e.description;
+    local.props = { ...e.props };
+  }
+  dirty.value = true;
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiAppliedPending'));
 };
 
 const applyAiSuggestion = (item: AiReviewItem) => {
@@ -1576,6 +1652,24 @@ onMounted(prefetchDraftCount);
 
 /* 定位节点：外部(质检问题清单)调用，画布聚焦并选中 */
 /** 选中节点的直接关联（带方向与边类型），详情卡展示、点击跳转 */
+/** 浏览模式字段表：schema label 化的全部非空字段（tags 数组转顿号串） */
+const browseFieldRows = computed<Array<{ key: string; label: string; value: string }>>(() => {
+  const se = selectedNode.value;
+  if (!se) return [];
+  const fields = nodeSchemaFields.value[se.type || ''] ?? [];
+  const out: Array<{ key: string; label: string; value: string }> = [];
+  for (const f of fields) {
+    let v: unknown;
+    if (f.key === 'name' || f.key === 'title') v = se.name;
+    else if (f.key === 'description') v = se.description;
+    else v = (se.props || {})[f.key];
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
+    const text = Array.isArray(v) ? v.join('、') : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+    out.push({ key: f.key, label: f.label || f.key, value: text });
+  }
+  return out;
+});
+
 const nodeNeighbors = (id: string): Array<{ id: string; name: string; edgeType: string; direction: 'in' | 'out' }> => {
   const out: Array<{ id: string; name: string; edgeType: string; direction: 'in' | 'out' }> = [];
   for (const e of graphDoc.value?.edges ?? []) {
@@ -1743,6 +1837,84 @@ const treeChildren = computed<Map<string, string[]>>(() => {
 });
 
 /** 模板 layout（一次性拉取，失败降级为空树） */
+/** 模板节点/边 schema 字段（按类型索引：编辑面板按此渲染 label/控件类型/枚举） */
+interface SchemaField {
+  key: string;
+  label: string;
+  type: string; // string | multiline | tags | enum | number
+  required?: boolean;
+  options?: string[];
+}
+const nodeSchemaFields = ref<Record<string, SchemaField[]>>({});
+const edgeSchemaFields = ref<Record<string, SchemaField[]>>({});
+/** 加载模板全量 schema（与 layout 同一个请求，一并缓存） */
+const loadTemplateSchemas = async () => {
+  if (!props.knowledgeBaseId) return;
+  try {
+    const res = await httpGet<{
+      success?: boolean;
+      data?: {
+        node_types?: Array<{ type?: string; fields?: SchemaField[] }>;
+        edge_types?: Array<{ type?: string; fields?: SchemaField[] }>;
+      };
+    }>(`/api/v1/graph-builder/template?asset=kb-${encodeURIComponent(props.knowledgeBaseId.toLowerCase())}`);
+    const ns: Record<string, SchemaField[]> = {};
+    for (const nt of res?.data?.node_types ?? []) {
+      if (nt.type) ns[nt.type] = (nt.fields ?? []).filter(f => f && f.key);
+    }
+    nodeSchemaFields.value = ns;
+    const es: Record<string, SchemaField[]> = {};
+    for (const et of res?.data?.edge_types ?? []) {
+      if (et.type) es[et.type] = (et.fields ?? []).filter(f => f && f.key);
+    }
+    edgeSchemaFields.value = es;
+  } catch {
+    nodeSchemaFields.value = {};
+    edgeSchemaFields.value = {};
+  }
+};
+/** 当前编辑节点的 schema 字段（无模板时回落 name/description） */
+const currentFields = computed<SchemaField[]>(() => {
+  const e = editingNode.value;
+  if (!e) return [];
+  const type = String((e as any).type || graphDoc.value?.nodes.find(n => n.id === e.id)?.type || '');
+  const fields = nodeSchemaFields.value[type];
+  if (fields?.length) return fields;
+  return [
+    { key: 'name', label: t('knowledgeEditor.graphExplorer.editNamePlaceholder'), type: 'string', required: true },
+    { key: 'description', label: t('knowledgeEditor.graphExplorer.editDescPlaceholder'), type: 'multiline' },
+  ];
+});
+/** 字段显示值：props 里的值（tags 数组转逗号串） */
+const fieldValueOf = (field: SchemaField): string => {
+  const e = editingNode.value;
+  if (!e) return '';
+  if (field.key === 'name' || field.key === 'title') return e.name || '';
+  if (field.key === 'description') return e.description || '';
+  const v = (e.props || {})[field.key];
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.join(', ');
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+};
+const setFieldValue = (field: SchemaField, raw: string) => {
+  const e = editingNode.value;
+  if (!e) return;
+  if (field.key === 'name' || field.key === 'title') {
+    e.name = raw;
+    return;
+  }
+  const props = { ...(e.props || {}) };
+  if (field.type === 'tags') {
+    props[field.key] = raw.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
+  } else if (field.type === 'multiline' && (field.key === 'scenes' || field.key === 'observability')) {
+    try { props[field.key] = raw ? JSON.parse(raw) : undefined; } catch { props[field.key] = raw; }
+  } else {
+    props[field.key] = raw;
+  }
+  e.props = props;
+};
+
 /** 模板 layout（响应式：treeChildren 依赖它，异步拉取后必须触发重算） */
 const templateLayout = ref<{ tree_edges?: Array<{ type: string }>; tree_parent?: string } | null>(null);
 const templateLayoutLoaded = ref(false);
@@ -1762,6 +1934,7 @@ const loadTemplateLayout = async () => {
 };
 onMounted(loadTemplateLayout);
 onMounted(loadTemplateEdgeTypes);
+onMounted(loadTemplateSchemas);
 
 /** 节点类型配色（侧栏统计/调色板共用） */
 const nodeTypeColors = computed<Record<string, string>>(() => {
@@ -2206,6 +2379,23 @@ onUnmounted(() => {
   &.is-good { color: var(--td-success-color); }
   &.is-mid { color: var(--td-warning-color); }
   &.is-bad { color: var(--td-error-color); }
+}
+.graph-explorer__detail-row {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: var(--app-text-xs);
+  align-items: baseline;
+}
+.graph-explorer__detail-label {
+  flex: 0 0 88px;
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__detail-value {
+  flex: 1;
+  color: var(--td-text-color-primary);
+  word-break: break-all;
+  white-space: pre-wrap;
 }
 .graph-explorer__neighbors {
   margin-top: 8px;
