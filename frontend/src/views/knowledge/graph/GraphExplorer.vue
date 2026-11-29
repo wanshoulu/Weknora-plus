@@ -26,6 +26,14 @@
         </t-button>
         <template #content>
           <div class="graph-explorer__layer-panel">
+            <label class="graph-explorer__layer-row graph-explorer__layer-row--switch">
+              <input
+                type="checkbox"
+                :checked="showAllLabels"
+                @change="setShowAllLabels(($event.target as HTMLInputElement).checked)"
+              />
+              <span class="graph-explorer__layer-name">{{ t('knowledgeEditor.graphExplorer.layerShowAllLabels') }}</span>
+            </label>
             <p class="graph-explorer__layer-title">{{ t('knowledgeEditor.graphExplorer.layerNodeTypes') }}</p>
             <label
               v-for="(cnt, type) in nodeTypeCounts"
@@ -344,30 +352,34 @@
                   <p class="graph-explorer__ai-newtext">
                     {{ t('knowledgeEditor.graphExplorer.aiNewValue') }}{{ item.payload.newValue }}
                   </p>
-                  <t-button
-                    size="small"
-                    variant="text"
-                    theme="primary"
-                    @click="applyAiSuggestion(item)"
-                  >
-                    {{ t('knowledgeEditor.graphExplorer.aiApply') }}
-                  </t-button>
-                  <t-button
-                    size="small"
-                    variant="outline"
-                    @click="dismissAiItem(i)"
-                  >
-                    {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-                  </t-button>
+                  <div class="graph-explorer__ai-actions">
+                    <t-button
+                      size="small"
+                      variant="text"
+                      theme="primary"
+                      @click="applyAiSuggestion(item)"
+                    >
+                      {{ t('knowledgeEditor.graphExplorer.aiApply') }}
+                    </t-button>
+                    <t-button
+                      size="small"
+                      variant="outline"
+                      @click="dismissAiItem(i)"
+                    >
+                      {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
+                    </t-button>
+                  </div>
                 </div>
                 <div v-else class="graph-explorer__ai-newvalue">
-                  <t-button
-                    size="small"
-                    variant="outline"
-                    @click="dismissAiItem(i)"
-                  >
-                    {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-                  </t-button>
+                  <div class="graph-explorer__ai-actions">
+                    <t-button
+                      size="small"
+                      variant="outline"
+                      @click="dismissAiItem(i)"
+                    >
+                      {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
+                    </t-button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -423,30 +435,34 @@
                   <p class="graph-explorer__ai-newtext">
                     {{ t('knowledgeEditor.graphExplorer.aiNewValue') }}{{ item.payload.newValue }}
                   </p>
-                  <t-popconfirm
-                    :content="t('knowledgeEditor.graphExplorer.aiApplyConfirm')"
-                    @confirm="applyAiSuggestionThenSave(item)"
-                  >
-                    <t-button size="small" variant="text" theme="primary">
-                      {{ t('knowledgeEditor.graphExplorer.aiApply') }}
+                  <div class="graph-explorer__ai-actions">
+                    <t-popconfirm
+                      :content="t('knowledgeEditor.graphExplorer.aiApplyConfirm')"
+                      @confirm="applyAiSuggestionThenSave(item)"
+                    >
+                      <t-button size="small" variant="text" theme="primary">
+                        {{ t('knowledgeEditor.graphExplorer.aiApply') }}
+                      </t-button>
+                    </t-popconfirm>
+                    <t-button
+                      size="small"
+                      variant="outline"
+                      @click="dismissAiItem(i)"
+                    >
+                      {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
                     </t-button>
-                  </t-popconfirm>
-                  <t-button
-                    size="small"
-                    variant="outline"
-                    @click="dismissAiItem(i)"
-                  >
-                    {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-                  </t-button>
+                  </div>
                 </div>
                 <div v-else class="graph-explorer__ai-newvalue">
-                  <t-button
-                    size="small"
-                    variant="outline"
-                    @click="dismissAiItem(i)"
-                  >
-                    {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-                  </t-button>
+                  <div class="graph-explorer__ai-actions">
+                    <t-button
+                      size="small"
+                      variant="outline"
+                      @click="dismissAiItem(i)"
+                    >
+                      {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
+                    </t-button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -847,6 +863,7 @@ const saveNodeEdit = () => {
     node: {
       id: e.id,
       label: e.name.trim(),
+      fullLabel: e.name.trim(),
       title: e.name.trim(),
       description: e.description.trim(),
       nodeType: source.type,
@@ -892,9 +909,11 @@ const changeEdgeType = (type: unknown) => {
       id: se.id,
       from: se.source,
       to: se.target,
-      label: t2,
-      color: { color: '#e0e4ea', highlight: '#0f6fff', hover: '#e0e4ea' },
-      font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
+      edgeType: t2,
+      label: '',
+      color: { color: '#C8CED8', highlight: '#6E9BE8', hover: '#8C96A5', opacity: 0.85 },
+      width: 1.2,
+      font: { size: 10, color: '#8C96A5', strokeWidth: 3, strokeColor: '#ffffff' },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
       smooth: { enabled: true, type: 'continuous' },
     },
@@ -1131,9 +1150,37 @@ const redoEdit = () => {
   if (post({ type: 'redo' })) dirty.value = true;
 };
 
-/* ---------- 实体类型配色 / 文案 ----------
- * 配色优先取资产模板快照（node_types[].style.color，模板驱动渲染），
- * 取不到时回退到这份金融演示默认色，最后落到默认蓝。 */
+/* ---------- 层级配色（唯一色源） ----------
+ * 依据：
+ *  - AntV G6 官方组织图规范：按层级着色，同层级同色；节点统一圆形（size 40、
+ *    描边 2px）；节点文本放在节点下方；连线用低饱和灰、宽 1、透明度 0.6。
+ *  - Okabe-Ito / Wong 2011《Nature Methods》色盲安全色板：8 色在红色盲、
+ *    绿色盲、蓝黄色盲下两两可辨。这里只取其中 4 色，避免"逐节点轮换"
+ *    造成的色彩噪音（此前 63 个叶子按 idx 轮换 4 色，是"配色很乱"的根因）。
+ *
+ * 设计规则（不再允许任何地方另起一套色）：
+ *  L0 根   → 朱红 #D55E00（唯一焦点）
+ *  L1 领域 → 深蓝 #0072B2
+ *  L2 类目 → 蓝绿 #009E73
+ *  L3 叶子 → 天蓝 #56B4E9（数量最多，选低刺激冷色后退）
+ * 画布、右侧类型图例、左侧层级树、图层开关、详情头部色点全部走 levelColor()。
+ * 模板 node_types[].style.color 仅用于非层级类型，避免模板紫色与画布打架。 */
+const LEVEL_COLORS = ['#D55E00', '#0072B2', '#009E73', '#56B4E9'] as const;
+/** 选中/搜索命中描边色：中性深色，不引入第 5 种色相破坏层级配色 */
+const HIGHLIGHT_COLOR = '#1F2329';
+const TYPE_LEVEL: Record<string, number> = {
+  ROOT: 0, DOMAIN: 1, CATEGORY: 2, MODULE: 2, LEAF: 3,
+};
+const levelOfType = (type?: string) => {
+  const k = String(type || '').toUpperCase();
+  return TYPE_LEVEL[k] ?? 3;
+};
+const levelColor = (type?: string) => LEVEL_COLORS[levelOfType(type)] as string;
+/** 圆形节点直径（vis dot 的 size 是半径），同层级统一，不随度数抖动 */
+const LEVEL_RADIUS = [15, 12, 9, 7] as const;
+const levelRadius = (type?: string) => LEVEL_RADIUS[levelOfType(type)] as number;
+
+/* 非层级业务类型（实体图谱 / 金融演示）的兜底色，保持旧行为 */
 const TYPE_COLORS: Record<string, string> = {
   product: '#1667d9',
   share_class: '#4a9dff',
@@ -1149,18 +1196,15 @@ const TYPE_COLORS: Record<string, string> = {
   organization: '#1667d9',
   concept: '#8957e5',
   event: '#d29922',
-  /* Okabe-Ito 色盲安全色板（Nature 推荐学术标准）: 朱红/深蓝/蓝绿/橙 */
-  ROOT: '#D55E00',
-  DOMAIN: '#0072B2',
-  CATEGORY: '#009E73',
-  LEAF: '#E69F00',
-  LEAF_ALT: '#56B4E9',
-  LEAF_ALT2: '#009E73',
-  LEAF_ALT3: '#CC79A7',
 };
 // 资产模板快照派生的类型样式/标签（含中文 label），loadGraph 成功后填充
 const assetTypeStyle = reactive<Record<string, { color?: string; label?: string }>>({});
-const nodeColor = (type?: string) => assetTypeStyle[type || '']?.color || TYPE_COLORS[type || ''] || '#4a9dff';
+/** 层级类型一律用层级色；只有非层级类型才允许模板色覆盖 */
+const nodeColor = (type?: string) => {
+  const k = String(type || '').toUpperCase();
+  if (TYPE_LEVEL[k] !== undefined) return levelColor(k);
+  return assetTypeStyle[type || '']?.color || TYPE_COLORS[type || ''] || '#8C96A5';
+};
 
 const nodeTypeLabel = (type?: string) => {
   const styled = assetTypeStyle[type || ''];
@@ -1175,75 +1219,10 @@ const nodeDegree = (id: string) =>
 /* ---------- GraphDocument → 画布 payload ----------
  * 对 /graph 响应做全量防御：过滤非法/重复节点、悬空边，缺失字段给默认值，
  * 避免 undefined 进入画布导致渲染失败或画布空白。 */
-/** 颜色与白混合（叶子节点淡彩实心）：ratio 越大越白 */
-const tintWithWhite = (hex: string, ratio: number): string => {
-  const m = hex.replace('#', '');
-  if (m.length !== 6) return hex;
-  const num = parseInt(m, 16);
-  const mix = (v: number) => Math.round(v + (255 - v) * ratio);
-  const r = mix(num >> 16);
-  const g = mix((num >> 8) & 0xff);
-  const b = mix(num & 0xff);
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
-};
-
-/** 色相旋转（hub 双环的互补芯色）：RGB->HSL 旋 hue 后回归 */
-const rotateHue = (hex: string, deg: number): string => {
-  const m = hex.replace('#', '');
-  if (m.length !== 6) return hex;
-  const r0 = parseInt(m.slice(0, 2), 16) / 255, g0 = parseInt(m.slice(2, 4), 16) / 255, b0 = parseInt(m.slice(4, 6), 16) / 255;
-  const mx = Math.max(r0, g0, b0), mn = Math.min(r0, g0, b0);
-  const l = (mx + mn) / 2;
-  const d = mx - mn;
-  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  let h = 0;
-  if (d !== 0) {
-    if (mx === r0) h = ((g0 - b0) / d) % 6;
-    else if (mx === g0) h = (b0 - r0) / d + 2;
-    else h = (r0 - g0) / d + 4;
-    h *= 60;
-    if (h < 0) h += 360;
-  }
-  h = (h + deg) % 360;
-  const c2 = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c2 * (1 - Math.abs(((h / 60) % 2) - 1));
-  let r2 = 0, g2 = 0, b2 = 0;
-  if (h < 60) { r2 = c2; g2 = x; }
-  else if (h < 120) { r2 = x; g2 = c2; }
-  else if (h < 180) { g2 = c2; b2 = x; }
-  else if (h < 240) { g2 = x; b2 = c2; }
-  else if (h < 300) { r2 = x; b2 = c2; }
-  else { r2 = c2; b2 = x; }
-  const m2 = l - c2 / 2;
-  const to255 = (v: number) => Math.round(Math.min(255, Math.max(0, (v + m2) * 255)));
-  return `#${((to255(r2) << 16) | (to255(g2) << 8) | to255(b2)).toString(16).padStart(6, '0')}`;
-};
-
-/** 颜色加深/提亮（描边与光环用）：percent 负为加深 */
-const shadeColor = (hex: string, percent: number): string => {
-  const m = hex.replace('#', '');
-  if (m.length !== 6) return hex;
-  const num = parseInt(m, 16);
-  const amt = Math.round(2.55 * percent);
-  const r = Math.min(255, Math.max(0, (num >> 16) + amt));
-  const g = Math.min(255, Math.max(0, ((num >> 8) & 0xff) + amt));
-  const b = Math.min(255, Math.max(0, (num & 0xff) + amt));
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
-};
-
 const toCanvasPayload = (doc: GraphDocument) => {
   const rawNodes = Array.isArray(doc?.nodes) ? doc.nodes : [];
   const rawEdges = Array.isArray(doc?.edges) ? doc.edges : [];
   const seenIds = new Set<string>();
-  // 度数（hub 节点加大）：边两端各计 1
-  const degree = new Map<string, number>();
-  for (const e of rawEdges) {
-    const s = String((e as any)?.source ?? '');
-    const t = String((e as any)?.target ?? '');
-    if (s) degree.set(s, (degree.get(s) || 0) + 1);
-    if (t) degree.set(t, (degree.get(t) || 0) + 1);
-  }
-  const sizeFor = (deg: number) => 14 + Math.min(18, deg * 2); // 14~32 渐进
   const nodes = rawNodes
     .filter((n: any) => n && typeof n === 'object' && n.id !== undefined && n.id !== null && String(n.id) !== '')
     .filter((n: any) => {
@@ -1252,44 +1231,39 @@ const toCanvasPayload = (doc: GraphDocument) => {
       seenIds.add(id);
       return true;
     })
-    .map((n, idx) => {
+    .map((n: any) => {
       const id = String(n.id);
       const type = String(n.type ?? '');
-      const deg = degree.get(id) || 0;
-      /* 参考图设计：纯色实心圆（无描边无内芯）· 高对比四色轮换 · 尺寸统一微分级 */
-      const isLeaf = type === 'LEAF';
-      const isRoot = type === 'ROOT';
-      const isHub = deg >= 8;
-      /* 叶子四色轮换（Okabe-Ito）: 橙/天蓝/蓝绿/红紫 */
-      const palette = [
-        TYPE_COLORS.LEAF,      // 橙 #E69F00
-        TYPE_COLORS.LEAF_ALT, // 天蓝 #56B4E9
-        TYPE_COLORS.LEAF_ALT2, // 蓝绿 #009E73
-        TYPE_COLORS.LEAF_ALT3, // 红紫 #CC79A7
-      ];
-      const c = palette[idx % palette.length];
-      const structureColor = type === 'ROOT' ? TYPE_COLORS.ROOT
-        : type === 'DOMAIN' ? TYPE_COLORS.DOMAIN
-        : type === 'CATEGORY' ? TYPE_COLORS.CATEGORY
-        : c;
+      const level = levelOfType(type);
+      const c = levelColor(type);
+      const name = String(n.name ?? n.id ?? '');
+      /* 圆形节点：vis 的 dot 形状是正圆且标签绘制在圆外下方（ellipse 会被
+         标签撑成胶囊，这正是"节点不是圆的"的根因）。白描边 2px + 柔和投影，
+         对齐 AntV G6 组织图规范；同层级尺寸/颜色完全一致，不随度数抖动。 */
       return {
         id,
-        fullLabel: String(n.name ?? n.id ?? ''),
+        shape: 'dot',
+        fullLabel: name,
         nodeType: type,
+        level,
         domain: nodeTypeLabel(type),
         color: {
-          background: structureColor,
-          border: structureColor,
-          highlight: { background: structureColor, border: '#f53f3f' },
-          hover: { background: structureColor, border: structureColor },
+          background: c,
+          border: '#ffffff',
+          highlight: { background: c, border: '#D55E00' },
+          hover: { background: c, border: '#ffffff' },
         },
-        borderWidth: 0, // 无描边：纯色实心圆
-        size: isRoot ? 40 : isHub ? 32 : isLeaf ? 14 : 22,
-        // 三级标签显示（业界规范）：叶子不显；低连接类目不显（悬停可见）；结构节点显
-        label: (isLeaf || (type === 'CATEGORY' && deg < 3)) ? '' : String(n.name ?? n.id ?? ''),
+        borderWidth: 2,
+        borderWidthSelected: 3,
+        size: levelRadius(type),
+        /* 渐进呈现（G6 设计指引：先概览、再放大看细节）：
+           默认只显示结构节点标签，叶子标签在放大到一定比例后由画布自动补上；
+           fullLabel 始终保留，供搜索、详情、放大显示使用。 */
+        label: level <= 2 ? name : '',
         font: {
-          color: '#1f2329', size: isRoot ? 15 : (isHub ? 13 : 12), face: 'inherit',
-          strokeWidth: 4, strokeColor: '#ffffff',
+          color: '#334155', size: level === 0 ? 17 : level === 1 ? 15 : 13,
+          face: 'inherit', strokeWidth: 4, strokeColor: '#ffffff',
+          vadjust: 2,
         },
         title: String(n.description || n.name || n.id || ''),
         props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
@@ -1304,9 +1278,14 @@ const toCanvasPayload = (doc: GraphDocument) => {
       id: String(e.id ?? `${e.source}->${e.target}`),
       from: String(e.source),
       to: String(e.target),
-      label: String(e.type ?? 'related_to'),
-      color: { color: '#e0e4ea', highlight: '#0f6fff', hover: '#e0e4ea' },
-      font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
+      /* 边类型存到独立字段，label 默认留空：82 条 has_child 灰色小字曾把画布铺满。
+         edgeType 同时供图层过滤与保存草稿时还原类型使用。 */
+      edgeType: String(e.type ?? 'related_to'),
+      label: '',
+      title: String(e.type ?? 'related_to'),
+      color: { color: '#C8CED8', highlight: '#6E9BE8', hover: '#8C96A5', opacity: 0.85 },
+      width: 1.2,
+      font: { size: 10, color: '#8C96A5', strokeWidth: 3, strokeColor: '#ffffff' },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
       smooth: { enabled: true, type: 'continuous' },
       // 边的 schema 字段随画布透传，保存草稿时带回
@@ -1326,6 +1305,7 @@ const sendGraph = (doc: GraphDocument | null) => {
     const ok = post({ type: 'loadGraph', payload });
     if (!ok) pendingPayload = { type: 'loadGraph', payload };
     post({ type: 'setReadOnly', enabled: true });
+    post({ type: 'setShowLabels', mode: showAllLabels.value ? 'all' : 'auto' });
   } catch (error) {
     // 映射/投递异常：给出可见错误态而不是静默空白
     console.error('[GraphExplorer] sendGraph failed:', error);
@@ -1338,6 +1318,8 @@ watch(frameReady, ready => {
     post(pendingPayload);
     pendingPayload = null;
     post({ type: 'setReadOnly', enabled: true });
+    // 画布就绪后补发标签模式（sendGraph 时 iframe 可能尚未 ready，消息会被丢弃）
+    post({ type: 'setShowLabels', mode: showAllLabels.value ? 'all' : 'auto' });
   }
 });
 
@@ -1570,6 +1552,12 @@ const fit = () => post({ type: 'fitView' });
 /* ---------- 显示内容开关（graph-builder 同款：节点类型/边类型显隐） ---------- */
 const hiddenNodeTypes = ref<Record<string, boolean>>({});
 const hiddenEdgeTypes = ref<Record<string, boolean>>({});
+/** 标签密度：auto=概览时只显示结构节点、放大后自动补齐叶子；all=强制全显 */
+const showAllLabels = ref(false);
+const setShowAllLabels = (v: boolean) => {
+  showAllLabels.value = v;
+  post({ type: 'setShowLabels', mode: v ? 'all' : 'auto' });
+};
 /** 按类型计数（画布数据） */
 const nodeTypeCounts = computed(() => {
   const m: Record<string, number> = {};
@@ -1644,7 +1632,8 @@ const canvasToDocument = (nodes: CanvasNode[], edges: CanvasEdge[]) => ({
   })),
   edges: edges.map(e => ({
     id: String(e.id || `edge-${e.from}-${e.to}`),
-    type: String(e.label || 'related_to'),
+    // 边类型优先取画布的 edgeType（label 默认隐藏后不再承载类型）
+    type: String((e as any).edgeType || e.label || 'related_to'),
     source: String(e.from || ''),
     target: String(e.to || ''),
     props: ((e as any).props && typeof (e as any).props === 'object' ? (e as any).props : {}) as Record<string, unknown>,
@@ -1909,7 +1898,7 @@ const nodeNeighbors = (id: string): Array<{ id: string; name: string; edgeType: 
 const focusNode = (nodeId: string) => {
   if (!nodeId) return;
   post({ type: 'focusNode', nodeId });
-  post({ type: 'highlightElements', nodes: [{ id: nodeId, color: '#f53f3f', borderWidth: 4 }], edges: [] });
+  post({ type: 'highlightElements', nodes: [{ id: nodeId, color: HIGHLIGHT_COLOR, borderWidth: 3 }], edges: [] });
   // 同步选中到侧栏
   const n = graphDoc.value?.nodes.find(x => x.id === nodeId);
   if (n) {
@@ -1983,9 +1972,11 @@ const confirmConnect = () => {
       id: `edge-edit-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`,
       from: pe.source,
       to: pe.target,
-      label: type,
-      color: { color: '#e0e4ea', highlight: '#0f6fff', hover: '#e0e4ea' },
-      font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
+      edgeType: type,
+      label: '',
+      color: { color: '#C8CED8', highlight: '#6E9BE8', hover: '#8C96A5', opacity: 0.85 },
+      width: 1.2,
+      font: { size: 10, color: '#8C96A5', strokeWidth: 3, strokeColor: '#ffffff' },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
       smooth: { enabled: true, type: 'continuous' },
     },
@@ -2197,7 +2188,7 @@ const onSearch = () => {
   }
   post({
     type: 'highlightElements',
-    nodes: matchedIds.value.map(id => ({ id, color: '#f53f3f', borderWidth: 4 })),
+    nodes: matchedIds.value.map(id => ({ id, color: HIGHLIGHT_COLOR, borderWidth: 3 })),
     edges: [],
   });
 };
@@ -2513,26 +2504,32 @@ onUnmounted(() => {
   gap: 12px;
   padding: 0 16px 16px;
 }
+/* 右侧栏只保留一个滚动容器：此前每个 panel 各自 overflow-y:auto + 侧栏也滚，
+   形成嵌套滚动；再叠加 detail-head 的 top:-12px 负吸顶，滚动时标题会盖到
+   统计卡片上，视觉上就是「功能卡片和内容重叠」。 */
 .graph-explorer__sidebar {
-  flex: 0 0 300px;
+  flex: 0 0 320px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
-  min-height: 0;
-}
-.graph-explorer__panel {
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  padding: 12px 14px;
-  background: var(--td-bg-color-container);
-  overflow-y: auto; /* 面板内容超高自滚, 不挤压重叠 */
   overflow-x: hidden;
+  min-height: 0;
+  padding-bottom: 4px;
   scrollbar-width: thin;
 }
+.graph-explorer__panel {
+  flex: 0 0 auto;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: 14px 16px;
+  background: var(--td-bg-color-container);
+  min-width: 0;
+  overflow: visible;
+}
 .graph-explorer__panel--detail {
-  flex: 1;
-  min-height: 0;
+  /* 详情随内容自然增高，由侧栏统一滚动，不再自己抢高度 */
+  flex: 0 0 auto;
 }
 .graph-explorer__panel--empty {
   display: flex;
@@ -2541,9 +2538,9 @@ onUnmounted(() => {
   min-height: 80px;
 }
 .graph-explorer__panel-title {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   font-size: var(--app-text-md);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--td-text-color-primary);
 }
 .graph-explorer__panel-empty {
@@ -2557,6 +2554,7 @@ onUnmounted(() => {
 }
 .graph-explorer__stat-item {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2668,6 +2666,12 @@ onUnmounted(() => {
   cursor: pointer;
   color: var(--td-text-color-primary);
 }
+.graph-explorer__layer-row--switch {
+  padding: 4px 0;
+  font-weight: 500;
+  border-bottom: 1px dashed var(--td-component-stroke);
+  margin-bottom: 2px;
+}
 .graph-explorer__layer-dot {
   width: 8px;
   height: 8px;
@@ -2733,28 +2737,38 @@ onUnmounted(() => {
 }
 .graph-explorer__ai-newtext {
   margin: 0;
-  padding: 4px 8px;
+  padding: 8px 10px;
   background: var(--td-brand-color-light);
   border-radius: var(--app-radius-sm);
   font-size: var(--app-text-xs);
+  line-height: 1.6;
   color: var(--td-text-color-primary);
-  margin-bottom: 4px;
+  /* 建议文本可能是整段描述：换行 + 限高自滚，绝不横向顶开操作按钮 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-height: 132px;
+  overflow-y: auto;
+  min-width: 0;
 }
 .graph-explorer__ai-review {
-  margin-top: 10px;
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 .graph-explorer__ai-items {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 .graph-explorer__ai-item {
   border: 1px dashed var(--td-component-stroke);
   border-radius: var(--app-radius-sm);
-  padding: 8px;
+  padding: 10px;
+  min-width: 0;
 }
 .graph-explorer__ai-issue {
   display: flex;
@@ -2762,15 +2776,38 @@ onUnmounted(() => {
   gap: 6px;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-primary);
+  min-width: 0;
+  & > span {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
 }
 .graph-explorer__ai-suggestion {
   margin: 6px 0 0;
   font-size: var(--app-text-xs);
+  line-height: 1.6;
   color: var(--td-text-color-secondary);
+  overflow-wrap: anywhere;
 }
+/* 文本与操作按钮上下分离：此前同一 flex 行里长文本把「采纳/忽略」顶到
+   文字上面，形成内容重叠。 */
 .graph-explorer__ai-newvalue {
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 8px;
+  min-width: 0;
+}
+.graph-explorer__ai-actions {
+  display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 .graph-explorer__history-btn {
   flex-shrink: 0;
@@ -2916,12 +2953,11 @@ onUnmounted(() => {
 .graph-explorer__detail-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  position: sticky;
-  top: -12px; /* 面板内滚动时标题吸顶 */
-  background: var(--td-bg-color-container);
-  padding: 4px 0;
-  z-index: 1;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 0 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--td-component-stroke);
 }
 .graph-explorer__detail-head .graph-explorer__detail-name {
   flex: 1;

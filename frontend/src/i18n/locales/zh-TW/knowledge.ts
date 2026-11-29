@@ -444,6 +444,7 @@ export default {
       aiDismiss: '已知悉',
       sceneAdd: '新增場景',
       sceneEmpty: '暫無場景，點擊上方按鈕新增',
+      layerShowAllLabels: '顯示全部節點標籤（預設放大時自動顯示）',
       layerNodeTypes: '節點類型',
       layerEdgeTypes: '關係類型',
       tagsPlaceholder: '多個值用逗號分隔',
@@ -477,6 +478,10 @@ export default {
         rollbackSuccess: 'Rolled back to {version}; a new draft was created'
       },
       nodeTypes: {
+        ROOT: '根節點',
+        DOMAIN: '領域',
+        CATEGORY: '類目',
+        LEAF: '葉子功能',
         product: 'Product',
         share_class: 'Share class',
         fee_rate: 'Fee rate',

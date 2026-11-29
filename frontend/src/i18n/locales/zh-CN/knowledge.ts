@@ -1267,6 +1267,7 @@ export default {
       aiDismiss: '已知悉',
       sceneAdd: '添加场景',
       sceneEmpty: '暂无场景，点击上方按钮添加',
+      layerShowAllLabels: '显示全部节点标签（默认放大时自动显示）',
       layerNodeTypes: '节点类型',
       layerEdgeTypes: '关系类型',
       tagsPlaceholder: '多个值用逗号分隔',
@@ -1305,6 +1306,10 @@ export default {
       autoSaved: '已自动保存草稿',
       detailEdge: '关系',
       nodeTypes: {
+        ROOT: '根节点',
+        DOMAIN: '领域',
+        CATEGORY: '类目',
+        LEAF: '叶子功能',
         product: '产品',
         share_class: '份额类别',
         fee_rate: '费率',

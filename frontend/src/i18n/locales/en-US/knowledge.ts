@@ -1882,6 +1882,7 @@ export default {
       aiDismiss: 'Acknowledge',
       sceneAdd: 'Add scene',
       sceneEmpty: 'No scenes yet - click above to add one',
+      layerShowAllLabels: 'Show all node labels (auto-shown on zoom)',
       layerNodeTypes: 'Node types',
       layerEdgeTypes: 'Relation types',
       tagsPlaceholder: 'Separate with commas',
@@ -1920,6 +1921,10 @@ export default {
       autoSaved: 'Draft auto-saved',
       detailEdge: 'Relation',
       nodeTypes: {
+        ROOT: 'Root',
+        DOMAIN: 'Domain',
+        CATEGORY: 'Category',
+        LEAF: 'Leaf',
         product: 'Product',
         share_class: 'Share class',
         fee_rate: 'Fee rate',

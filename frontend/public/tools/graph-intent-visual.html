@@ -6,7 +6,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='4' cy='4' r='2.4' fill='%2358a6ff'/%3E%3Ccircle cx='12' cy='6' r='2.4' fill='%233fb950'/%3E%3Ccircle cx='7' cy='12' r='2.4' fill='%23d29922'/%3E%3Cpath d='M4 4L12 6L7 12L4 4' stroke='%2330363d' fill='none'/%3E%3C/svg%3E"/>
 <!-- vis-network 9.x 样式由 JS 注入，无独立 CSS；原先引用的 cdnjs CSS 路径（dist/dist/）本就是 404 死链 -->
 <style>
-*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#ffffff;color:#1f2329;font-family:"Microsoft YaHei",Arial,sans-serif}#app{display:flex;width:100vw;height:100vh}#main{position:relative;flex:1;min-width:0}#mynetwork{width:100%;height:100%;background:#ffffff;border-right:1px solid #e7e9ec}#side{width:420px;background:#f7f8fa;border-left:1px solid #e7e9ec;display:flex;flex-direction:column}#topbar{position:absolute;top:12px;left:12px;right:440px;z-index:20;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}.panel{background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:auto}#stats{min-width:340px}#stats .title{font-weight:700;margin-bottom:8px;color:#1f2329}#stats .line{margin:4px 0;font-size:13px;color:#4b5563}#stats .mini{font-size:12px;color:#8c959e}#controls{display:grid;grid-template-columns:1fr;gap:8px;min-width:200px}label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}input[type=checkbox]{width:16px;height:16px}#searchWrap{position:absolute;top:12px;right:12px;z-index:20;display:flex;gap:8px}#search{background:#f7f8fa;border:1px solid #e7e9ec;color:#1f2329;padding:9px 12px;border-radius:8px;width:260px}.toolbtn{background:#f2f3f5;border:1px solid #e7e9ec;color:#1f2329;border-radius:8px;padding:8px 10px;cursor:pointer}.toolbtn:hover{border-color:#0f6fff}#sideHeader{padding:14px 16px;border-bottom:1px solid #e7e9ec;font-weight:700;color:#1f2329}#tabs{display:flex;border-bottom:1px solid #e7e9ec;background:#ffffff}.tab{flex:1;padding:10px;border:0;background:#ffffff;color:#8c959e;cursor:pointer;font-weight:700}.tab.active{color:#1f2329;background:#ffffff}#sideBody{overflow:auto;flex:1;padding:10px 10px 20px}.card{background:#ffffff;border:1px solid #e7e9ec;border-radius:8px;padding:10px 12px;margin-bottom:10px;cursor:pointer}.card:hover{border-color:#0f6fff}.card-title{font-weight:700;margin-bottom:6px;color:#1f2329}.card-meta{font-size:12px;color:#8c959e}.tag{display:inline-block;background:#e8f1ff;color:#0f6fff;border:1px solid #b8d4ff;padding:2px 8px;border-radius:4px;margin:2px;font-size:11px}.tag.action{background:#e6f9f1;color:#0d9d6c;border-color:#b3e8d2}.tag.scene{background:#fff5e6;color:#d97a00;border-color:#ffd9a3}.tag.hub{background:#f5edff;color:#7b3ff2;border-color:#ddb8ff}.tag.warn{background:#fff0e6;color:#e05c00;border-color:#ffc7a3}.empty{color:#8c959e;font-size:13px;padding:20px;text-align:center}.legend{position:absolute;bottom:12px;left:12px;z-index:20;background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;max-width:600px}.legend span{display:flex;align-items:center;gap:5px;font-size:12px;color:#4b5563}.legend .dot{width:10px;height:10px;border-radius:50%}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#ffffff;color:#1f2329;font-family:"Microsoft YaHei",Arial,sans-serif}#app{display:flex;width:100vw;height:100vh}#main{position:relative;flex:1;min-width:0}#mynetwork{width:100%;height:100%;background-color:#fafbfc;background-image:radial-gradient(#e3e8ef 1px,transparent 1px);background-size:22px 22px;border-right:1px solid #e7e9ec}#side{width:420px;background:#f7f8fa;border-left:1px solid #e7e9ec;display:flex;flex-direction:column}#topbar{position:absolute;top:12px;left:12px;right:440px;z-index:20;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}.panel{background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:auto}#stats{min-width:340px}#stats .title{font-weight:700;margin-bottom:8px;color:#1f2329}#stats .line{margin:4px 0;font-size:13px;color:#4b5563}#stats .mini{font-size:12px;color:#8c959e}#controls{display:grid;grid-template-columns:1fr;gap:8px;min-width:200px}label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}input[type=checkbox]{width:16px;height:16px}#searchWrap{position:absolute;top:12px;right:12px;z-index:20;display:flex;gap:8px}#search{background:#f7f8fa;border:1px solid #e7e9ec;color:#1f2329;padding:9px 12px;border-radius:8px;width:260px}.toolbtn{background:#f2f3f5;border:1px solid #e7e9ec;color:#1f2329;border-radius:8px;padding:8px 10px;cursor:pointer}.toolbtn:hover{border-color:#0f6fff}#sideHeader{padding:14px 16px;border-bottom:1px solid #e7e9ec;font-weight:700;color:#1f2329}#tabs{display:flex;border-bottom:1px solid #e7e9ec;background:#ffffff}.tab{flex:1;padding:10px;border:0;background:#ffffff;color:#8c959e;cursor:pointer;font-weight:700}.tab.active{color:#1f2329;background:#ffffff}#sideBody{overflow:auto;flex:1;padding:10px 10px 20px}.card{background:#ffffff;border:1px solid #e7e9ec;border-radius:8px;padding:10px 12px;margin-bottom:10px;cursor:pointer}.card:hover{border-color:#0f6fff}.card-title{font-weight:700;margin-bottom:6px;color:#1f2329}.card-meta{font-size:12px;color:#8c959e}.tag{display:inline-block;background:#e8f1ff;color:#0f6fff;border:1px solid #b8d4ff;padding:2px 8px;border-radius:4px;margin:2px;font-size:11px}.tag.action{background:#e6f9f1;color:#0d9d6c;border-color:#b3e8d2}.tag.scene{background:#fff5e6;color:#d97a00;border-color:#ffd9a3}.tag.hub{background:#f5edff;color:#7b3ff2;border-color:#ddb8ff}.tag.warn{background:#fff0e6;color:#e05c00;border-color:#ffc7a3}.empty{color:#8c959e;font-size:13px;padding:20px;text-align:center}.legend{position:absolute;bottom:12px;left:12px;z-index:20;background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;max-width:600px}.legend span{display:flex;align-items:center;gap:5px;font-size:12px;color:#4b5563}.legend .dot{width:10px;height:10px;border-radius:50%}
 .detail-section{margin-top:12px;padding-top:10px;border-top:1px solid #e7e9ec}.detail-title{font-size:12px;font-weight:700;color:#0f6fff;margin-bottom:6px}.detail-row{display:flex;align-items:flex-start;padding:3px 0;font-size:12px}.detail-label{color:#8c959e;min-width:100px;flex-shrink:0}.detail-value{color:#1f2329;word-break:break-all}.detail-desc{font-size:12px;color:#4b5563;line-height:1.6;padding:6px 8px;background:#ffffff;border-radius:6px}.detail-tags{display:flex;flex-wrap:wrap;gap:4px}.detail-tags.scrollable{max-height:180px;overflow-y:auto;padding-right:4px}
 </style>
 </head>
@@ -82,6 +82,9 @@ if (EMBED) {
   document.body.style.color = '#1f2329';
   document.getElementById('actionToggle').checked = true;
   document.getElementById('sceneToggle').checked = true;
+  /* 嵌入态默认「概览模式」：只显示结构节点标签，放大后自动补齐叶子标签，
+     避免 74 个节点标签 + 82 条 has_child 边标签把画布铺满。 */
+  document.getElementById('labelToggle').checked = false;
 }
 
 function loadVis() {
@@ -250,6 +253,14 @@ function handleMessage(e) {
       physicsOverride = null;
     }
     rebuildNetwork(layoutOptions(mode));
+  } else if (msg.type === 'setShowLabels' && msg.mode) {
+    /* 父页标签开关：auto=按缩放渐进显示；all=强制显示全部 */
+    labelMode = String(msg.mode);
+    currentLabelAll = null;
+    applyLabelVisibility();
+  } else if (msg.type === 'setEdgeLabels') {
+    showEdgeLabels = !!msg.enabled;
+    if (network && graphData && graphData.graph) rebuildNetwork();
   } else if (msg.type === 'setFilter') {
     /* 图层开关：hiddenNodeTypes/hiddenEdgeTypes 为 true 的类型隐藏；undefined 清空 */
     hiddenNodeTypes = msg.hiddenNodeTypes || {};
@@ -278,9 +289,9 @@ function handleMessage(e) {
         var orig=nodes.get(h.id);
         if(orig){
           highlightBackup.nodes.push({id:h.id,color:orig.color?Object.assign({},orig.color):null,borderWidth:orig.borderWidth});
-          var bg=(orig.color&&orig.color.background)||'#5B8FF9';
-          /* 保留原色背景，高亮仅用红色描边标记 */
-          nodes.update({id:h.id,color:{background:bg,border:'#f53f3f',highlight:{background:bg,border:'#f53f3f'}},borderWidth:h.borderWidth||4});
+          var bg=(orig.color&&orig.color.background)||'#8C96A5';
+          /* 保留原色背景，高亮仅用深色描边标记（层级配色只有 4 色相，不再混入红色撞根节点朱红） */
+          nodes.update({id:h.id,color:{background:bg,border:SELECT_BORDER,highlight:{background:bg,border:SELECT_BORDER}},borderWidth:h.borderWidth||3});
         }
       });
     }
@@ -351,25 +362,35 @@ function escapeHtml(v){return String(v??'').replace(/[&<>"']/g, c=>({'&':'&amp;'
 function graphItems(){
   const showActions = document.getElementById('actionToggle').checked;
   const showScenes = document.getElementById('sceneToggle').checked;
-  const showLabels = document.getElementById('labelToggle').checked;
-  
+  const showAll = labelMode ? labelMode === 'all' : document.getElementById('labelToggle').checked;
+
   let ns = graphData.graph.nodes.filter(n => {
     if (n.nodeType === 'action') return showActions;
     if (n.nodeType === 'scene') return showScenes;
     return true;
   }).map(n => Object.assign({}, n, {
-    label: (showLabels || (n.depth != null && n.depth <= 1) || n.nodeType === 'domain' || n.nodeType === 'super_root') ? (n.fullLabel || n.label) : ''
+    /* structuralLabel 保留父页下发的「分级标签」（叶子为空）；fullLabel 恒为全名。
+       概览显示 structuralLabel，放大/全显模式显示 fullLabel。 */
+    structuralLabel: n.label || '',
+    label: showAll ? (n.fullLabel || n.label || '') : (n.label || '')
   }));
-  
+
   const nodeIdSet = new Set(ns.map(n => n.id));
-  let es = graphData.graph.edges.filter(e => nodeIdSet.has(e.from) && nodeIdSet.has(e.to));
-  
-  /* 类型开关过滤：节点按 nodeType、边按 label */
+  let es = graphData.graph.edges
+    .filter(e => nodeIdSet.has(e.from) && nodeIdSet.has(e.to))
+    .map(e => Object.assign({}, e, {
+      /* 边类型与渲染标签解耦：edgeType 承载语义（过滤/保存），label 只管画不画。
+         嵌入态默认不画边标签，82 条灰色 has_child 曾让画布无法阅读。 */
+      edgeType: e.edgeType || e.label || 'related_to',
+      label: (EMBED && !showEdgeLabels) ? '' : (e.label || '')
+    }));
+
+  /* 类型开关过滤：节点按 nodeType、边按 edgeType */
   if (hiddenNodeTypes && Object.keys(hiddenNodeTypes).length) {
     ns = ns.filter(function(n) { return !hiddenNodeTypes[n.nodeType]; });
   }
   if (hiddenEdgeTypes && Object.keys(hiddenEdgeTypes).length) {
-    es = es.filter(function(e) { var t = e.label || 'related_to'; return !hiddenEdgeTypes[t]; });
+    es = es.filter(function(e) { var t = e.edgeType || 'related_to'; return !hiddenEdgeTypes[t]; });
   }
   if(searchText){
     const q = searchText.toLowerCase();
@@ -449,8 +470,39 @@ function layoutOptions(mode){
 /* 布局切换用：待 mount 消费的布局覆盖选项（rebuildNetwork 写入，mount 读取后清空） */
 var pendingLayoutOptions = null;
 /* 图层过滤（graph-builder 同款开关）：隐藏类型集合，renderFilter 时生效 */
+/* 选中描边用中性深色，不引入第 5 种色相 */
+var SELECT_BORDER = '#1F2329';
 var hiddenNodeTypes = {};
 var hiddenEdgeTypes = {};
+/* 标签密度策略：null=跟随独立页控件；'auto'=概览只显结构节点、放大自动补齐；'all'=全部显示 */
+var labelMode = null;
+var showEdgeLabels = false;
+var currentLabelAll = null;
+
+/* 渐进呈现（AntV G6 设计指引：先概览，再放大看细节）。
+   只在「是否显示全部标签」发生翻转时批量更新 DataSet，避免 zoom 事件里反复写。 */
+function desiredShowAll(){
+  if (labelMode === 'all') return true;
+  if (labelMode === 'auto') {
+    try { return !!(network && network.getScale() >= 0.95); } catch(_) { return false; }
+  }
+  return document.getElementById('labelToggle').checked;
+}
+function applyLabelVisibility(){
+  if (!network || !nodes) return;
+  const want = desiredShowAll();
+  if (want === currentLabelAll) return;
+  currentLabelAll = want;
+  try {
+    const upd = nodes.get().map(function(n){
+      /* structuralLabel 只有 mount 时由 graphItems 注入；addNode/updateNode 直插
+         的节点没有该字段，概览模式下保留其原 label，避免新增节点变"哑点"。 */
+      var base = (n.structuralLabel !== undefined) ? n.structuralLabel : (n.label || '');
+      return { id: n.id, label: want ? (n.fullLabel || base || '') : base };
+    });
+    if (upd.length) nodes.update(upd);
+  } catch(_) {}
+}
 
 /* 销毁重建 network：事件绑定在 mount 的 if(!network) 分支里随重建恢复。
    vis 的 setOptions 无法运行时切换 hierarchical 开关（层级残余保留、物理不重新稳定），
@@ -523,20 +575,26 @@ function mount(){
      （smooth:dynamic，每帧按节点位置重算曲线）是绘制阶段的主要耗时。
      这两项纯装饰，关掉后视觉差异很小但帧率提升显著。 */
   const largeGraph = nodeCount >= LARGE_GRAPH_NODE_THRESHOLD;
+  currentLabelAll = null; /* 新 DataSet，标签状态重新计算 */
   const opts = {
     nodes: {
+      /* 统一正圆：dot 是固定半径圆且标签画在圆外下方；ellipse 会被标签撑成胶囊。
+         对齐 AntV G6 组织图规范（圆形 size 统一、描边 2px、文本在节点下方）。 */
+      shape: 'dot',
       borderWidth: 2,
-      /* 白底浅色主题的柔和阴影：低透明度小偏移，卡片浮起质感 */
+      /* 柔和投影，浅色点阵背景上让圆形节点浮起；大图降级关闭 */
       shadow: largeGraph
         ? {enabled: false}
-        : {enabled: false}
+        : {enabled: true, color: 'rgba(15,23,42,0.16)', size: 8, x: 0, y: 2}
     },
     edges: {
       width: 1,
-      color: {color: '#c4c9d0', highlight: '#0f6fff'},
+      /* G6 规范：低饱和灰、宽 1、半透明；高亮用柔和蓝，避免一选节点就满屏亮蓝 */
+      color: {color: '#C8CED8', highlight: '#6E9BE8', hover: '#8C96A5', opacity: 0.85},
+      font: {size: 10, color: '#8C96A5', strokeWidth: 3, strokeColor: '#ffffff'},
       /* 大图用直线边：省掉曲线计算；小图保留 dynamic 曲线更美观 */
       smooth: largeGraph ? {enabled: false} : {type: 'dynamic'},
-      arrows: {to: {enabled: true, scaleFactor: 0.4}}
+      arrows: {to: {enabled: true, scaleFactor: 0.35}}
     },
     physics: physOpts,
     interaction: {
@@ -560,7 +618,10 @@ function mount(){
     /* 稳定结束后强制整图取景：fit:true 在窄高画布上可能取景过早，导致节点挤成一条横带 */
     network.once('stabilizationIterationsDone', function() {
       try { network.fit({ animation: false }); } catch(_) {}
+      applyLabelVisibility();
     });
+    /* 放大时自动补齐叶子标签，缩小时回收——渐进呈现，避免 74 个标签糊成一片 */
+    network.on('zoom', function() { applyLabelVisibility(); });
     network.on('click', p => {
       if (connectMode && EMBED && !readOnlyMode) {
         if (p.nodes && p.nodes[0]) {
@@ -656,6 +717,8 @@ function mount(){
     });
     network.setOptions(reloadOpts);
     network.setData({nodes, edges});
+    currentLabelAll = null;
+    applyLabelVisibility();
   }
   
   if (!EMBED) {
