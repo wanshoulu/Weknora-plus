@@ -440,6 +440,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '直接關聯',
+      aiNewValue: '新內容：',
+      aiDismiss: '已知悉',
       sceneAdd: '新增場景',
       sceneEmpty: '暫無場景，點擊上方按鈕新增',
       layerNodeTypes: '節點類型',

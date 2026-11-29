@@ -440,6 +440,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: 'Связи',
+      aiNewValue: 'Новое значение: ',
+      aiDismiss: 'Принято к сведению',
       sceneAdd: 'Добавить сценарий',
       sceneEmpty: 'Нет сценариев — добавьте кнопкой выше',
       layerNodeTypes: 'Типы узлов',

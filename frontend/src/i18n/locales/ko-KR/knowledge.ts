@@ -440,6 +440,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '직접 관계',
+      aiNewValue: '새 값: ',
+      aiDismiss: '확인',
       sceneAdd: '장면 추가',
       sceneEmpty: '장면이 없습니다. 위 버튼으로 추가',
       layerNodeTypes: '노드 유형',

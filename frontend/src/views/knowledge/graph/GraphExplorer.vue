@@ -334,13 +334,16 @@
             <div v-if="aiReviewItems.length" class="graph-explorer__ai-items">
               <div v-for="(item, i) in aiReviewItems" :key="i" class="graph-explorer__ai-item">
                 <div class="graph-explorer__ai-issue">
-                  <t-tag size="small" :theme="item.severity === 'error' ? 'danger' : item.severity === 'warning' ? 'warning' : 'default'" variant="light">
-                    {{ item.fieldLabel }}
+                  <t-tag size="small" :theme="item.payload?.severity === 'error' ? 'danger' : item.payload?.severity === 'warning' ? 'warning' : 'default'" variant="light">
+                    {{ item.payload?.fieldLabel || item.payload?.field }}
                   </t-tag>
-                  <span>{{ item.issue }}</span>
+                  <span>{{ item.payload?.issue }}</span>
                 </div>
-                <p v-if="item.suggestion" class="graph-explorer__ai-suggestion">{{ item.suggestion }}</p>
-                <div v-if="item.newValue" class="graph-explorer__ai-newvalue">
+                <p v-if="item.payload?.suggestion" class="graph-explorer__ai-suggestion">{{ item.payload.suggestion }}</p>
+                <div v-if="item.payload?.newValue" class="graph-explorer__ai-newvalue">
+                  <p class="graph-explorer__ai-newtext">
+                    {{ t('knowledgeEditor.graphExplorer.aiNewValue') }}{{ item.payload.newValue }}
+                  </p>
                   <t-button
                     size="small"
                     variant="text"
@@ -348,6 +351,22 @@
                     @click="applyAiSuggestion(item)"
                   >
                     {{ t('knowledgeEditor.graphExplorer.aiApply') }}
+                  </t-button>
+                  <t-button
+                    size="small"
+                    variant="outline"
+                    @click="dismissAiItem(i)"
+                  >
+                    {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
+                  </t-button>
+                </div>
+                <div v-else class="graph-explorer__ai-newvalue">
+                  <t-button
+                    size="small"
+                    variant="outline"
+                    @click="dismissAiItem(i)"
+                  >
+                    {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
                   </t-button>
                 </div>
               </div>
@@ -394,13 +413,16 @@
             <div v-if="aiReviewItems.length" class="graph-explorer__ai-items">
               <div v-for="(item, i) in aiReviewItems" :key="i" class="graph-explorer__ai-item">
                 <div class="graph-explorer__ai-issue">
-                  <t-tag size="small" :theme="item.severity === 'error' ? 'danger' : item.severity === 'warning' ? 'warning' : 'default'" variant="light">
-                    {{ item.fieldLabel }}
+                  <t-tag size="small" :theme="item.payload?.severity === 'error' ? 'danger' : item.payload?.severity === 'warning' ? 'warning' : 'default'" variant="light">
+                    {{ item.payload?.fieldLabel || item.payload?.field }}
                   </t-tag>
-                  <span>{{ item.issue }}</span>
+                  <span>{{ item.payload?.issue }}</span>
                 </div>
-                <p v-if="item.suggestion" class="graph-explorer__ai-suggestion">{{ item.suggestion }}</p>
-                <div v-if="item.newValue" class="graph-explorer__ai-newvalue">
+                <p v-if="item.payload?.suggestion" class="graph-explorer__ai-suggestion">{{ item.payload.suggestion }}</p>
+                <div v-if="item.payload?.newValue" class="graph-explorer__ai-newvalue">
+                  <p class="graph-explorer__ai-newtext">
+                    {{ t('knowledgeEditor.graphExplorer.aiNewValue') }}{{ item.payload.newValue }}
+                  </p>
                   <t-popconfirm
                     :content="t('knowledgeEditor.graphExplorer.aiApplyConfirm')"
                     @confirm="applyAiSuggestionThenSave(item)"
@@ -409,6 +431,22 @@
                       {{ t('knowledgeEditor.graphExplorer.aiApply') }}
                     </t-button>
                   </t-popconfirm>
+                  <t-button
+                    size="small"
+                    variant="outline"
+                    @click="dismissAiItem(i)"
+                  >
+                    {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
+                  </t-button>
+                </div>
+                <div v-else class="graph-explorer__ai-newvalue">
+                  <t-button
+                    size="small"
+                    variant="outline"
+                    @click="dismissAiItem(i)"
+                  >
+                    {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
+                  </t-button>
                 </div>
               </div>
             </div>
@@ -932,12 +970,17 @@ const loadSidebarScore = async () => {
 
 /* ---------- AI 辅助审核（逐字段建议） ---------- */
 interface AiReviewItem {
-  fieldKey?: string;
-  fieldLabel: string;
-  issue: string;
-  suggestion?: string;
-  newValue: string;
-  severity: 'error' | 'warning' | 'info';
+  /** 上游真实结构：字段都在 payload 里（对齐 graph-builder NodeReviewItem） */
+  id?: string;
+  payload: {
+    field?: string;
+    fieldLabel?: string;
+    issueType?: string;
+    issue: string;
+    suggestion?: string;
+    newValue?: string;
+    severity?: 'error' | 'warning' | 'info';
+  };
 }
 const aiReviewing = ref(false);
 const aiReviewItems = ref<AiReviewItem[]>([]);
@@ -974,7 +1017,11 @@ const runAiReview = async () => {
       },
       { timeout: 190000 },
     );
-    aiReviewItems.value = res?.data?.items ?? [];
+    // 展平 payload：模板与采纳逻辑直接读顶层字段
+    aiReviewItems.value = (res?.data?.items ?? []).map((raw: AiReviewItem) => ({
+      id: raw.id,
+      payload: raw.payload ?? {},
+    }));
     if (!aiReviewItems.value.length) {
       MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiNoIssues'));
     }
@@ -1001,15 +1048,23 @@ const applyAiSuggestionThenSave = (item: AiReviewItem) => {
   MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiAppliedPending'));
 };
 
+/** 已知悉：移除该条建议（不采纳） */
+const dismissAiItem = (idx: number) => {
+  aiReviewItems.value = aiReviewItems.value.filter((_, i) => i !== idx);
+};
+
 const applyAiSuggestion = (item: AiReviewItem) => {
   const e = editingNode.value;
-  if (!e || !item.newValue) return;
-  if (item.fieldKey === 'name' || item.fieldLabel === 'name') {
-    e.name = item.newValue;
-  } else if (item.fieldKey === 'description' || item.fieldLabel === 'description') {
-    e.description = item.newValue;
+  const pl = item.payload || {};
+  const field = pl.field || pl.fieldLabel || '';
+  const val = pl.newValue || '';
+  if (!e || !val) return;
+  if (field === 'name' || field === 'title') {
+    e.name = val;
+  } else if (field === 'description') {
+    e.description = val;
   } else {
-    e.props = { ...e.props, [item.fieldKey || item.fieldLabel]: item.newValue };
+    e.props = { ...e.props, [field]: val };
   }
   MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiApplied'));
 };
@@ -2652,6 +2707,15 @@ onUnmounted(() => {
 }
 .graph-explorer__edge-type-option {
   display: flex;
+}
+.graph-explorer__ai-newtext {
+  margin: 0;
+  padding: 4px 8px;
+  background: var(--td-brand-color-light);
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-primary);
+  margin-bottom: 4px;
 }
 .graph-explorer__ai-review {
   margin-top: 10px;

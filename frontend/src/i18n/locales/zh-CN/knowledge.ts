@@ -1263,6 +1263,8 @@ export default {
       detailRelations: '关联 {n} 条关系',
       detailProps: '属性',
       neighborsTitle: '直接关联',
+      aiNewValue: '新内容：',
+      aiDismiss: '已知悉',
       sceneAdd: '添加场景',
       sceneEmpty: '暂无场景，点击上方按钮添加',
       layerNodeTypes: '节点类型',

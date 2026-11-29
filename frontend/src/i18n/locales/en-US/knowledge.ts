@@ -1878,6 +1878,8 @@ export default {
       detailRelations: '{n} relations',
       detailProps: 'Properties',
       neighborsTitle: 'Direct relations',
+      aiNewValue: 'New value: ',
+      aiDismiss: 'Acknowledge',
       sceneAdd: 'Add scene',
       sceneEmpty: 'No scenes yet - click above to add one',
       layerNodeTypes: 'Node types',
