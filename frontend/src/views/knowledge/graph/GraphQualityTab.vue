@@ -442,15 +442,21 @@ const startDeepAudit = async () => {
         if (!dataLine) continue;
         try {
           const evt = JSON.parse(dataLine.slice(6));
-          // 事件类型: finding 批次 / error / done
-          if (Array.isArray(evt.findings)) {
-            const mapped = evt.findings.map((f: Record<string, unknown>) => ({
+          // 事件类型: findings 批次(deterministic + semantic 两组) / error / done
+          const batch = Array.isArray(evt.findings) ? evt.findings
+            : [...(Array.isArray(evt.deterministic) ? evt.deterministic : []),
+               ...(Array.isArray(evt.semantic) ? evt.semantic : [])];
+          if (batch.length > 0) {
+            const mapped = batch.map((f: Record<string, unknown>) => ({
               severity: String(f.severity || 'info'),
               category: String(f.category || f.ruleId || ''),
-              target: String(f.target || f.nodeTitle || ''),
-              message: String(f.message || f.title || ''),
+              // 多节点问题: node_ids 数组取前三个作为目标摘要
+              target: Array.isArray(f.node_ids)
+                ? (f.node_ids as string[]).slice(0, 3).join(' / ') + (f.node_ids.length > 3 ? ' …' : '')
+                : String(f.target || ''),
+              message: String(f.issue || f.message || f.title || ''),
               suggestion: String(f.suggestion || ''),
-              nodeId: String(f.nodeId || ''),
+              nodeId: Array.isArray(f.node_ids) ? String(f.node_ids[0] || '') : String(f.nodeId || ''),
             }));
             deepAuditIssues.value = [...deepAuditIssues.value, ...mapped];
           } else if (evt.error) {
