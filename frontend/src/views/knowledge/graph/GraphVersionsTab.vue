@@ -88,6 +88,49 @@
       </template>
     </t-table>
 
+    <!-- 发布前预览：门禁结论 + 质检评分 + 确认发布 -->
+    <t-dialog
+      :visible="!!previewRow"
+      :header="$t('graphExplorer.versions.publishPreviewTitle')"
+      width="520px"
+      :confirm-btn="{ content: $t('graphExplorer.versions.publishConfirm'), loading: publishing, theme: 'primary', disabled: !!previewGate && previewGate.passed === false }"
+      :cancel-btn="$t('graphExplorer.versions.publishCancel')"
+      @confirm="confirmPublish"
+      @close="previewRow = null"
+    >
+      <div v-if="previewLoading" class="graph-versions__preview-loading"><t-loading /></div>
+      <template v-else>
+        <div class="graph-versions__preview-section">
+          <p class="graph-versions__preview-label">{{ $t('graphExplorer.versions.publishPreviewScope') }}</p>
+          <p class="graph-versions__preview-value">
+            {{ previewRow?.version }} · {{ previewRow?.node_count }} {{ $t('graphExplorer.versions.diffNodes') }}
+            · {{ previewRow?.edge_count }} {{ $t('graphExplorer.versions.diffEdges') }}
+          </p>
+        </div>
+        <div v-if="previewScore" class="graph-versions__preview-section">
+          <p class="graph-versions__preview-label">{{ $t('graphExplorer.versions.publishPreviewScore') }}</p>
+          <p class="graph-versions__preview-value graph-versions__preview-score">
+            {{ previewScore.score }}
+            <span class="graph-versions__preview-grade" :class="scoreClassOf(previewScore.grade)">{{ previewScore.grade }}</span>
+          </p>
+          <p v-if="previewScore.suggestion" class="graph-versions__preview-suggestion">{{ previewScore.suggestion }}</p>
+        </div>
+        <div v-if="previewGate" class="graph-versions__preview-section">
+          <p class="graph-versions__preview-label">{{ $t('graphExplorer.versions.publishPreviewGate') }}</p>
+          <p class="graph-versions__preview-value" :class="previewGate.passed ? 'is-pass' : 'is-block'">
+            {{ previewGate.passed
+              ? $t('graphExplorer.versions.publishPreviewGatePassed')
+              : $t('graphExplorer.versions.publishPreviewGateBlocked') }}
+          </p>
+          <ul v-if="previewGate.blockers?.length" class="graph-versions__preview-list">
+            <li v-for="(b, i) in previewGate.blockers" :key="'b' + i">
+              {{ b.ruleId || b.title || b.message }}
+            </li>
+          </ul>
+        </div>
+      </template>
+    </t-dialog>
+
     <!-- 版本对比抽屉：该版本 → 最新（或选定目标版本）的节点/边增删改 -->
     <t-drawer
       v-model:visible="diffVisible"
@@ -162,7 +205,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { get as httpGet } from '@/utils/request';
+import { get as httpGet, post as httpPost } from '@/utils/request';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { fetchGraphVersions, publishGraphVersion, rollbackGraphVersion, type GraphVersion } from '@/api/graph-builder';
@@ -242,6 +285,12 @@ type PublishDetails = {
  * 发布失败提示：后端 409（发布门禁阻断）响应携带 blockers 明细
  * （code/message/topRules），转成可读文案；其他错误保留通用失败提示。
  */
+const scoreClassOf = (grade?: string) => {
+  if (grade === 'A' || grade === 'B') return 'is-good';
+  if (grade === 'C') return 'is-mid';
+  return grade ? 'is-bad' : '';
+};
+
 const publishFailureMessage = (error: unknown): string => {
   const e = error as {
     status?: number;
@@ -275,7 +324,38 @@ const publishFailureMessage = (error: unknown): string => {
   return `${t('graphExplorer.versions.publishFailed')}${detail ? `: ${detail}` : ''}`;
 };
 
+/* 发布前预览：先拉门禁 + 质检评分，确认后才真发布 */
+const previewRow = ref<GraphVersion | null>(null);
+const previewLoading = ref(false);
+const previewGate = ref<{ passed?: boolean; blockers?: Array<{ title?: string; message?: string; ruleId?: string }>; warnings?: Array<{ title?: string; message?: string; ruleId?: string }> } | null>(null);
+const previewScore = ref<{ score?: number; grade?: string; suggestion?: string } | null>(null);
+
 const publishDraft = async (row: GraphVersion) => {
+  previewRow.value = row;
+  previewGate.value = null;
+  previewScore.value = null;
+  previewLoading.value = true;
+  try {
+    const [gateRes, scoreRes] = await Promise.allSettled([
+      httpPost<{ success?: boolean; data?: typeof previewGate.value }>(
+        `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/release-gate`, {},
+        { timeout: 120000 },
+      ),
+      httpPost<{ success?: boolean; data?: { score?: typeof previewScore.value } }>(
+        `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/quality-scan`, {},
+        { timeout: 120000 },
+      ),
+    ]);
+    previewGate.value = gateRes.status === 'fulfilled' ? gateRes.value?.data ?? null : null;
+    previewScore.value = scoreRes.status === 'fulfilled' ? scoreRes.value?.data?.score ?? null : null;
+  } finally {
+    previewLoading.value = false;
+  }
+};
+
+const confirmPublish = async () => {
+  const row = previewRow.value;
+  if (!row || publishing.value) return;
   publishing.value = true;
   try {
     const result = await publishGraphVersion(props.knowledgeBaseId, row.version);
@@ -285,6 +365,7 @@ const publishDraft = async (row: GraphVersion) => {
         status: result.deploy_status || '',
       }),
     );
+    previewRow.value = null;
     await loadVersions();
   } catch (error) {
     MessagePlugin.error(publishFailureMessage(error));
@@ -393,6 +474,50 @@ const openDiff = async (row: GraphVersion) => {
   }
 }
 
+.graph-versions__preview-loading {
+  display: flex;
+  justify-content: center;
+  padding: 32px 0;
+}
+.graph-versions__preview-section {
+  margin-bottom: 14px;
+}
+.graph-versions__preview-label {
+  margin: 0 0 4px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-versions__preview-value {
+  margin: 0;
+  font-size: var(--app-text-md);
+  color: var(--td-text-color-primary);
+  font-weight: 500;
+  &.is-pass { color: var(--td-success-color); }
+  &.is-block { color: var(--td-error-color); }
+}
+.graph-versions__preview-score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.graph-versions__preview-grade {
+  font-size: var(--app-text-lg);
+  &.is-good { color: var(--td-success-color); }
+  &.is-mid { color: var(--td-warning-color); }
+  &.is-bad { color: var(--td-error-color); }
+}
+.graph-versions__preview-suggestion {
+  margin: 4px 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-versions__preview-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: var(--app-text-xs);
+  color: var(--td-error-color);
+  li { margin-bottom: 2px; }
+}
 .graph-versions__diff-loading {
   display: flex;
   justify-content: center;

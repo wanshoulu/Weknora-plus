@@ -126,19 +126,30 @@
     </div>
 
     <div class="graph-explorer__main">
-    <!-- 节点类型调色板：编辑模式显示，点击在画布中心建节点（带模板默认值） -->
-    <div v-if="editMode" class="graph-explorer__palette">
-      <t-tooltip v-for="pt in paletteTypes" :key="pt.type" :content="pt.label">
-        <button
-          type="button"
-          class="graph-explorer__palette-item"
-          :style="{ borderColor: pt.color }"
-          @click="addNodeFromPalette(pt)"
-        >
-          <span class="graph-explorer__palette-dot" :style="{ background: pt.color }" />
-          <span class="graph-explorer__palette-label">{{ pt.label }}</span>
-        </button>
-      </t-tooltip>
+    <!-- 左栏：编辑模式=节点调色板；浏览模式=分域层级树（点击定位画布） -->
+    <div class="graph-explorer__left">
+      <div v-if="editMode" class="graph-explorer__palette">
+        <t-tooltip v-for="pt in paletteTypes" :key="pt.type" :content="pt.label">
+          <button
+            type="button"
+            class="graph-explorer__palette-item"
+            :style="{ borderColor: pt.color }"
+            @click="addNodeFromPalette(pt)"
+          >
+            <span class="graph-explorer__palette-dot" :style="{ background: pt.color }" />
+            <span class="graph-explorer__palette-label">{{ pt.label }}</span>
+          </button>
+        </t-tooltip>
+      </div>
+      <div v-else class="graph-explorer__tree">
+        <DomainTreePanel
+          :nodes="treeNodes"
+          :children-of="treeChildren"
+          :node-colors="nodeTypeColors"
+          :selected-id="selectedNode?.id"
+          @select="focusNode"
+        />
+      </div>
     </div>
     <div class="graph-explorer__canvas">
       <iframe
@@ -1407,6 +1418,55 @@ const addNodeFromPalette = (pt: PaletteType) => {
   dirty.value = true;
   MessagePlugin.success(t('knowledgeEditor.graphExplorer.paletteAdded'));
 };
+/* ---------- 分域层级树（浏览模式左栏） ---------- */
+const treeNodes = computed(() =>
+  (graphDoc.value?.nodes ?? []).map(n => ({ id: n.id, name: n.name, type: n.type || 'other' })));
+
+/** 树骨架：模板 layout.tree_edges 声明的关系类型 + 父端字段构建邻接表 */
+const treeChildren = computed<Map<string, string[]>>(() => {
+  const out = new Map<string, string[]>();
+  const treeEdges = templateLayout?.tree_edges;
+  if (!treeEdges?.length) return out;
+  const types = new Set(treeEdges.map(e => e.type));
+  const parentIsSource = (templateLayout?.tree_parent || 'source') === 'source';
+  for (const e of graphDoc.value?.edges ?? []) {
+    if (!types.has(e.type)) continue;
+    const parent = parentIsSource ? e.source : e.target;
+    const child = parentIsSource ? e.target : e.source;
+    if (!out.has(parent)) out.set(parent, []);
+    out.get(parent)!.push(child);
+  }
+  return out;
+});
+
+/** 模板 layout（一次性拉取，失败降级为空树） */
+let templateLayout: { tree_edges?: Array<{ type: string }>; tree_parent?: string } | null = null;
+const templateLayoutLoaded = ref(false);
+const loadTemplateLayout = async () => {
+  if (templateLayoutLoaded.value || !props.knowledgeBaseId) return;
+  templateLayoutLoaded.value = true;
+  try {
+    // 资产模板快照（透明代理）含 layout 声明
+    const res = await httpGet<{ success?: boolean; data?: { layout?: { tree_edges?: Array<{ type: string }>; tree_parent?: string } } }>(
+      `/api/v1/graph-builder/template?asset=${encodeURIComponent(props.knowledgeBaseId)}`,
+    );
+    templateLayout = res?.data?.layout ?? null;
+  } catch {
+    templateLayout = null;
+  }
+};
+onMounted(loadTemplateLayout);
+
+/** 节点类型配色（侧栏统计/调色板共用） */
+const nodeTypeColors = computed<Record<string, string>>(() => {
+  const out: Record<string, string> = {};
+  for (const n of graphDoc.value?.nodes ?? []) {
+    const t = n.type || 'other';
+    if (!(t in out)) out[t] = nodeColor(t);
+  }
+  return out;
+});
+
 
 defineExpose({ reload: loadGraph, focusNode });
 
@@ -1909,6 +1969,19 @@ onUnmounted(() => {
 }
 .graph-explorer__export-btn {
   flex-shrink: 0;
+}
+.graph-explorer__left {
+  flex: 0 0 180px;
+  display: flex;
+  min-height: 0;
+}
+.graph-explorer__tree {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+  padding: 8px;
 }
 .graph-explorer__palette {
   flex: 0 0 64px;
