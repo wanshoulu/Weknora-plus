@@ -830,7 +830,7 @@ const saveNodeEdit = () => {
   if (!source) return;
   post({
     type: 'updateNode',
-    node: {
+    node: toPlain({
       id: e.id,
       label: e.name.trim(),
       fullLabel: e.name.trim(),
@@ -838,7 +838,7 @@ const saveNodeEdit = () => {
       description: e.description.trim(),
       nodeType: source.type,
       props: e.props,
-    },
+    }),
   });
   // 同步本地 graphDoc（保存前后续操作一致）
   source.name = e.name.trim();
@@ -881,7 +881,7 @@ const changeEdgeType = (type: unknown) => {
       from: se.source,
       to: se.target,
       edgeType: t2,
-      props: se.props ?? {},
+      props: se.props ? toPlain(se.props) : {},
       label: '',
       color: { color: '#C8CED8', highlight: '#6E9BE8', hover: '#8C96A5', opacity: 0.85 },
       width: 1.2,
@@ -1068,13 +1068,18 @@ const applyPayloadToEditing = (pl: AiReviewItem['payload']) => {
 };
 
 /** 把节点修改推到画布 iframe + 同步本地 graphDoc（采纳必须立即可见） */
+/** postMessage 只收可结构化克隆的值：editingNode.props 等来自 Vue reactive
+ *  的是 Proxy，直接发会抛 DataCloneError 且异常发生在消息发出前（画布收不到、
+ *  采纳链路在 half-way 静默断掉）。统一深拷贝脱 Proxy。 */
+const toPlain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
 const pushNodeToCanvas = (nodeId: string, patch: { name?: string; description?: string; props?: Record<string, unknown> }) => {
   const source = graphDoc.value?.nodes.find(n => n.id === nodeId);
   if (!source) return;
   const name = patch.name ?? source.name;
   post({
     type: 'updateNode',
-    node: {
+    node: toPlain({
       id: nodeId,
       label: name,
       fullLabel: name,
@@ -1082,7 +1087,7 @@ const pushNodeToCanvas = (nodeId: string, patch: { name?: string; description?: 
       description: patch.description ?? source.description ?? '',
       nodeType: source.type,
       props: patch.props ?? source.props ?? {},
-    },
+    }),
   });
   source.name = name;
   if (patch.description !== undefined) source.description = patch.description;
@@ -1118,20 +1123,26 @@ const applyAiSuggestionThenSave = async (item: AiReviewItem) => {
   dirty.value = true;
   if (idx >= 0) aiDecisions.value = { ...aiDecisions.value, [idx]: 'accepted' };
   if (pl.field || pl.fieldLabel) aiUpdatedFields.value = new Set([...aiUpdatedFields.value, String(pl.field || pl.fieldLabel)]);
-  // 静默保存草稿：采纳即持久化，刷新/他人打开也能看到
+  // 静默保存草稿：采纳即持久化，刷新/他人打开也能看到。
+  // 数据直接用本地 graphDoc（pushNodeToCanvas 已把修改同步进去）而不是回画布取数：
+  // requestCanvasData 的 3s 超时依赖 setTimeout，在后台 tab/不可见页面被浏览器
+  // 节流冻结会导致 promise 悬挂、静默保存永不执行。graphDoc 与画布的差异只有
+  // 拖拽坐标（不入库），采纳场景下字段修改已双向同步，graphDoc 即权威数据。
   let persisted = false;
   try {
-    const got = await requestCanvasData();
-    if (got && (got.nodes.length > 0 || got.edges.length > 0) && graphDoc.value) {
-      const doc = canvasToDocument(got.nodes, got.edges);
-      await saveGraphDraft(props.knowledgeBaseId, doc);
+    if (graphDoc.value && (graphDoc.value.nodes.length > 0 || graphDoc.value.edges.length > 0)) {
+      await saveGraphDraft(props.knowledgeBaseId, {
+        nodes: toPlain(graphDoc.value.nodes),
+        edges: toPlain(graphDoc.value.edges),
+      });
       dirty.value = false;
       persisted = true;
     }
-  } catch {
-    // 静默保存失败不打断：脏标记保留，自动保存/手动保存兜底
+  } catch (e) {
+    // 静默保存失败不打断：脏标记保留，自动保存/手动保存兜底；但必须留痕可查
+    console.error('[GraphExplorer] ai-accept silent save failed:', e);
   }
-  // 画布未就绪/保存失败时不得假报"已保存"——画布已更新是事实，持久化另说
+  // 保存失败时不得假报"已保存"——画布已更新是事实，持久化另说
   MessagePlugin.success(t(persisted ? 'knowledgeEditor.graphExplorer.aiAppliedSaved' : 'knowledgeEditor.graphExplorer.aiApplied'));
 };
 
@@ -1433,8 +1444,9 @@ onCanvasMessage(msg => {
     if (graphDoc.value) {
       graphDoc.value.nodes.push({ id, type: 'other', name, description: '', props: {} });
     }
-    // 选中到编辑面板
+    // 选中到编辑面板（新建节点无旧建议可串台，仍统一清理保持不变式）
     selectedEdge.value = null;
+    resetAiReviewState();
     selectedNode.value = { id, name, type: 'other', description: '', props: {} };
     dirty.value = true;
   } else if (msg.type === 'dragEnd') {
@@ -1960,8 +1972,18 @@ const nodeNeighbors = (id: string): Array<{ id: string; name: string; edgeType: 
   return out.slice(0, 20);
 };
 
+/** 切换选中对象时清空上一轮 AI 审核状态（与 nodeSelected/edgeSelected 同一防线；
+ *  树面板 focusNode 直接设置 selectedNode，不走画布消息，必须单独清） */
+const resetAiReviewState = () => {
+  aiReviewItems.value = [];
+  aiDecisions.value = {};
+  aiUpdatedFields.value = new Set();
+  aiRanOnce.value = false;
+};
+
 const focusNode = (nodeId: string) => {
   if (!nodeId) return;
+  if (selectedNode.value?.id !== nodeId) resetAiReviewState();
   post({ type: 'focusNode', nodeId });
   post({ type: 'highlightElements', nodes: [{ id: nodeId, color: HIGHLIGHT_COLOR, borderWidth: 3 }], edges: [] });
   // 同步选中到侧栏
