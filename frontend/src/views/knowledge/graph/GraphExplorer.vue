@@ -855,7 +855,7 @@ const changeEdgeType = (type: unknown) => {
       from: se.source,
       to: se.target,
       label: t2,
-      color: { color: '#c4c9d0', highlight: '#0f6fff', hover: '#c4c9d0' },
+      color: { color: '#e0e4ea', highlight: '#0f6fff', hover: '#e0e4ea' },
       font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
       smooth: { enabled: true, type: 'continuous' },
@@ -1094,13 +1094,13 @@ const TYPE_COLORS: Record<string, string> = {
   organization: '#1667d9',
   concept: '#8957e5',
   event: '#d29922',
-  ROOT: '#2a65ea',
-  DOMAIN: '#48cfac',
-  CATEGORY: '#7385f0',
-  LEAF: '#4ba8ff',
-  LEAF_ALT: '#da5c84',
-  LEAF_ALT2: '#28c8f0',
-  LEAF_ALT3: '#c8a028',
+  ROOT: '#c01800',
+  DOMAIN: '#0078a8',
+  CATEGORY: '#007830',
+  LEAF: '#d8a830',
+  LEAF_ALT: '#c01800',
+  LEAF_ALT2: '#0078a8',
+  LEAF_ALT3: '#007830',
 };
 // 资产模板快照派生的类型样式/标签（含中文 label），loadGraph 成功后填充
 const assetTypeStyle = reactive<Record<string, { color?: string; label?: string }>>({});
@@ -1200,39 +1200,40 @@ const toCanvasPayload = (doc: GraphDocument) => {
       const id = String(n.id);
       const type = String(n.type ?? '');
       const deg = degree.get(id) || 0;
-      const c = nodeColor(type);
-      /* 参考图风格：全部饱和实心彩圆（不淡化）；hub 大节点双环（外环类型色·内芯互补色）；
-         叶子节点四色轮换制避免同一片蓝糊成一团 */
+      /* 参考图设计：纯色实心圆（无描边无内芯）· 高对比四色轮换 · 尺寸统一微分级 */
       const isLeaf = type === 'LEAF';
       const isRoot = type === 'ROOT';
       const isHub = deg >= 8;
-      const leafPalette = [TYPE_COLORS.LEAF, TYPE_COLORS.LEAF_ALT, TYPE_COLORS.LEAF_ALT2, TYPE_COLORS.LEAF_ALT3];
-      const nodeMain = isLeaf ? leafPalette[idx % leafPalette.length] : c;
-      // hub 双环：内芯取色相环旋转 150° 的互补色（蓝↔橙、绿↔紫）
-      const core = isHub ? rotateHue(nodeMain, 150) : nodeMain;
+      const palette = [
+        TYPE_COLORS.LEAF,      // 金
+        TYPE_COLORS.LEAF_ALT2, // 蓝
+        TYPE_COLORS.LEAF_ALT3, // 绿
+        TYPE_COLORS.LEAF_ALT,  // 红
+      ];
+      const c = palette[idx % palette.length];
+      const structureColor = type === 'ROOT' ? TYPE_COLORS.ROOT
+        : type === 'DOMAIN' ? TYPE_COLORS.DOMAIN
+        : type === 'CATEGORY' ? TYPE_COLORS.CATEGORY
+        : c;
       return {
         id,
         fullLabel: String(n.name ?? n.id ?? ''),
         nodeType: type,
         domain: nodeTypeLabel(type),
         color: {
-          background: core,
-          border: nodeMain,
-          highlight: { background: core, border: shadeColor(nodeMain, 20) },
-          hover: { background: core, border: nodeMain },
+          background: structureColor,
+          border: structureColor,
+          highlight: { background: structureColor, border: '#f53f3f' },
+          hover: { background: structureColor, border: structureColor },
         },
-        // hub 双环靠厚描边：描边占节点半径 ~28%
-        borderWidth: isHub ? Math.max(6, sizeFor(deg) * 0.28) : (isRoot ? 3 : 2),
-        // 尺寸：参考图节点更大更醒目
-        size: isLeaf ? 13 : sizeFor(deg),
-        // 叶子默认不显示标签（悬停 title 仍可看）；结构节点显示
+        borderWidth: 0, // 无描边：纯色实心圆
+        size: isRoot ? 40 : isHub ? 32 : isLeaf ? 14 : 22,
         label: isLeaf ? '' : String(n.name ?? n.id ?? ''),
         font: {
           color: '#1f2329', size: isRoot ? 15 : (isHub ? 13 : 12), face: 'inherit',
           strokeWidth: 4, strokeColor: '#ffffff',
         },
         title: String(n.description || n.name || n.id || ''),
-        // 原始属性随画布节点透传，保存草稿时全量带回，避免二次归一化丢字段
         props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
       };
     });
@@ -1246,7 +1247,7 @@ const toCanvasPayload = (doc: GraphDocument) => {
       from: String(e.source),
       to: String(e.target),
       label: String(e.type ?? 'related_to'),
-      color: { color: '#c4c9d0', highlight: '#0f6fff', hover: '#c4c9d0' },
+      color: { color: '#e0e4ea', highlight: '#0f6fff', hover: '#e0e4ea' },
       font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
       smooth: { enabled: true, type: 'continuous' },
@@ -1925,7 +1926,7 @@ const confirmConnect = () => {
       from: pe.source,
       to: pe.target,
       label: type,
-      color: { color: '#c4c9d0', highlight: '#0f6fff', hover: '#c4c9d0' },
+      color: { color: '#e0e4ea', highlight: '#0f6fff', hover: '#e0e4ea' },
       font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
       smooth: { enabled: true, type: 'continuous' },
