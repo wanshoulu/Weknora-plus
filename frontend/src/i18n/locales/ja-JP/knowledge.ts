@@ -439,6 +439,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '直接関係',
+      sceneAdd: 'シーンを追加',
+      sceneEmpty: 'シーンがありません。上のボタンで追加',
       layerNodeTypes: 'ノードタイプ',
       layerEdgeTypes: 'リレーションタイプ',
       tagsPlaceholder: 'カンマ区切りで入力',

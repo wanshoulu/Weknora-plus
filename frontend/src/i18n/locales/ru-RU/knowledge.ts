@@ -439,6 +439,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: 'Связи',
+      sceneAdd: 'Добавить сценарий',
+      sceneEmpty: 'Нет сценариев — добавьте кнопкой выше',
       layerNodeTypes: 'Типы узлов',
       layerEdgeTypes: 'Типы связей',
       tagsPlaceholder: 'Разделяйте запятыми',

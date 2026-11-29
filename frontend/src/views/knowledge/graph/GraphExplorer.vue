@@ -293,6 +293,12 @@
               :placeholder="field.label"
               @change="(v: unknown) => setFieldValue(field, String(v ?? ''))"
             />
+            <!-- scenes 字段专用：结构化场景卡片编辑器（JSON 双向序列化） -->
+            <SceneListEditor
+              v-else-if="field.key === 'scenes'"
+              :model-value="fieldValueOf(field)"
+              @change="(v: string) => setFieldValue(field, v)"
+            />
             <t-textarea
               v-else-if="field.type === 'multiline'"
               :value="fieldValueOf(field)"
@@ -741,6 +747,7 @@ import {
 } from '@/api/graph-builder/mock';
 import { useGraphCanvas } from './useGraphCanvas';
 import DomainTreePanel from './DomainTreePanel.vue';
+import SceneListEditor from './SceneListEditor.vue';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
 const { t, te } = useI18n();
@@ -2068,7 +2075,10 @@ const setFieldValue = (field: SchemaField, raw: string) => {
   const props = { ...(e.props || {}) };
   if (field.type === 'tags') {
     props[field.key] = raw.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
-  } else if (field.type === 'multiline' && (field.key === 'scenes' || field.key === 'observability')) {
+  } else if (field.key === 'scenes') {
+    // scenes 保持 JSON 字符串存储（与模板 multiline 定义、上游校验口径一致）
+    props[field.key] = raw;
+  } else if (field.type === 'multiline' && field.key === 'observability') {
     try { props[field.key] = raw ? JSON.parse(raw) : undefined; } catch { props[field.key] = raw; }
   } else {
     props[field.key] = raw;

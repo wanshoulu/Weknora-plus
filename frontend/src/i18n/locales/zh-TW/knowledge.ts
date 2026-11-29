@@ -439,6 +439,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '直接關聯',
+      sceneAdd: '新增場景',
+      sceneEmpty: '暫無場景，點擊上方按鈕新增',
       layerNodeTypes: '節點類型',
       layerEdgeTypes: '關係類型',
       tagsPlaceholder: '多個值用逗號分隔',

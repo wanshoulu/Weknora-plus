@@ -1877,6 +1877,8 @@ export default {
       detailRelations: '{n} relations',
       detailProps: 'Properties',
       neighborsTitle: 'Direct relations',
+      sceneAdd: 'Add scene',
+      sceneEmpty: 'No scenes yet - click above to add one',
       layerNodeTypes: 'Node types',
       layerEdgeTypes: 'Relation types',
       tagsPlaceholder: 'Separate with commas',
