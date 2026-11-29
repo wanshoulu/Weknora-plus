@@ -433,3 +433,19 @@ router.afterEach((to) => {
 })
 
 export default router
+
+/* 懒加载 chunk 404（新版本部署后旧页面持有过期 hash）：强制整页刷新一次拿到新入口。
+   刷新循环防护：sessionStorage 标记本次会话已刷新过，不无限重载。 */
+router.onError((error) => {
+  const msg = String((error as Error)?.message || '')
+  if (msg.includes('Failed to fetch dynamically imported module') || msg.includes('Importing a module script failed')) {
+    try {
+      if (sessionStorage.getItem('weknora_chunk_reload') === '1') return
+      sessionStorage.setItem('weknora_chunk_reload', '1')
+      window.location.reload()
+    } catch { /* sessionStorage 不可用时静默 */ }
+  }
+})
+router.afterEach(() => {
+  try { sessionStorage.removeItem('weknora_chunk_reload') } catch { /* noop */ }
+})
