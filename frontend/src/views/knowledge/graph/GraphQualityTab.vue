@@ -10,6 +10,16 @@
         <template #icon><t-icon name="secured" /></template>
         {{ t('knowledgeEditor.graphQuality.gateCheck') }}
       </t-button>
+      <t-button
+        theme="default"
+        size="small"
+        :loading="deepAuditing"
+        :disabled="!kbId || deepAuditIssues.length > 0"
+        @click="startDeepAudit"
+      >
+        <template #icon><t-icon name="robot" /></template>
+        {{ t('knowledgeEditor.graphQuality.deepAudit') }}
+      </t-button>
       <span class="graph-quality__hint">{{ t('knowledgeEditor.graphQuality.scanHint') }}</span>
     </div>
 
@@ -56,6 +66,38 @@
           <span>{{ w.title || w.message || w.ruleId || w.id }}</span>
         </li>
       </ul>
+    </div>
+
+    <!-- AI 深度审核结果（SSE 逐批） -->
+    <div v-if="deepAuditIssues.length || deepAuditing" class="graph-quality__findings">
+      <p class="graph-quality__section-title">
+        {{ t('knowledgeEditor.graphQuality.deepAuditTitle') }}
+        <t-tag size="small" variant="light">{{ deepAuditIssues.length }}</t-tag>
+        <t-tag v-if="deepAuditing" size="small" theme="primary" variant="light-outline">
+          {{ t('knowledgeEditor.graphQuality.deepAuditRunning') }}
+        </t-tag>
+      </p>
+      <div class="graph-quality__deep-list">
+        <div v-for="(issue, i) in deepAuditIssues" :key="'da-' + i" class="graph-quality__deep-item">
+          <div class="graph-quality__deep-head">
+            <t-tag
+              size="small"
+              :theme="issue.severity === 'error' ? 'danger' : issue.severity === 'warning' ? 'warning' : 'default'"
+              variant="light"
+            >
+              {{ issue.category }}
+            </t-tag>
+            <span v-if="issue.target" class="graph-quality__deep-target">{{ issue.target }}</span>
+          </div>
+          <p class="graph-quality__deep-message">{{ issue.message }}</p>
+          <p v-if="issue.suggestion" class="graph-quality__deep-suggestion">{{ issue.suggestion }}</p>
+          <div v-if="issue.nodeId" class="graph-quality__deep-actions">
+            <t-button size="small" variant="text" theme="primary" @click="emit('locate', issue.nodeId)">
+              {{ t('knowledgeEditor.graphQuality.locate') }}
+            </t-button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 问题列表 -->
@@ -357,6 +399,74 @@ const runGateCheck = async () => {
     MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.gateCheckFailed'));
   } finally {
     gateLoading.value = false;
+  }
+};
+
+/* ---------- AI 深度审核（SSE 逐批接收） ---------- */
+interface DeepAuditIssue {
+  severity?: string;
+  category?: string;
+  target?: string;
+  message?: string;
+  suggestion?: string;
+  nodeId?: string;
+}
+const deepAuditing = ref(false);
+const deepAuditIssues = ref<DeepAuditIssue[]>([]);
+
+const startDeepAudit = async () => {
+  if (!kbId.value || deepAuditing.value) return;
+  deepAuditing.value = true;
+  deepAuditIssues.value = [];
+  try {
+    const res = await fetch(`/api/v1/graph-builder/kbs/${kbId.value}/audit-stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({}),
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    // SSE 帧解析: data: <json>\n\n
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() || '';
+      for (const frame of frames) {
+        const dataLine = frame.split('\n').find(l => l.startsWith('data: '));
+        if (!dataLine) continue;
+        try {
+          const evt = JSON.parse(dataLine.slice(6));
+          // 事件类型: finding 批次 / error / done
+          if (Array.isArray(evt.findings)) {
+            const mapped = evt.findings.map((f: Record<string, unknown>) => ({
+              severity: String(f.severity || 'info'),
+              category: String(f.category || f.ruleId || ''),
+              target: String(f.target || f.nodeTitle || ''),
+              message: String(f.message || f.title || ''),
+              suggestion: String(f.suggestion || ''),
+              nodeId: String(f.nodeId || ''),
+            }));
+            deepAuditIssues.value = [...deepAuditIssues.value, ...mapped];
+          } else if (evt.error) {
+            MessagePlugin.error(String(evt.error.message || evt.error));
+            break;
+          }
+        } catch { /* 非 JSON 帧忽略 */ }
+      }
+    }
+    if (deepAuditIssues.value.length === 0) {
+      MessagePlugin.success(t('knowledgeEditor.graphQuality.deepAuditClean'));
+    }
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.deepAuditFailed'));
+  } finally {
+    deepAuditing.value = false;
   }
 };
 
@@ -693,6 +803,42 @@ loadIgnores();
   gap: 8px;
   color: var(--td-error-color);
   font-size: var(--app-text-sm);
+}
+.graph-quality__deep-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 420px;
+  overflow: auto;
+}
+.graph-quality__deep-item {
+  border: 1px dashed var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: 10px 12px;
+}
+.graph-quality__deep-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.graph-quality__deep-target {
+  font-weight: 500;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+}
+.graph-quality__deep-message {
+  margin: 6px 0 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+}
+.graph-quality__deep-suggestion {
+  margin: 4px 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__deep-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 .graph-quality__enhance {
   display: flex;

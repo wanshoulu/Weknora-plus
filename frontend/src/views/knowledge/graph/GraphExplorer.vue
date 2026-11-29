@@ -196,6 +196,14 @@
             <span class="graph-explorer__type-count">{{ d.count }}</span>
           </div>
         </div>
+        <!-- 边类型分布 -->
+        <div v-if="edgeTypeDistribution.length" class="graph-explorer__type-dist graph-explorer__type-dist--edges">
+          <div v-for="d in edgeTypeDistribution" :key="d.type" class="graph-explorer__type-row">
+            <t-icon name="link" size="12px" class="graph-explorer__type-edge-icon" />
+            <span class="graph-explorer__type-name">{{ d.type }}</span>
+            <span class="graph-explorer__type-count">{{ d.count }}</span>
+          </div>
+        </div>
       </div>
 
       <!-- 打分（质检快照） -->
@@ -645,6 +653,18 @@ const typeDistribution = computed(() => {
     .map(([type, count]) => ({ type, count }))
     .sort((a, b) => b.count - a.count)
     .slice(0, 8);
+});
+
+const edgeTypeDistribution = computed(() => {
+  const counts = new Map<string, number>();
+  for (const e of graphDoc.value?.edges ?? []) {
+    const k = e.type || 'related_to';
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([type, count]) => ({ type, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
 });
 
 const sidebarScore = ref<{ score?: number; grade?: string } | null>(null);
@@ -1869,6 +1889,15 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.graph-explorer__type-dist--edges {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--td-component-stroke);
+}
+.graph-explorer__type-edge-icon {
+  color: var(--td-text-color-placeholder);
+  flex-shrink: 0;
 }
 .graph-explorer__type-count {
   color: var(--td-text-color-secondary);

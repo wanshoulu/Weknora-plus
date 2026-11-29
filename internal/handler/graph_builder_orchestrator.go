@@ -162,6 +162,8 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.RestoreDraftSnapshot(c, kbId)
 	case action == "source-export" && c.Request.Method == http.MethodPost:
 		h.ExportSourceModel(c, kbId)
+	case action == "audit-stream" && c.Request.Method == http.MethodPost:
+		h.AuditStreamKBGraph(c, kbId)
 	default:
 		return false
 	}
@@ -1803,6 +1805,112 @@ func (h *GraphBuilderProxyHandler) ExportSourceModel(c *gin.Context, kbId string
 	c.Status(http.StatusOK)
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	_, _ = io.Copy(c.Writer, resp.Body)
+}
+
+// AuditStreamKBGraph proxies POST /api/org-graph/audit-stream: an SSE stream
+// of per-batch LLM audit findings. The response is text/event-stream with
+// data: <json> frames; HTTP status is always 200 upstream, failures arrive
+// as error events. Streamed through verbatim with flushing per read.
+func (h *GraphBuilderProxyHandler) AuditStreamKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid audit stream request body"))
+		return
+	}
+	asset := gbAssetKey(kbId)
+	body := gin.H{"asset": asset}
+	for k, v := range payload {
+		if k == "asset" {
+			continue
+		}
+		body[k] = v
+	}
+	// document fallback: load the stored draft (same conversion the gate uses)
+	if _, hasDoc := payload["document"]; !hasDoc {
+		canvas, err := h.gbLoadCanvasGraph(ctx, kbId, asset)
+		if err != nil {
+			_ = c.Error(gbReadError(err, "audit stream unavailable"))
+			return
+		}
+		schema := h.gbLoadAssetSchema(ctx, asset)
+		toMaps := func(v any) []map[string]any {
+			out := []map[string]any{}
+			for _, item := range gbAsAnySlice(v) {
+				if m, ok := item.(map[string]any); ok {
+					out = append(out, m)
+				}
+			}
+			return out
+		}
+		body["document"] = gbNormalizeDocument(gbCanvasDocument(
+			toMaps(canvas["nodes"]), toMaps(canvas["edges"]), kbId, schema), schema)
+	}
+
+	addr := strings.TrimSuffix(strings.TrimSpace(h.addr), "/")
+	if addr == "" {
+		_ = c.Error(apperrors.NewServiceUnavailableError("GRAPH_BUILDER_ADDR is not configured"))
+		return
+	}
+	buf, err := json.Marshal(body)
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError("encode audit stream request"))
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, addr+"/api/org-graph/audit-stream", bytes.NewReader(buf))
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError("build audit stream request"))
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	if h.serviceToken != "" {
+		req.Header.Set(graphBuilderTokenHeader, h.serviceToken)
+	}
+	// SSE upstream: a long-lived LLM stream; bypass the timeout client.
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		_ = c.Error(apperrors.NewServiceUnavailableError(fmt.Sprintf("audit stream upstream: %v", err)))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw2, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = c.Error(apperrors.NewServiceUnavailableError(fmt.Sprintf(
+			"audit stream upstream HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw2)))))
+		return
+	}
+	// SSE headers; the exact content type (with the "; charset=utf-8" spacing)
+	// is part of the upstream contract - pass it through.
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		c.Header("Content-Type", ct)
+	} else {
+		c.Header("Content-Type", "text/event-stream; charset=utf-8")
+	}
+	c.Header("Cache-Control", "no-cache")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+	flusher, _ := c.Writer.(http.Flusher)
+	buf2 := make([]byte, 8192)
+	for {
+		n, rerr := resp.Body.Read(buf2)
+		if n > 0 {
+			if _, werr := c.Writer.Write(buf2[:n]); werr != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if rerr != nil {
+			return
+		}
+	}
 }
 
 // gbLoadCanvasGraph fetches the asset graph from graph-builder and renders it
