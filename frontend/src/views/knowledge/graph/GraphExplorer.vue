@@ -1149,13 +1149,14 @@ const TYPE_COLORS: Record<string, string> = {
   organization: '#1667d9',
   concept: '#8957e5',
   event: '#d29922',
-  ROOT: '#c01800',
-  DOMAIN: '#0078a8',
-  CATEGORY: '#007830',
-  LEAF: '#d8a830',
-  LEAF_ALT: '#c01800',
-  LEAF_ALT2: '#0078a8',
-  LEAF_ALT3: '#007830',
+  /* Okabe-Ito 色盲安全色板（Nature 推荐学术标准）: 朱红/深蓝/蓝绿/橙 */
+  ROOT: '#D55E00',
+  DOMAIN: '#0072B2',
+  CATEGORY: '#009E73',
+  LEAF: '#E69F00',
+  LEAF_ALT: '#56B4E9',
+  LEAF_ALT2: '#009E73',
+  LEAF_ALT3: '#CC79A7',
 };
 // 资产模板快照派生的类型样式/标签（含中文 label），loadGraph 成功后填充
 const assetTypeStyle = reactive<Record<string, { color?: string; label?: string }>>({});
@@ -1259,11 +1260,12 @@ const toCanvasPayload = (doc: GraphDocument) => {
       const isLeaf = type === 'LEAF';
       const isRoot = type === 'ROOT';
       const isHub = deg >= 8;
+      /* 叶子四色轮换（Okabe-Ito）: 橙/天蓝/蓝绿/红紫 */
       const palette = [
-        TYPE_COLORS.LEAF,      // 金
-        TYPE_COLORS.LEAF_ALT2, // 蓝
-        TYPE_COLORS.LEAF_ALT3, // 绿
-        TYPE_COLORS.LEAF_ALT,  // 红
+        TYPE_COLORS.LEAF,      // 橙 #E69F00
+        TYPE_COLORS.LEAF_ALT, // 天蓝 #56B4E9
+        TYPE_COLORS.LEAF_ALT2, // 蓝绿 #009E73
+        TYPE_COLORS.LEAF_ALT3, // 红紫 #CC79A7
       ];
       const c = palette[idx % palette.length];
       const structureColor = type === 'ROOT' ? TYPE_COLORS.ROOT
