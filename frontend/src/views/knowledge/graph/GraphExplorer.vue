@@ -716,6 +716,7 @@ const changeEdgeType = (type: unknown) => {
       color: { color: '#c4c9d0', highlight: '#0f6fff', hover: '#c4c9d0' },
       font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+      smooth: { enabled: true, type: 'continuous' },
     },
   });
   const local = graphDoc.value?.edges.find(e => e.id === se.id);
@@ -948,6 +949,18 @@ const nodeDegree = (id: string) =>
 /* ---------- GraphDocument → 画布 payload ----------
  * 对 /graph 响应做全量防御：过滤非法/重复节点、悬空边，缺失字段给默认值，
  * 避免 undefined 进入画布导致渲染失败或画布空白。 */
+/** 颜色加深/提亮（描边与光环用）：percent 负为加深 */
+const shadeColor = (hex: string, percent: number): string => {
+  const m = hex.replace('#', '');
+  if (m.length !== 6) return hex;
+  const num = parseInt(m, 16);
+  const amt = Math.round(2.55 * percent);
+  const r = Math.min(255, Math.max(0, (num >> 16) + amt));
+  const g = Math.min(255, Math.max(0, ((num >> 8) & 0xff) + amt));
+  const b = Math.min(255, Math.max(0, (num & 0xff) + amt));
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+};
+
 const toCanvasPayload = (doc: GraphDocument) => {
   const rawNodes = Array.isArray(doc?.nodes) ? doc.nodes : [];
   const rawEdges = Array.isArray(doc?.edges) ? doc.edges : [];
@@ -974,6 +987,7 @@ const toCanvasPayload = (doc: GraphDocument) => {
       const type = String(n.type ?? '');
       const deg = degree.get(id) || 0;
       const c = nodeColor(type);
+      // 实心彩色节点（Neo4j Bloom 风）：主色填充 + 同色系更深描边，选中时加亮描边产生光环效果
       const big = deg >= 8;
       return {
         id,
@@ -982,15 +996,19 @@ const toCanvasPayload = (doc: GraphDocument) => {
         nodeType: type,
         domain: nodeTypeLabel(type),
         color: {
-          background: big ? c : '#ffffff',
-          border: c,
-          highlight: { background: big ? c : '#f2f3f5', border: c },
-          hover: { background: big ? c : '#fafafa', border: c },
+          background: c,
+          border: shadeColor(c, -25),
+          highlight: { background: c, border: shadeColor(c, 10) },
+          hover: { background: c, border: shadeColor(c, -25) },
         },
-        borderWidth: 2,
-        // hub 实心彩底，普通节点白底彩边
+        borderWidth: big ? 3 : 2,
+        // 度数定尺寸：hub 显著更大
         size: sizeFor(deg),
-        font: { color: '#1f2329', size: deg >= 8 ? 13 : 11, face: 'inherit' },
+        // 标签：浅色节点下方，白描边保证贴边可读（G6 规范做法）
+        font: {
+          color: '#1f2329', size: deg >= 8 ? 13 : 11, face: 'inherit',
+          strokeWidth: 4, strokeColor: '#ffffff',
+        },
         title: String(n.description || n.name || n.id || ''),
         // 原始属性随画布节点透传，保存草稿时全量带回，避免二次归一化丢字段
         props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
@@ -1592,6 +1610,7 @@ const confirmConnect = () => {
       color: { color: '#c4c9d0', highlight: '#0f6fff', hover: '#c4c9d0' },
       font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+      smooth: { enabled: true, type: 'continuous' },
     },
   });
   if (graphDoc.value) {
