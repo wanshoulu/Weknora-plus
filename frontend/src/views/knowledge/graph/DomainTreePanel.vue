@@ -185,7 +185,7 @@ const visibleRows = computed(() => {
   return rows;
 });
 
-const colorOf = (type: string) => props.nodeColors?.[type] || '#5B8FF9';
+const colorOf = (type: string) => props.nodeColors?.[type] || '#8C96A5';
 
 /** 选中节点的子孙行自动展开 */
 watch(() => props.selectedId, id => {

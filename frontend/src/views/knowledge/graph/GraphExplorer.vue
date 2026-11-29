@@ -871,7 +871,8 @@ const changeEdgeType = (type: unknown) => {
   const se = selectedEdge.value;
   const t2 = String(type || '');
   if (!se || !t2 || t2 === se.type) return;
-  // 画布无更新边的专用消息：删除重建（保持端点不变）
+  // 画布无更新边的专用消息：删除重建（保持端点不变）。
+  // props 必须随重建带回，否则边的 schema 字段（依据/负责人/权重）全丢。
   post({ type: 'removeEdge', edgeId: se.id });
   post({
     type: 'addEdge',
@@ -880,6 +881,7 @@ const changeEdgeType = (type: unknown) => {
       from: se.source,
       to: se.target,
       edgeType: t2,
+      props: se.props ?? {},
       label: '',
       color: { color: '#C8CED8', highlight: '#6E9BE8', hover: '#8C96A5', opacity: 0.85 },
       width: 1.2,
@@ -1117,17 +1119,20 @@ const applyAiSuggestionThenSave = async (item: AiReviewItem) => {
   if (idx >= 0) aiDecisions.value = { ...aiDecisions.value, [idx]: 'accepted' };
   if (pl.field || pl.fieldLabel) aiUpdatedFields.value = new Set([...aiUpdatedFields.value, String(pl.field || pl.fieldLabel)]);
   // 静默保存草稿：采纳即持久化，刷新/他人打开也能看到
+  let persisted = false;
   try {
     const got = await requestCanvasData();
     if (got && (got.nodes.length > 0 || got.edges.length > 0) && graphDoc.value) {
       const doc = canvasToDocument(got.nodes, got.edges);
       await saveGraphDraft(props.knowledgeBaseId, doc);
       dirty.value = false;
+      persisted = true;
     }
   } catch {
     // 静默保存失败不打断：脏标记保留，自动保存/手动保存兜底
   }
-  MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiAppliedSaved'));
+  // 画布未就绪/保存失败时不得假报"已保存"——画布已更新是事实，持久化另说
+  MessagePlugin.success(t(persisted ? 'knowledgeEditor.graphExplorer.aiAppliedSaved' : 'knowledgeEditor.graphExplorer.aiApplied'));
 };
 
 /** 已知悉：标记已忽略（保留卡片与状态，graph-builder 同款），不再可操作 */
@@ -1372,6 +1377,14 @@ watch(frameReady, ready => {
 
 onCanvasMessage(msg => {
   if (msg.type === 'nodeSelected' && msg.nodeData) {
+    // 切换节点必须清空上一节点的 AI 审核状态：否则建议卡串台到新节点，
+    // 且此时点采纳会把 A 节点的建议写进 B 节点（数据损坏）
+    if (selectedNode.value?.id !== String((msg.nodeData as { id?: string }).id ?? '')) {
+      aiReviewItems.value = [];
+      aiDecisions.value = {};
+      aiUpdatedFields.value = new Set();
+      aiRanOnce.value = false;
+    }
     const data = msg.nodeData as { id: string; label?: string; nodeType?: string; title?: string };
     const source = graphDoc.value?.nodes.find(n => n.id === data.id);
     selectedNode.value = {
@@ -1383,6 +1396,11 @@ onCanvasMessage(msg => {
     };
     selectedEdge.value = null;
   } else if (msg.type === 'edgeSelected' && msg.edgeData) {
+    // 切到边同样清空节点建议，防止残留串台
+    aiReviewItems.value = [];
+    aiDecisions.value = {};
+    aiUpdatedFields.value = new Set();
+    aiRanOnce.value = false;
     // 边详情：从 GraphEdge 源数据补全类型与两端节点（画布内部只有 from/to/label）
     const data = msg.edgeData as { id?: string; from?: string; to?: string; label?: string };
     const edgeId = String(data.id || msg.edgeId || '');
