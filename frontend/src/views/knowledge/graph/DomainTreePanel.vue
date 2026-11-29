@@ -26,28 +26,18 @@
       <template v-else>
         <div v-for="group in domainGroups" :key="group.domain" class="domain-tree__group">
           <p class="domain-tree__group-title">{{ group.domain }}</p>
-          <template v-for="root in group.roots" :key="root.id">
-            <div
-              class="domain-tree__row"
-              :class="{ 'is-selected': selectedId === root.id }"
-              :style="{ paddingLeft: 6 + 'px' }"
-              @click="$emit('select', root.id)"
-            >
-              <span class="domain-tree__caret" v-if="root.children.length">▸</span>
-              <span class="domain-tree__dot" :style="{ background: colorOf(root.type) }" />
-              <span class="domain-tree__name" :title="root.name">{{ root.name }}</span>
-            </div>
-            <template v-for="child in root.children" :key="child.id">
-              <div
-                class="domain-tree__row is-child"
-                :class="{ 'is-selected': selectedId === child.id }"
-                @click="$emit('select', child.id)"
-              >
-                <span class="domain-tree__dot" :style="{ background: colorOf(child.type) }" />
-                <span class="domain-tree__name" :title="child.name">{{ child.name }}</span>
-              </div>
-            </template>
-          </template>
+          <div
+            v-for="row in group.rows"
+            :key="row.id"
+            class="domain-tree__row"
+            :class="{ 'is-selected': selectedId === row.id }"
+            :style="{ paddingLeft: 6 + row.depth * 14 + 'px' }"
+            @click="$emit('select', row.id)"
+          >
+            <span class="domain-tree__caret" v-if="row.hasChildren">▸</span>
+            <span class="domain-tree__dot" :style="{ background: colorOf(row.type) }" />
+            <span class="domain-tree__name" :title="row.name">{{ row.name }}</span>
+          </div>
         </div>
         <!-- 树骨架为空（模板缺失）：兜底按类型分组扁平展示 -->
         <template v-if="!domainGroups.length">
@@ -99,25 +89,31 @@ interface TreeRow {
   id: string;
   name: string;
   type: string;
-  children: Array<{ id: string; name: string; type: string }>;
+  depth: number;
+  hasChildren: boolean;
 }
-const domainGroups = computed<Array<{ domain: string; roots: TreeRow[] }>>(() => {
+/* 树全量递归展平成行列表（带 depth）：支持任意深度，避免模板递归嵌套 */
+const domainGroups = computed<Array<{ domain: string; rows: TreeRow[] }>>(() => {
   const hasParent = new Set<string>();
   props.childrenOf.forEach(kids => kids.forEach(k => hasParent.add(k)));
-  // 根 = 有子无父
-  const out: Array<{ domain: string; roots: TreeRow[] }> = [];
-  const seenRoot = new Set<string>();
+  const visited = new Set<string>();
+  const flatten = (id: string, name: string, type: string, depth: number, out: TreeRow[]) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const kids = props.childrenOf.get(id) || [];
+    out.push({ id, name, type, depth, hasChildren: kids.length > 0 });
+    for (const kid of kids) {
+      const kn = nodeById.value.get(kid);
+      if (kn) flatten(kn.id, kn.name, kn.type, depth + 1, out);
+    }
+  };
+  const out: Array<{ domain: string; rows: TreeRow[] }> = [];
   for (const n of props.nodes) {
-    if (!props.childrenOf.has(n.id) || hasParent.has(n.id) || seenRoot.has(n.id)) continue;
-    seenRoot.add(n.id);
-    const children = (props.childrenOf.get(n.id) || [])
-      .map(id => nodeById.value.get(id))
-      .filter((c): c is { id: string; name: string; type: string } => !!c)
-      .map(c => ({ id: c.id, name: c.name, type: c.type }));
+    if (!props.childrenOf.has(n.id) || hasParent.has(n.id)) continue;
     const domain = domainOf(n);
     let g = out.find(x => x.domain === domain);
-    if (!g) { g = { domain, roots: [] }; out.push(g); }
-    g.roots.push({ id: n.id, name: n.name, type: n.type, children });
+    if (!g) { g = { domain, rows: [] }; out.push(g); }
+    flatten(n.id, n.name, n.type, 0, g.rows);
   }
   return out;
 });
