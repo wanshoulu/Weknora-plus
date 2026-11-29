@@ -23,16 +23,56 @@
       <span class="graph-quality__hint">{{ t('knowledgeEditor.graphQuality.scanHint') }}</span>
     </div>
 
-    <!-- 质量评分卡 -->
-    <div v-if="report" class="graph-quality__score-card">
+    <!-- 质量评分卡：总分 + 四维分解 + 连通性指标 + 改进建议 -->
+    <div v-if="report?.score" class="graph-quality__score-card">
       <div class="graph-quality__score-main">
-        <span class="graph-quality__score-value" :class="gradeClass">{{ scoreLabel }}</span>
-        <span class="graph-quality__score-grade" :class="gradeClass">{{ report.score?.grade || '-' }}</span>
-        <span class="graph-quality__score-total">{{ report.score?.score ?? '-' }} / {{ report.score?.max ?? 100 }}</span>
+        <div class="graph-quality__score-ring" :class="gradeClass">
+          {{ report.score.overall ?? '—' }}
+        </div>
+        <div class="graph-quality__score-head">
+          <p class="graph-quality__score-title">
+            {{ t('knowledgeEditor.graphQuality.scoreTitle') }}
+            <span class="graph-quality__score-grade" :class="gradeClass">{{ report.score.grade || 'F' }}</span>
+            <t-tag v-if="report.score.blocking" size="small" theme="danger" variant="light">
+              {{ t('knowledgeEditor.graphQuality.hasBlockers') }}
+            </t-tag>
+            <t-tag v-if="report.score.skipped?.includes('source')" size="small" variant="light">
+              {{ t('knowledgeEditor.graphQuality.sourceSkipped') }}
+            </t-tag>
+          </p>
+          <p class="graph-quality__score-meta">
+            {{ t('knowledgeEditor.graphQuality.rulesVersion') }}: {{ report.score.rulesVersion || '-' }}
+          </p>
+        </div>
       </div>
-      <p v-if="report.score?.suggestion" class="graph-quality__score-suggestion">
-        {{ report.score.suggestion }}
-      </p>
+
+      <!-- 四维分解：结构 / 召回 / 语义 / 连通 -->
+      <div v-if="report.score.dimensions?.length" class="graph-quality__dims">
+        <div v-for="dim in report.score.dimensions" :key="dim.key" class="graph-quality__dim">
+          <p class="graph-quality__dim-head">
+            <span>{{ dim.name }} <em class="graph-quality__dim-weight">({{ dim.weight ?? 0 }}%)</em></span>
+            <span class="graph-quality__dim-score" :class="dimClass(dim)">
+              {{ dim.skipped ? t('knowledgeEditor.graphQuality.dimSkipped') : dim.score }}
+            </span>
+          </p>
+          <div class="graph-quality__dim-bar">
+            <div class="graph-quality__dim-fill" :class="dimClass(dim)" :style="{ width: dimWidth(dim) }" />
+          </div>
+          <p v-if="(dim.issues ?? 0) > 0" class="graph-quality__dim-issues">
+            {{ t('knowledgeEditor.graphQuality.dimIssues', { n: dim.issues ?? 0 }) }}
+          </p>
+        </div>
+      </div>
+
+      <!-- 连通性指标 -->
+      <div v-if="report.score.metrics" class="graph-quality__metrics">
+        <div v-for="m in metricEntries" :key="m.key" class="graph-quality__metric">
+          <span class="graph-quality__metric-value">{{ m.value }}</span>
+          <span class="graph-quality__metric-label">{{ m.label }}</span>
+        </div>
+      </div>
+
+      <!-- 层级统计 -->
       <div class="graph-quality__layers">
         <t-tag
           v-for="(layer, name) in report.layers"
@@ -43,6 +83,24 @@
         >
           {{ layerName(String(name)) }}: {{ layer.findingCount ?? 0 }}
         </t-tag>
+      </div>
+
+      <!-- 改进建议 -->
+      <div v-if="report.score.advice?.length" class="graph-quality__advice">
+        <p class="graph-quality__advice-title">{{ t('knowledgeEditor.graphQuality.adviceTitle') }}</p>
+        <div
+          v-for="(item, i) in report.score.advice"
+          :key="'adv-' + i"
+          class="graph-quality__advice-row"
+          :class="{ 'is-clickable': item.action === 'enhance' }"
+          @click="item.action === 'enhance' && startEnhance()"
+        >
+          <t-tag size="small" :theme="adviceTheme(item.kind)" variant="light">
+            {{ adviceKindLabel(item.kind) }}
+          </t-tag>
+          <span class="graph-quality__advice-label">{{ item.label }}</span>
+          <span v-if="(item.count ?? 0) > 1" class="graph-quality__advice-count">×{{ item.count }}</span>
+        </div>
       </div>
     </div>
 
@@ -279,9 +337,38 @@ interface QualityFinding {
   suggestion?: string;
   target?: { nodeId?: string; edgeId?: string } | null;
 }
+interface QualityDimension {
+  key?: string;
+  name?: string;
+  score?: number | null;
+  weight?: number;
+  issues?: number;
+  skipped?: boolean;
+}
+interface QualityAdvice {
+  kind?: string;
+  label?: string;
+  ruleIds?: string[];
+  count?: number;
+  action?: string;
+  filter?: { ruleId?: string };
+}
+interface QualityScore {
+  overall?: number | null;
+  grade?: string | null;
+  blocking?: boolean;
+  rulesVersion?: string;
+  dimensions?: QualityDimension[];
+  metrics?: {
+    nodeCount?: number; edgeCount?: number; components?: number;
+    largestRatio?: number; edgeNodeRatio?: number; orphanRatio?: number;
+  } | null;
+  advice?: QualityAdvice[];
+  skipped?: string[];
+}
 interface QualityScanReport {
   scanId?: string;
-  score?: { score?: number; max?: number; grade?: string; suggestion?: string } | null;
+  score?: QualityScore | null;
   layers?: Record<string, { findingCount?: number }>;
   findings?: QualityFinding[];
 }
@@ -313,16 +400,52 @@ const ignoreSubmitting = ref(false);
 const ignoreTarget = ref<QualityFinding | null>(null);
 
 const kbId = computed(() => props.knowledgeBaseId);
-const scoreLabel = computed(() => {
-  const s = report.value?.score?.score;
-  return typeof s === 'number' ? String(s) : '-';
-});
 const gradeClass = computed(() => {
   const g = report.value?.score?.grade;
   if (g === 'A' || g === 'B') return 'is-good';
   if (g === 'C') return 'is-mid';
   return g ? 'is-bad' : '';
 });
+
+/* ---------- 评分卡：四维 / 指标 / 建议 ---------- */
+const dimClass = (dim: QualityDimension) => {
+  if (dim.skipped || dim.score == null) return 'is-skip';
+  if (dim.score >= 75) return 'is-good';
+  if (dim.score >= 50) return 'is-mid';
+  return 'is-bad';
+};
+const dimWidth = (dim: QualityDimension) => {
+  if (dim.skipped || dim.score == null) return '0%';
+  return `${Math.min(100, Math.max(0, dim.score))}%`;
+};
+const metricEntries = computed(() => {
+  const m = report.value?.score?.metrics;
+  if (!m) return [];
+  const pct = (v?: number) => (typeof v === 'number' ? `${Math.round(v * 100)}%` : '-');
+  return [
+    { key: 'nodes', value: String(m.nodeCount ?? '-'), label: t('knowledgeEditor.graphQuality.mNodes') },
+    { key: 'edges', value: String(m.edgeCount ?? '-'), label: t('knowledgeEditor.graphQuality.mEdges') },
+    { key: 'components', value: String(m.components ?? '-'), label: t('knowledgeEditor.graphQuality.mComponents') },
+    { key: 'largest', value: pct(m.largestRatio), label: t('knowledgeEditor.graphQuality.mLargest') },
+    { key: 'edgeNode', value: pct(m.edgeNodeRatio), label: t('knowledgeEditor.graphQuality.mEdgeNode') },
+    { key: 'orphan', value: pct(m.orphanRatio), label: t('knowledgeEditor.graphQuality.mOrphan') },
+  ];
+});
+const adviceKindLabel = (kind?: string) => {
+  const map: Record<string, string> = {
+    blocker: t('knowledgeEditor.graphQuality.advBlocker'),
+    autofix: t('knowledgeEditor.graphQuality.advAutofix'),
+    manual: t('knowledgeEditor.graphQuality.advManual'),
+    dimension: t('knowledgeEditor.graphQuality.advDimension'),
+  };
+  return map[kind || ''] || kind || '';
+};
+const adviceTheme = (kind?: string): 'danger' | 'primary' | 'warning' | 'default' => {
+  if (kind === 'blocker') return 'danger';
+  if (kind === 'autofix') return 'primary';
+  if (kind === 'dimension') return 'warning';
+  return 'default';
+};
 
 const layerName = (raw: string) => {
   const map: Record<string, string> = {
@@ -726,33 +849,145 @@ loadIgnores();
 }
 .graph-quality__score-main {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 14px;
 }
-.graph-quality__score-value {
-  font-size: var(--app-text-3xl);
+.graph-quality__score-ring {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 700;
+  border: 2px solid var(--td-text-color-placeholder);
+  color: var(--td-text-color-placeholder);
+  flex-shrink: 0;
+  &.is-good { border-color: var(--td-success-color); color: var(--td-success-color); background: var(--td-success-color-1); }
+  &.is-mid { border-color: var(--td-warning-color); color: var(--td-warning-color); background: var(--td-warning-color-1); }
+  &.is-bad { border-color: var(--td-error-color); color: var(--td-error-color); background: var(--td-error-color-1); }
+}
+.graph-quality__score-head {
+  min-width: 0;
+}
+.graph-quality__score-title {
+  margin: 0;
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.graph-quality__score-grade {
+  font-size: var(--app-text-lg);
   font-weight: 600;
   &.is-good { color: var(--td-success-color); }
   &.is-mid { color: var(--td-warning-color); }
   &.is-bad { color: var(--td-error-color); }
 }
-.graph-quality__score-grade {
-  font-size: var(--app-text-lg);
-  font-weight: 500;
+.graph-quality__score-meta {
+  margin: 2px 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__dims {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.graph-quality__dim-head {
+  margin: 0 0 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-primary);
+}
+.graph-quality__dim-weight {
+  font-style: normal;
+  color: var(--td-text-color-placeholder);
+}
+.graph-quality__dim-score {
+  font-weight: 600;
   &.is-good { color: var(--td-success-color); }
   &.is-mid { color: var(--td-warning-color); }
   &.is-bad { color: var(--td-error-color); }
+  &.is-skip { color: var(--td-text-color-placeholder); }
 }
-.graph-quality__score-total {
-  font-size: var(--app-text-sm);
+.graph-quality__dim-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--td-bg-color-secondarycontainer);
+  overflow: hidden;
+}
+.graph-quality__dim-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s;
+  &.is-good { background: var(--td-success-color); }
+  &.is-mid { background: var(--td-warning-color); }
+  &.is-bad { background: var(--td-error-color); }
+}
+.graph-quality__dim-issues {
+  margin: 3px 0 0;
+  font-size: 10px;
   color: var(--td-text-color-secondary);
 }
-.graph-quality__score-suggestion {
-  margin: 8px 0 0;
-  font-size: var(--app-text-sm);
+.graph-quality__metrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.graph-quality__metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 2px;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+}
+.graph-quality__metric-value {
+  font-size: var(--app-text-md);
+  font-weight: 600;
   color: var(--td-text-color-primary);
 }
-.graph-quality__layers {
+.graph-quality__metric-label {
+  font-size: 10px;
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__advice {
+  margin-top: 10px;
+}
+.graph-quality__advice-title {
+  margin: 0 0 6px;
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+}
+.graph-quality__advice-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: var(--app-text-xs);
+  &.is-clickable {
+    cursor: pointer;
+    &:hover .graph-quality__advice-label { color: var(--td-brand-color); }
+  }
+}
+.graph-quality__advice-label {
+  color: var(--td-text-color-primary);
+}
+.graph-quality__advice-count {
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__layers {.graph-quality__layers {
   margin-top: 10px;
   display: flex;
   gap: 8px;
