@@ -437,6 +437,13 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '直接關聯',
+      edgeTypeDialogTitle: '選擇關係類型',
+      edgeTypeConfirm: '建立關係',
+      newNodeName: '新增節點',
+      edgeTypeLabel: '關係類型',
+      edgeDeleteConfirm: '刪除這條關係？',
+      edgeDelete: '刪除關係',
+      edgeDeleted: '關係已刪除',
       versions: {
       statusDraft: '草稿',
       statusPublished: '已發布',

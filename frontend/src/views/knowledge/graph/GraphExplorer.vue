@@ -359,6 +359,29 @@
           <t-icon name="arrow-right" size="14px" class="graph-explorer__endpoint-arrow" />
           <span class="graph-explorer__endpoint" :title="selectedEdge.target">{{ nodeName(selectedEdge.target) }}</span>
         </div>
+
+        <!-- 编辑模式：改关系类型 / 删除边 -->
+        <template v-if="editMode">
+          <div class="graph-explorer__edit-field">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.edgeTypeLabel') }}</p>
+            <t-select
+              :value="selectedEdge.type"
+              :options="availableEdgeTypes.map(t2 => ({ label: t2, value: t2 }))"
+              size="small"
+              @change="changeEdgeType"
+            />
+          </div>
+          <div class="graph-explorer__edit-actions">
+            <t-popconfirm
+              :content="t('knowledgeEditor.graphExplorer.edgeDeleteConfirm')"
+              @confirm="deleteSelectedEdge"
+            >
+              <t-button size="small" theme="danger" variant="outline">
+                {{ t('knowledgeEditor.graphExplorer.edgeDelete') }}
+              </t-button>
+            </t-popconfirm>
+          </div>
+        </template>
       </div>
 
       <!-- 未选中提示 -->
@@ -367,6 +390,25 @@
       </div>
     </aside>
     </div>
+
+    <!-- 连线关系类型选择 -->
+    <t-dialog
+      v-model:visible="edgeTypeDialogVisible"
+      :header="t('knowledgeEditor.graphExplorer.edgeTypeDialogTitle')"
+      width="400px"
+      :confirm-btn="{ content: t('knowledgeEditor.graphExplorer.edgeTypeConfirm'), theme: 'primary', disabled: !pendingEdgeType }"
+      :cancel-btn="t('common.cancel')"
+      @confirm="confirmConnect"
+    >
+      <p class="graph-explorer__edge-dialog-tip">
+        {{ nodeName(pendingEdge?.source || '') }} → {{ nodeName(pendingEdge?.target || '') }}
+      </p>
+      <t-radio-group v-model="pendingEdgeType" class="graph-explorer__edge-types">
+        <t-radio v-for="et in availableEdgeTypes" :key="et" :value="et" class="graph-explorer__edge-type-option">
+          {{ et }}
+        </t-radio>
+      </t-radio-group>
+    </t-dialog>
 
     <!-- 草稿历史：每次覆盖保存前自动归档的快照（可恢复） -->
     <t-drawer
@@ -655,6 +697,43 @@ const deleteSelectedNode = () => {
   selectedNode.value = null;
   dirty.value = true;
   MessagePlugin.success(t('knowledgeEditor.graphExplorer.editDeleted'));
+};
+
+/* ---------- 边编辑：改类型 / 删除 ---------- */
+const changeEdgeType = (type: unknown) => {
+  const se = selectedEdge.value;
+  const t2 = String(type || '');
+  if (!se || !t2 || t2 === se.type) return;
+  // 画布无更新边的专用消息：删除重建（保持端点不变）
+  post({ type: 'removeEdge', edgeId: se.id });
+  post({
+    type: 'addEdge',
+    edge: {
+      id: se.id,
+      from: se.source,
+      to: se.target,
+      label: t2,
+      color: { color: '#c4c9d0', highlight: '#0f6fff', hover: '#c4c9d0' },
+      font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
+      arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+    },
+  });
+  const local = graphDoc.value?.edges.find(e => e.id === se.id);
+  if (local) local.type = t2;
+  selectedEdge.value = { ...se, type: t2 };
+  dirty.value = true;
+};
+
+const deleteSelectedEdge = () => {
+  const se = selectedEdge.value;
+  if (!se) return;
+  post({ type: 'removeEdge', edgeId: se.id });
+  if (graphDoc.value) {
+    graphDoc.value.edges = graphDoc.value.edges.filter(e => e.id !== se.id);
+  }
+  selectedEdge.value = null;
+  dirty.value = true;
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.edgeDeleted'));
 };
 
 /* ---------- 右侧栏：类型分布 / 打分快照 / AI 辅助审核 ---------- */
@@ -985,24 +1064,29 @@ onCanvasMessage(msg => {
     };
     selectedNode.value = null;
   } else if (msg.type === 'connectRequest' && editMode.value && connectMode.value) {
-    // 连线模式：iframe 只上报请求，父页按默认关系类型回写画布；
+    // 连线模式：iframe 只上报请求，父页弹出关系类型选择（模板声明 + 图中已有）后回写画布；
     // 编辑期间不逐条记账，保存草稿时 getData 全量取
     const source = String(msg.source || '');
     const target = String(msg.target || '');
     if (source && target && source !== target) {
-      post({
-        type: 'addEdge',
-        edge: {
-          id: `edge-edit-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`,
-          from: source,
-          to: target,
-          label: 'related_to',
-          font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
-          arrows: { to: { enabled: true, scaleFactor: 0.4 } },
-        },
-      });
-      dirty.value = true;
+      pendingEdge.value = { source, target };
+      edgeTypeDialogVisible.value = true;
     }
+  } else if (msg.type === 'addNodeRequest' && editMode.value) {
+    // 双击画布空白：新建节点（类型默认 other，后续在右侧编辑定型）
+    const id = `node-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
+    const name = t('knowledgeEditor.graphExplorer.newNodeName');
+    post({
+      type: 'addNode',
+      node: { id, label: name, title: name, nodeType: 'other', description: '' },
+    });
+    if (graphDoc.value) {
+      graphDoc.value.nodes.push({ id, type: 'other', name, description: '', props: {} });
+    }
+    // 选中到编辑面板
+    selectedEdge.value = null;
+    selectedNode.value = { id, name, type: 'other', description: '', props: {} };
+    dirty.value = true;
   } else if (msg.type === 'dragEnd') {
     // 拖拽等画布变动只标脏（保存按钮高亮），不逐条记账
     dirty.value = true;
@@ -1439,6 +1523,55 @@ const exportSourceModel = async () => {
   }
 };
 
+/* ---------- 连线类型选择 ---------- */
+const pendingEdge = ref<{ source: string; target: string } | null>(null);
+const pendingEdgeType = ref('');
+const edgeTypeDialogVisible = ref(false);
+/** 可选关系类型：模板 edge_types 合并图中已有类型（去重保序） */
+const availableEdgeTypes = computed<string[]>(() => {
+  const s = new Set<string>(templateEdgeTypes.value);
+  for (const e of graphDoc.value?.edges ?? []) s.add(e.type || 'related_to');
+  if (s.size === 0) { s.add('related_to'); s.add('has_child'); }
+  return [...s];
+});
+/** 模板声明的关系类型（与 layout 同一次拉取） */
+const templateEdgeTypes = ref<string[]>([]);
+const loadTemplateEdgeTypes = async () => {
+  if (!props.knowledgeBaseId) return;
+  try {
+    const res = await httpGet<{ success?: boolean; data?: { edge_types?: Array<{ type?: string }> } }>(
+      `/api/v1/graph-builder/template?asset=kb-${encodeURIComponent(props.knowledgeBaseId.toLowerCase())}`,
+    );
+    templateEdgeTypes.value = (res?.data?.edge_types ?? []).map(e => String(e.type || '')).filter(Boolean);
+  } catch {
+    templateEdgeTypes.value = [];
+  }
+};
+const confirmConnect = () => {
+  const pe = pendingEdge.value;
+  const type = pendingEdgeType.value;
+  if (!pe || !type) return;
+  post({
+    type: 'addEdge',
+    edge: {
+      id: `edge-edit-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`,
+      from: pe.source,
+      to: pe.target,
+      label: type,
+      color: { color: '#c4c9d0', highlight: '#0f6fff', hover: '#c4c9d0' },
+      font: { size: 9, color: '#8c8c8c', strokeWidth: 0 },
+      arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+    },
+  });
+  if (graphDoc.value) {
+    graphDoc.value.edges.push({ id: `edge-edit-${Date.now().toString(36)}`, type, source: pe.source, target: pe.target });
+  }
+  dirty.value = true;
+  edgeTypeDialogVisible.value = false;
+  pendingEdge.value = null;
+  pendingEdgeType.value = '';
+};
+
 /* ---------- 节点调色板（编辑模式） ---------- */
 interface PaletteType { type: string; label: string; color: string }
 const paletteTypes = computed<PaletteType[]>(() => {
@@ -1521,6 +1654,7 @@ const loadTemplateLayout = async () => {
   }
 };
 onMounted(loadTemplateLayout);
+onMounted(loadTemplateEdgeTypes);
 
 /** 节点类型配色（侧栏统计/调色板共用） */
 const nodeTypeColors = computed<Record<string, string>>(() => {
@@ -1998,6 +2132,20 @@ onUnmounted(() => {
   color: var(--td-text-color-secondary);
   font-size: 10px;
   flex-shrink: 0;
+}
+.graph-explorer__edge-dialog-tip {
+  margin: 0 0 10px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+  font-weight: 500;
+}
+.graph-explorer__edge-types {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.graph-explorer__edge-type-option {
+  display: flex;
 }
 .graph-explorer__ai-review {
   margin-top: 10px;

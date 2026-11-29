@@ -437,6 +437,13 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '직접 관계',
+      edgeTypeDialogTitle: '관계 유형 선택',
+      edgeTypeConfirm: '관계 생성',
+      newNodeName: '새 노드',
+      edgeTypeLabel: '관계 유형',
+      edgeDeleteConfirm: '이 관계를 삭제할까요?',
+      edgeDelete: '관계 삭제',
+      edgeDeleted: '관계가 삭제됨',
       versions: {
         refresh: 'Refresh',
         colVersion: 'Version',

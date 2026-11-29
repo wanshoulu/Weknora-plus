@@ -437,6 +437,13 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: 'Связи',
+      edgeTypeDialogTitle: 'Тип связи',
+      edgeTypeConfirm: 'Создать связь',
+      newNodeName: 'Новый узел',
+      edgeTypeLabel: 'Тип связи',
+      edgeDeleteConfirm: 'Удалить эту связь?',
+      edgeDelete: 'Удалить связь',
+      edgeDeleted: 'Связь удалена',
       versions: {
         refresh: 'Refresh',
         colVersion: 'Version',

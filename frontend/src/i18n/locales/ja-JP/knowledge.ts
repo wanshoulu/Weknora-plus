@@ -437,6 +437,13 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       neighborsTitle: '直接関係',
+      edgeTypeDialogTitle: 'リレーションタイプを選択',
+      edgeTypeConfirm: '作成',
+      newNodeName: '新規ノード',
+      edgeTypeLabel: 'リレーションタイプ',
+      edgeDeleteConfirm: 'このリレーションを削除？',
+      edgeDelete: '削除',
+      edgeDeleted: '削除しました',
       versions: {
         refresh: 'Refresh',
         colVersion: 'Version',
