@@ -1275,6 +1275,8 @@ export default {
       draftHistoryButton: '草稿历史 {n}',
       treeSearch: '搜索节点…',
       treeEmpty: '暂无树形结构',
+      treeExpandAll: '全部展开',
+      treeCollapseAll: '全部收起',
       exportSource: '导出源表',
       exportSourceDone: '已导出：{name}',
       exportSourceFailed: '导出失败',

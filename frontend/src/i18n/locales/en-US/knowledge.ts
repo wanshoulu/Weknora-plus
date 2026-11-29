@@ -1890,6 +1890,8 @@ export default {
       draftHistoryButton: 'History {n}',
       treeSearch: 'Search nodes…',
       treeEmpty: 'No tree structure',
+      treeExpandAll: 'Expand all',
+      treeCollapseAll: 'Collapse all',
       exportSource: 'Export source',
       exportSourceDone: 'Exported: {name}',
       exportSourceFailed: 'Export failed',

@@ -337,6 +337,8 @@ export default {
       draftHistoryButton: '履歴 {n}',
       treeSearch: 'ノードを検索…',
       treeEmpty: 'ツリー構造なし',
+      treeExpandAll: 'すべて展開',
+      treeCollapseAll: 'すべて折りたたむ',
       exportSource: 'ソース表をエクスポート',
       exportSourceDone: 'エクスポート済み：{name}',
       exportSourceFailed: 'エクスポート失敗',

@@ -337,6 +337,8 @@ export default {
       draftHistoryButton: '히스토리 {n}',
       treeSearch: '노드 검색…',
       treeEmpty: '트리 구조 없음',
+      treeExpandAll: '모두 펼치기',
+      treeCollapseAll: '모두 접기',
       exportSource: '소스 테이블 내보내기',
       exportSourceDone: '내보냄: {name}',
       exportSourceFailed: '내보내기 실패',

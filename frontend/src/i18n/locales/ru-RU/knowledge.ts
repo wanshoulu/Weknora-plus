@@ -337,6 +337,8 @@ export default {
       draftHistoryButton: 'История {n}',
       treeSearch: 'Поиск узлов…',
       treeEmpty: 'Нет древовидной структуры',
+      treeExpandAll: 'Развернуть всё',
+      treeCollapseAll: 'Свернуть всё',
       exportSource: 'Экспорт исходной таблицы',
       exportSourceDone: 'Экспортировано: {name}',
       exportSourceFailed: 'Ошибка экспорта',
