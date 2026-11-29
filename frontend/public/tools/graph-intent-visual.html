@@ -413,18 +413,18 @@ function physicsOptions(){
 function layoutOptions(mode){
   if (mode === 'hierarchical') {
     return {
-      layout: { hierarchical: { enabled: true, direction: 'UD', sortMethod: 'directed', nodeSpacing: 110, levelSeparation: 170, blockShifting: true, edgeMinimization: true } },
+      layout: { hierarchical: { enabled: true, direction: 'UD', sortMethod: 'directed', nodeSpacing: 150, levelSeparation: 220, treeSpacing: 200, blockShifting: true, edgeMinimization: true } },
       physics: {
         enabled: true,
         solver: 'hierarchicalRepulsion',
-        hierarchicalRepulsion: { nodeDistance: 110, springLength: 130, damping: 0.8, avoidOverlap: 1 },
+        hierarchicalRepulsion: { nodeDistance: 150, springLength: 150, damping: 0.8, avoidOverlap: 1 },
         stabilization: { enabled: true, iterations: 150, updateInterval: 25, fit: true }
       }
     };
   }
   if (mode === 'hierarchical-lr') {
     return {
-      layout: { hierarchical: { enabled: true, direction: 'LR', sortMethod: 'directed', nodeSpacing: 90, levelSeparation: 210, blockShifting: true, edgeMinimization: true } },
+      layout: { hierarchical: { enabled: true, direction: 'LR', sortMethod: 'directed', nodeSpacing: 130, levelSeparation: 230, treeSpacing: 180, blockShifting: true, edgeMinimization: true } },
       physics: {
         enabled: true,
         solver: 'hierarchicalRepulsion',

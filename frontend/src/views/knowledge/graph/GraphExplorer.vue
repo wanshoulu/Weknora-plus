@@ -1283,7 +1283,8 @@ const toCanvasPayload = (doc: GraphDocument) => {
         },
         borderWidth: 0, // 无描边：纯色实心圆
         size: isRoot ? 40 : isHub ? 32 : isLeaf ? 14 : 22,
-        label: isLeaf ? '' : String(n.name ?? n.id ?? ''),
+        // 三级标签显示（业界规范）：叶子不显；低连接类目不显（悬停可见）；结构节点显
+        label: (isLeaf || (type === 'CATEGORY' && deg < 3)) ? '' : String(n.name ?? n.id ?? ''),
         font: {
           color: '#1f2329', size: isRoot ? 15 : (isHub ? 13 : 12), face: 'inherit',
           strokeWidth: 4, strokeColor: '#ffffff',
