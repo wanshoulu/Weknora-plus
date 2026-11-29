@@ -927,10 +927,10 @@ const TYPE_COLORS: Record<string, string> = {
   organization: '#1667d9',
   concept: '#8957e5',
   event: '#d29922',
-  ROOT: '#7b5af5',
+  ROOT: '#6f42c1',
   DOMAIN: '#2ba471',
-  CATEGORY: '#1667d9',
-  LEAF: '#4a9dff',
+  CATEGORY: '#0f6fff',
+  LEAF: '#85b8ff',
 };
 // 资产模板快照派生的类型样式/标签（含中文 label），loadGraph 成功后填充
 const assetTypeStyle = reactive<Record<string, { color?: string; label?: string }>>({});
@@ -949,6 +949,18 @@ const nodeDegree = (id: string) =>
 /* ---------- GraphDocument → 画布 payload ----------
  * 对 /graph 响应做全量防御：过滤非法/重复节点、悬空边，缺失字段给默认值，
  * 避免 undefined 进入画布导致渲染失败或画布空白。 */
+/** 颜色与白混合（叶子节点淡彩实心）：ratio 越大越白 */
+const tintWithWhite = (hex: string, ratio: number): string => {
+  const m = hex.replace('#', '');
+  if (m.length !== 6) return hex;
+  const num = parseInt(m, 16);
+  const mix = (v: number) => Math.round(v + (255 - v) * ratio);
+  const r = mix(num >> 16);
+  const g = mix((num >> 8) & 0xff);
+  const b = mix(num & 0xff);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+};
+
 /** 颜色加深/提亮（描边与光环用）：percent 负为加深 */
 const shadeColor = (hex: string, percent: number): string => {
   const m = hex.replace('#', '');
@@ -987,26 +999,29 @@ const toCanvasPayload = (doc: GraphDocument) => {
       const type = String(n.type ?? '');
       const deg = degree.get(id) || 0;
       const c = nodeColor(type);
-      // 实心彩色节点（Neo4j Bloom 风）：主色填充 + 同色系更深描边，选中时加亮描边产生光环效果
-      const big = deg >= 8;
+      /* 层级视觉分级（G6 层级图规范）：结构节点醒目、叶子淡彩退为背景
+         —— 大量 LEAF 同重视觉会把图糊成一片，分级后层级骨架立现 */
+      const isLeaf = type === 'LEAF';
+      const isRoot = type === 'ROOT';
+      const fill = isLeaf ? tintWithWhite(c, 0.82) : c; // 叶子：低饱和淡彩实心（非空心）
       return {
         id,
-        label: String(n.name ?? n.id ?? ''),
         fullLabel: String(n.name ?? n.id ?? ''),
         nodeType: type,
         domain: nodeTypeLabel(type),
         color: {
-          background: c,
-          border: shadeColor(c, -25),
-          highlight: { background: c, border: shadeColor(c, 10) },
-          hover: { background: c, border: shadeColor(c, -25) },
+          background: fill,
+          border: isLeaf ? c : shadeColor(c, -25),
+          highlight: { background: isLeaf ? tintWithWhite(c, 0.6) : c, border: shadeColor(c, isLeaf ? 0 : 10) },
+          hover: { background: isLeaf ? tintWithWhite(c, 0.6) : c, border: isLeaf ? shadeColor(c, 0) : shadeColor(c, -25) },
         },
-        borderWidth: big ? 3 : 2,
-        // 度数定尺寸：hub 显著更大
-        size: sizeFor(deg),
-        // 标签：浅色节点下方，白描边保证贴边可读（G6 规范做法）
+        borderWidth: isRoot ? 4 : (deg >= 8 ? 3 : 2),
+        // 尺寸分级：ROOT 最大、结构节点按度数、叶子小而统一
+        size: isLeaf ? 10 : sizeFor(deg),
+        // 叶子默认不显示标签（悬停 title 仍可看）；结构节点显示
+        label: isLeaf ? '' : String(n.name ?? n.id ?? ''),
         font: {
-          color: '#1f2329', size: deg >= 8 ? 13 : 11, face: 'inherit',
+          color: '#1f2329', size: isRoot ? 15 : (deg >= 8 ? 13 : 12), face: 'inherit',
           strokeWidth: 4, strokeColor: '#ffffff',
         },
         title: String(n.description || n.name || n.id || ''),
