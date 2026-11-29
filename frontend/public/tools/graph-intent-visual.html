@@ -447,6 +447,9 @@ function layoutOptions(mode){
 
 /* 布局切换用：待 mount 消费的布局覆盖选项（rebuildNetwork 写入，mount 读取后清空） */
 var pendingLayoutOptions = null;
+/* 图层过滤（graph-builder 同款开关）：隐藏类型集合，renderFilter 时生效 */
+var hiddenNodeTypes = {};
+var hiddenEdgeTypes = {};
 
 /* 销毁重建 network：事件绑定在 mount 的 if(!network) 分支里随重建恢复。
    vis 的 setOptions 无法运行时切换 hierarchical 开关（层级残余保留、物理不重新稳定），
