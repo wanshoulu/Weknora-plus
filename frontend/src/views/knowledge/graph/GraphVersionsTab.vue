@@ -129,6 +129,16 @@
           </ul>
         </div>
       </template>
+      <!-- 发布备注（写入版本历史与审计） -->
+      <div class="graph-versions__preview-section">
+        <p class="graph-versions__preview-label">{{ $t('graphExplorer.versions.publishNoteLabel') }}</p>
+        <t-textarea
+          v-model="publishNote"
+          :placeholder="$t('graphExplorer.versions.publishNotePlaceholder')"
+          :maxlength="500"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+        />
+      </div>
     </t-dialog>
 
     <!-- 版本对比抽屉：该版本 → 最新（或选定目标版本）的节点/边增删改 -->
@@ -332,6 +342,7 @@ const previewScore = ref<{ score?: number; grade?: string; suggestion?: string }
 
 const publishDraft = async (row: GraphVersion) => {
   previewRow.value = row;
+  publishNote.value = '';
   previewGate.value = null;
   previewScore.value = null;
   previewLoading.value = true;
@@ -353,12 +364,14 @@ const publishDraft = async (row: GraphVersion) => {
   }
 };
 
+const publishNote = ref('');
+
 const confirmPublish = async () => {
   const row = previewRow.value;
   if (!row || publishing.value) return;
   publishing.value = true;
   try {
-    const result = await publishGraphVersion(props.knowledgeBaseId, row.version);
+    const result = await publishGraphVersion(props.knowledgeBaseId, row.version, publishNote.value.trim() || undefined);
     MessagePlugin.success(
       t('graphExplorer.versions.publishSuccess', {
         version: result.version,

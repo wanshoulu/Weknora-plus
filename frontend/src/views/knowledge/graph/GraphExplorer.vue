@@ -579,7 +579,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { listKnowledgeFiles } from '@/api/knowledge-base';
 import { post as httpPost, get as httpGet } from '@/utils/request';
@@ -1338,6 +1338,37 @@ const saveDraft = async () => {
       return;
     }
     const doc = canvasToDocument(got.nodes, got.edges);
+    // 保存前双校验（资产 + 模板）：有错时弹确认，用户可选仍要保存
+    try {
+      const vres = await httpPost<{ success?: boolean; data?: {
+        valid?: boolean;
+        asset?: { errors?: Array<{ message?: string; path?: string }> };
+        template?: { errors?: Array<{ message?: string; path?: string }> };
+      } }>(`/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/validate`, doc, { timeout: 60000 });
+      const errs = [
+        ...((vres?.data?.asset?.errors ?? []).map(e => e.message || '')),
+        ...((vres?.data?.template?.errors ?? []).map(e => e.message || '')),
+      ].filter(Boolean);
+      if (!vres?.data?.valid && errs.length) {
+        // DialogPlugin.confirm 返回 DialogInstance（非 promise 值），用 onConfirm/onCancel 回调
+        let proceed = false;
+        await new Promise<void>(resolve => {
+          DialogPlugin.confirm({
+            header: t('knowledgeEditor.graphExplorer.validateFailedPrefix'),
+            body: errs.slice(0, 5).join('\n'),
+            confirmBtn: { content: t('knowledgeEditor.graphExplorer.validateSaveAnyway'), theme: 'primary' },
+            cancelBtn: t('knowledgeEditor.graphExplorer.validateCancel'),
+            theme: 'warning',
+            onConfirm: () => { proceed = true; resolve(); },
+            onClose: () => resolve(),
+            onCancel: () => resolve(),
+          });
+        });
+        if (!proceed) return;
+      }
+    } catch {
+      // 校验服务不可用不阻浪保存（与 graph-builder 降级一致）
+    }
     const res = await saveGraphDraft(props.knowledgeBaseId, doc);
     dirty.value = false;
     MessagePlugin.success(

@@ -203,10 +203,10 @@ export async function realBuildGraph(
 }
 
 /** 发布当前草稿并部署到 Neo4j（graph-builder publish + deploy-graph）。 */
-export async function publishGraphVersion(kbId: string, version?: string): Promise<GraphPublishResult> {
+export async function publishGraphVersion(kbId: string, version?: string, note?: string): Promise<GraphPublishResult> {
   const res = await post<{ success?: boolean; data?: GraphPublishResult }>(
     `${BASE}/kbs/${kbId}/publish`,
-    { version },
+    { version, note },
     { timeout: 610000 },
   );
   const result = res?.data;

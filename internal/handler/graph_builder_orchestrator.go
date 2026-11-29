@@ -164,6 +164,8 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.ExportSourceModel(c, kbId)
 	case action == "audit-stream" && c.Request.Method == http.MethodPost:
 		h.AuditStreamKBGraph(c, kbId)
+	case action == "validate" && c.Request.Method == http.MethodPost:
+		h.ValidateKBGraph(c, kbId)
 	default:
 		return false
 	}
@@ -1729,6 +1731,55 @@ func (h *GraphBuilderProxyHandler) GetVersionDiff(c *gin.Context, kbId, from str
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
 
+// ValidateKBGraph proxies POST /validate (asset validator + template
+// validator) against the request document, falling back to the stored
+// draft. Runs before saving so schema errors surface pre-save.
+func (h *GraphBuilderProxyHandler) ValidateKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid validate request body"))
+		return
+	}
+	asset := gbAssetKey(kbId)
+	body := gin.H{"asset": asset}
+	for k, v := range payload {
+		if k == "asset" {
+			continue
+		}
+		body[k] = v
+	}
+	if _, hasDoc := payload["document"]; !hasDoc {
+		canvas, err := h.gbLoadCanvasGraph(ctx, kbId, asset)
+		if err != nil {
+			_ = c.Error(gbReadError(err, "validate unavailable"))
+			return
+		}
+		schema := h.gbLoadAssetSchema(ctx, asset)
+		toMaps := func(v any) []map[string]any {
+			out := []map[string]any{}
+			for _, item := range gbAsAnySlice(v) {
+				if m, ok := item.(map[string]any); ok {
+					out = append(out, m)
+				}
+			}
+			return out
+		}
+		body["document"] = gbNormalizeDocument(gbCanvasDocument(
+			toMaps(canvas["nodes"]), toMaps(canvas["edges"]), kbId, schema), schema)
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/validate", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "validate unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
 // ExportSourceModel proxies POST /source-model/export and streams the xlsx
 // blob back with its Content-Disposition, so the browser download keeps the
 // upstream-provided filename.
@@ -2414,6 +2465,22 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 	}
 	asset := gbAssetKey(kbId)
 
+	// Caller-supplied release note (publish dialog); empty falls back to the
+	// timestamped default so the version list always shows something useful.
+	var req struct {
+		Note string `json:"note"`
+	}
+	if c.Request.Body != nil {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+		_ = json.NewDecoder(c.Request.Body).Decode(&req)
+	}
+	note := strings.TrimSpace(req.Note)
+	if note == "" {
+		note = "WeKnora publish " + time.Now().UTC().Format(time.RFC3339)
+	} else if len(note) > 500 {
+		note = note[:500]
+	}
+
 	// The published document is the current draft.
 	var loaded struct {
 		Nodes       []json.RawMessage `json:"nodes"`
@@ -2467,7 +2534,7 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/publish", gin.H{
 		"asset":    asset,
 		"document": document,
-		"note":     "WeKnora publish " + time.Now().UTC().Format(time.RFC3339),
+		"note":     note,
 	}, &pubRes); err != nil {
 		// A release-gate rejection arrives as HTTP 409 ORG_GRAPH_RELEASE_GATE_
 		// BLOCKED with the blockers detail (code/message/topRules): surface it
