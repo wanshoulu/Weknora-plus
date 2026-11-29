@@ -87,10 +87,14 @@ const router = createRouter({
       meta: { requiresInit: true, requiresAuth: true }
     },
     {
+      // 旧版入口（历史上直接挂 KnowledgeBase.vue，无子路由）。子路径
+      // /knowledgeBase/knowledge-bases/:id 曾不匹配任何路由 -> 白屏。
+      // 现整组重定向到 /platform 等价路径，保住旧书签与外链。
       path: "/knowledgeBase",
-      name: "home",
-      component: () => import("../views/knowledge/KnowledgeBase.vue"),
-      meta: { requiresInit: true, requiresAuth: true }
+      redirect: to => {
+        const rest = to.path.slice("/knowledgeBase".length);
+        return "/platform" + (rest || "/knowledge-bases");
+      },
     },
     {
       path: "/platform",
