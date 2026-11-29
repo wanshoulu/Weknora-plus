@@ -928,10 +928,13 @@ const TYPE_COLORS: Record<string, string> = {
   organization: '#1667d9',
   concept: '#8957e5',
   event: '#d29922',
-  ROOT: '#6f42c1',
-  DOMAIN: '#2ba471',
-  CATEGORY: '#0f6fff',
-  LEAF: '#85b8ff',
+  ROOT: '#2a65ea',
+  DOMAIN: '#48cfac',
+  CATEGORY: '#7385f0',
+  LEAF: '#4ba8ff',
+  LEAF_ALT: '#da5c84',
+  LEAF_ALT2: '#28c8f0',
+  LEAF_ALT3: '#c8a028',
 };
 // 资产模板快照派生的类型样式/标签（含中文 label），loadGraph 成功后填充
 const assetTypeStyle = reactive<Record<string, { color?: string; label?: string }>>({});
