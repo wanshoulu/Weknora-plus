@@ -962,6 +962,38 @@ const tintWithWhite = (hex: string, ratio: number): string => {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 };
 
+/** 色相旋转（hub 双环的互补芯色）：RGB->HSL 旋 hue 后回归 */
+const rotateHue = (hex: string, deg: number): string => {
+  const m = hex.replace('#', '');
+  if (m.length !== 6) return hex;
+  const r0 = parseInt(m.slice(0, 2), 16) / 255, g0 = parseInt(m.slice(2, 4), 16) / 255, b0 = parseInt(m.slice(4, 6), 16) / 255;
+  const mx = Math.max(r0, g0, b0), mn = Math.min(r0, g0, b0);
+  const l = (mx + mn) / 2;
+  const d = mx - mn;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d !== 0) {
+    if (mx === r0) h = ((g0 - b0) / d) % 6;
+    else if (mx === g0) h = (b0 - r0) / d + 2;
+    else h = (r0 - g0) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  h = (h + deg) % 360;
+  const c2 = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c2 * (1 - Math.abs(((h / 60) % 2) - 1));
+  let r2 = 0, g2 = 0, b2 = 0;
+  if (h < 60) { r2 = c2; g2 = x; }
+  else if (h < 120) { r2 = x; g2 = c2; }
+  else if (h < 180) { g2 = c2; b2 = x; }
+  else if (h < 240) { g2 = x; b2 = c2; }
+  else if (h < 300) { r2 = x; b2 = c2; }
+  else { r2 = c2; b2 = x; }
+  const m2 = l - c2 / 2;
+  const to255 = (v: number) => Math.round(Math.min(255, Math.max(0, (v + m2) * 255)));
+  return `#${((to255(r2) << 16) | (to255(g2) << 8) | to255(b2)).toString(16).padStart(6, '0')}`;
+};
+
 /** 颜色加深/提亮（描边与光环用）：percent 负为加深 */
 const shadeColor = (hex: string, percent: number): string => {
   const m = hex.replace('#', '');
@@ -995,34 +1027,39 @@ const toCanvasPayload = (doc: GraphDocument) => {
       seenIds.add(id);
       return true;
     })
-    .map(n => {
+    .map((n, idx) => {
       const id = String(n.id);
       const type = String(n.type ?? '');
       const deg = degree.get(id) || 0;
       const c = nodeColor(type);
-      /* 层级视觉分级（G6 层级图规范）：结构节点醒目、叶子淡彩退为背景
-         —— 大量 LEAF 同重视觉会把图糊成一片，分级后层级骨架立现 */
+      /* 参考图风格：全部饱和实心彩圆（不淡化）；hub 大节点双环（外环类型色·内芯互补色）；
+         叶子节点四色轮换制避免同一片蓝糊成一团 */
       const isLeaf = type === 'LEAF';
       const isRoot = type === 'ROOT';
-      const fill = isLeaf ? tintWithWhite(c, 0.82) : c; // 叶子：低饱和淡彩实心（非空心）
+      const isHub = deg >= 8;
+      const leafPalette = [TYPE_COLORS.LEAF, TYPE_COLORS.LEAF_ALT, TYPE_COLORS.LEAF_ALT2, TYPE_COLORS.LEAF_ALT3];
+      const nodeMain = isLeaf ? leafPalette[idx % leafPalette.length] : c;
+      // hub 双环：内芯取色相环旋转 150° 的互补色（蓝↔橙、绿↔紫）
+      const core = isHub ? rotateHue(nodeMain, 150) : nodeMain;
       return {
         id,
         fullLabel: String(n.name ?? n.id ?? ''),
         nodeType: type,
         domain: nodeTypeLabel(type),
         color: {
-          background: fill,
-          border: isLeaf ? c : shadeColor(c, -25),
-          highlight: { background: isLeaf ? tintWithWhite(c, 0.6) : c, border: shadeColor(c, isLeaf ? 0 : 10) },
-          hover: { background: isLeaf ? tintWithWhite(c, 0.6) : c, border: isLeaf ? shadeColor(c, 0) : shadeColor(c, -25) },
+          background: core,
+          border: nodeMain,
+          highlight: { background: core, border: shadeColor(nodeMain, 20) },
+          hover: { background: core, border: nodeMain },
         },
-        borderWidth: isRoot ? 4 : (deg >= 8 ? 3 : 2),
-        // 尺寸分级：ROOT 最大、结构节点按度数、叶子小而统一
-        size: isLeaf ? 10 : sizeFor(deg),
+        // hub 双环靠厚描边：描边占节点半径 ~28%
+        borderWidth: isHub ? Math.max(6, sizeFor(deg) * 0.28) : (isRoot ? 3 : 2),
+        // 尺寸：参考图节点更大更醒目
+        size: isLeaf ? 13 : sizeFor(deg),
         // 叶子默认不显示标签（悬停 title 仍可看）；结构节点显示
         label: isLeaf ? '' : String(n.name ?? n.id ?? ''),
         font: {
-          color: '#1f2329', size: isRoot ? 15 : (deg >= 8 ? 13 : 12), face: 'inherit',
+          color: '#1f2329', size: isRoot ? 15 : (isHub ? 13 : 12), face: 'inherit',
           strokeWidth: 4, strokeColor: '#ffffff',
         },
         title: String(n.description || n.name || n.id || ''),
