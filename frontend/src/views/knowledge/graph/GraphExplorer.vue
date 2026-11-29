@@ -606,6 +606,7 @@ import {
   registerSessionBuild,
 } from '@/api/graph-builder/mock';
 import { useGraphCanvas } from './useGraphCanvas';
+import DomainTreePanel from './DomainTreePanel.vue';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
 const { t, te } = useI18n();
