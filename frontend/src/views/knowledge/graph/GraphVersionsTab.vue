@@ -44,7 +44,7 @@
             variant="text"
             size="small"
             theme="default"
-            :disabled="diffLoading"
+            :disabled="diffLoading || row.status !== 'published'"
             @click="openDiff(row)"
           >
             <template #icon><t-icon name="compare" /></template>
