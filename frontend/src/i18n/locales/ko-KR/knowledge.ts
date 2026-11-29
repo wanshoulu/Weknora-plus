@@ -282,6 +282,7 @@ export default {
       advManual: '수동',
       advDimension: '차원 향상',
       deepAudit: 'AI 심층 검토',
+      scopeAll: '전체 그래프',
       deepAuditTitle: 'AI 심층 검토 결과',
       deepAuditRunning: '검토 중…',
       deepAuditClean: '발견된 문제 없음',

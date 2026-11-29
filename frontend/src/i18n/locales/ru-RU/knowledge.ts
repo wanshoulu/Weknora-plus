@@ -282,6 +282,7 @@ export default {
       advManual: 'Вручную',
       advDimension: 'Измерение',
       deepAudit: 'Глубокий AI-аудит',
+      scopeAll: 'Весь граф',
       deepAuditTitle: 'Результаты глубокого аудита',
       deepAuditRunning: 'Аудит…',
       deepAuditClean: 'Проблем не найдено',

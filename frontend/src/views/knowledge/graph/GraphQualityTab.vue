@@ -10,6 +10,14 @@
         <template #icon><t-icon name="secured" /></template>
         {{ t('knowledgeEditor.graphQuality.gateCheck') }}
       </t-button>
+      <!-- 审核范围：全图 / 各领域（域级只审该域子图） -->
+      <t-select
+        v-model="auditScope"
+        size="small"
+        class="graph-quality__scope"
+        :disabled="deepAuditing"
+        :options="auditScopeOptions"
+      />
       <t-button
         theme="default"
         size="small"
@@ -318,7 +326,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { post, get } from '@/utils/request';
@@ -537,6 +545,57 @@ interface DeepAuditIssue {
 const deepAuditing = ref(false);
 const deepAuditIssues = ref<DeepAuditIssue[]>([]);
 
+/* ---------- 审核范围（全图 / 按域子图） ---------- */
+const auditScope = ref('');
+interface GraphNodeLite { id: string; name: string; type: string; description?: string; props?: Record<string, unknown> }
+interface GraphEdgeLite { id: string; type: string; source: string; target: string; props?: Record<string, unknown> }
+const domainNodes = ref<GraphNodeLite[]>([]);
+const domainGraph = ref<{ nodes: GraphNodeLite[]; edges: GraphEdgeLite[] } | null>(null);
+const auditScopeOptions = computed(() => [
+  { label: t('knowledgeEditor.graphQuality.scopeAll'), value: '' },
+  ...domainNodes.value.map(d => ({ label: d.name, value: d.id })),
+]);
+/** 拉一次图数据提取域列表（DOMAIN 类型节点） */
+const loadDomains = async () => {
+  if (!kbId.value || domainGraph.value) return;
+  try {
+    const res = await get<{ success?: boolean; data?: { nodes?: GraphNodeLite[]; edges?: GraphEdgeLite[] } }>(
+      `/api/v1/graph-builder/kbs/${kbId.value}/graph`,
+    );
+    const nodes = res?.data?.nodes ?? [];
+    const edges = res?.data?.edges ?? [];
+    domainGraph.value = { nodes, edges };
+    domainNodes.value = nodes.filter(n => n.type === 'DOMAIN');
+  } catch {
+    domainGraph.value = null;
+  }
+};
+onMounted(loadDomains);
+/** 域子图：域节点 + 从域沿 has_child 可达的全部后代 + 相关边 */
+const buildScopeDocument = () => {
+  const g = domainGraph.value;
+  const scope = auditScope.value;
+  if (!g || !scope) return undefined; // 全图: 不带 document, 上游用草稿
+  const children = new Map<string, string[]>();
+  for (const e of g.edges) {
+    if (e.type === 'has_child') children.set(e.source, [...(children.get(e.source) || []), e.target]);
+  }
+  const keep = new Set<string>([scope]);
+  const stack = [scope];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    for (const kid of children.get(cur) || []) {
+      if (!keep.has(kid)) { keep.add(kid); stack.push(kid); }
+    }
+  }
+  const nodes = g.nodes.filter(n => keep.has(n.id));
+  const edges = g.edges.filter(e => keep.has(e.source) && keep.has(e.target));
+  return {
+    nodes: nodes.map(n => ({ id: n.id, type: n.type, name: n.name, description: n.description || '', props: n.props || {} })),
+    edges: edges.map(e => ({ id: e.id, type: e.type, source: e.source, target: e.target, props: e.props || {} })),
+  };
+};
+
 const startDeepAudit = async () => {
   if (!kbId.value || deepAuditing.value) return;
   deepAuditing.value = true;
@@ -545,7 +604,7 @@ const startDeepAudit = async () => {
     const res = await fetch(`/api/v1/graph-builder/kbs/${kbId.value}/audit-stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify({}),
+      body: JSON.stringify(auditScope.value ? { document: buildScopeDocument() } : {}),
     });
     if (!res.ok || !res.body) {
       throw new Error(`HTTP ${res.status}`);

@@ -1741,6 +1741,7 @@ export default {
       advManual: 'Manual',
       advDimension: 'Dimension',
       deepAudit: 'Deep AI audit',
+      scopeAll: 'Whole graph',
       deepAuditTitle: 'Deep AI audit findings',
       deepAuditRunning: 'Auditing…',
       deepAuditClean: 'Deep AI audit found no issues',

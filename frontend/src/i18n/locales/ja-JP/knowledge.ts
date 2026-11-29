@@ -282,6 +282,7 @@ export default {
       advManual: '手動',
       advDimension: '次元改善',
       deepAudit: 'AI 深度レビュー',
+      scopeAll: 'グラフ全体',
       deepAuditTitle: 'AI 深度レビュー結果',
       deepAuditRunning: 'レビュー中…',
       deepAuditClean: '問題は見つかりませんでした',

@@ -1126,6 +1126,7 @@ export default {
       advManual: '人工处理',
       advDimension: '维度提升',
       deepAudit: 'AI 深度审核',
+      scopeAll: '全图',
       deepAuditTitle: 'AI 深度审核结果',
       deepAuditRunning: '审核中…',
       deepAuditClean: 'AI 深度审核未发现问题',
