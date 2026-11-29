@@ -1468,7 +1468,8 @@ const loadTemplateLayout = async () => {
   try {
     // 资产模板快照（透明代理）含 layout 声明
     const res = await httpGet<{ success?: boolean; data?: { layout?: { tree_edges?: Array<{ type: string }>; tree_parent?: string } } }>(
-      `/api/v1/graph-builder/template?asset=${encodeURIComponent(props.knowledgeBaseId)}`,
+      // 透明代理要求 asset 为 kb- 前缀的资产格式（gbAssetKey 折叠规则），直接传 kbId 会 400
+      `/api/v1/graph-builder/template?asset=kb-${encodeURIComponent(props.knowledgeBaseId.toLowerCase())}`,
     );
     templateLayout = res?.data?.layout ?? null;
   } catch {
