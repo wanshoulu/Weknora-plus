@@ -2459,9 +2459,30 @@ onUnmounted(() => {
 .graph-explorer__toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  flex-wrap: nowrap; /* 禁止换行堆叠：窄空间收缩搜索框而不是叠按钮 */
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-container);
+  scrollbar-width: thin;
+}
+.graph-explorer__toolbar > * {
+  flex-shrink: 0;
+}
+.graph-explorer__search {
+  flex: 0 1 200px;
+  min-width: 120px;
+}
+.graph-explorer__stat {
+  margin-left: auto; /* 统计/版本推到右端 */
+  white-space: nowrap;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__version {
+  white-space: nowrap;
 }
 
 .graph-explorer__layout {
@@ -2472,11 +2493,7 @@ onUnmounted(() => {
   width: 200px;
 }
 
-.graph-explorer__stat {
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
-  white-space: nowrap;
-}
+
 
 .graph-explorer__version {
   white-space: nowrap;
@@ -2506,6 +2523,9 @@ onUnmounted(() => {
   border-radius: var(--app-radius-md);
   padding: 12px 14px;
   background: var(--td-bg-color-container);
+  overflow-y: auto; /* 面板内容超高自滚, 不挤压重叠 */
+  overflow-x: hidden;
+  scrollbar-width: thin;
 }
 .graph-explorer__panel--detail {
   flex: 1;
@@ -2894,6 +2914,18 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
+  position: sticky;
+  top: -12px; /* 面板内滚动时标题吸顶 */
+  background: var(--td-bg-color-container);
+  padding: 4px 0;
+  z-index: 1;
+}
+.graph-explorer__detail-head .graph-explorer__detail-name {
+  flex: 1;
+  min-width: 0;
+}
+.graph-explorer__detail-close {
+  flex-shrink: 0;
 }
 
 .graph-explorer__detail-dot {
