@@ -279,7 +279,8 @@ function handleMessage(e) {
         if(orig){
           highlightBackup.nodes.push({id:h.id,color:orig.color?Object.assign({},orig.color):null,borderWidth:orig.borderWidth});
           var bg=(orig.color&&orig.color.background)||'#5B8FF9';
-          nodes.update({id:h.id,color:{background:bg,border:h.color,highlight:{background:bg,border:h.color}},borderWidth:h.borderWidth||4});
+          /* 保留原色背景，高亮仅用红色描边标记 */
+          nodes.update({id:h.id,color:{background:bg,border:'#f53f3f',highlight:{background:bg,border:'#f53f3f'}},borderWidth:h.borderWidth||4});
         }
       });
     }

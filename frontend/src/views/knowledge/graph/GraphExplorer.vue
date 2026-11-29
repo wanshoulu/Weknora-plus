@@ -1906,7 +1906,7 @@ const nodeNeighbors = (id: string): Array<{ id: string; name: string; edgeType: 
 const focusNode = (nodeId: string) => {
   if (!nodeId) return;
   post({ type: 'focusNode', nodeId });
-  post({ type: 'highlightElements', nodes: [{ id: nodeId, color: '#ed7b2f', borderWidth: 4 }], edges: [] });
+  post({ type: 'highlightElements', nodes: [{ id: nodeId, color: '#f53f3f', borderWidth: 4 }], edges: [] });
   // 同步选中到侧栏
   const n = graphDoc.value?.nodes.find(x => x.id === nodeId);
   if (n) {
@@ -2194,7 +2194,7 @@ const onSearch = () => {
   }
   post({
     type: 'highlightElements',
-    nodes: matchedIds.value.map(id => ({ id, color: '#ed7b2f', borderWidth: 4 })),
+    nodes: matchedIds.value.map(id => ({ id, color: '#f53f3f', borderWidth: 4 })),
     edges: [],
   });
 };
