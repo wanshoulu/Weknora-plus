@@ -54,9 +54,11 @@ const (
 
 // gbAssetKeyPattern folds KB ids into graph-builder asset ids.
 var gbAssetKeyPattern = regexp.MustCompile(`[^a-z0-9-]+`)
+
 // gbTaskIDPattern constrains enhancement task ids passed to the upstream
 // task poller: opaque tokens, hex or uuid-ish, no traversal characters.
 var gbTaskIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
 // gbSnapshotFilePattern constrains draft snapshot filenames upstream hands
 // out: draft-<timestamp>-<digest>.json shape, no traversal characters.
 var gbSnapshotFilePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,200}\\.json$`)
@@ -226,6 +228,7 @@ type gbTemplateSchema struct {
 	NodeTypes       []string // declared order, e.g. ROOT, DOMAIN, CATEGORY, LEAF
 	nodeCanon       map[string]string
 	nodeFields      map[string][]gbFieldSpec
+	edgeFields      map[string][]gbFieldSpec
 	allowedEdges    map[string]bool
 	edgeTypes       []string
 	rootType        string
@@ -268,6 +271,14 @@ func (s *gbTemplateSchema) allowedProps(nodeType string) map[string]bool {
 	return allowed
 }
 
+func (s *gbTemplateSchema) allowedEdgeProps(edgeType string) map[string]bool {
+	allowed := map[string]bool{}
+	for _, f := range s.edgeFields[edgeType] {
+		allowed[f.Key] = true
+	}
+	return allowed
+}
+
 type gbTemplateFieldJSON struct {
 	Key      string `json:"key"`
 	Type     string `json:"type"`
@@ -281,9 +292,10 @@ type gbTemplateNodeTypeJSON struct {
 }
 
 type gbTemplateEdgeTypeJSON struct {
-	Type        string   `json:"type"`
-	SourceTypes []string `json:"source_types"`
-	TargetTypes []string `json:"target_types"`
+	Type        string                `json:"type"`
+	SourceTypes []string              `json:"source_types"`
+	TargetTypes []string              `json:"target_types"`
+	Fields      []gbTemplateFieldJSON `json:"fields"`
 }
 
 // gbTemplateJSON is the subset of the graph-builder template wire format the
@@ -316,6 +328,7 @@ func (t *gbTemplateJSON) toSchema() *gbTemplateSchema {
 		TemplateVersion: firstNonEmpty(t.TemplateVersion, gbTemplateVersion),
 		nodeCanon:       map[string]string{},
 		nodeFields:      map[string][]gbFieldSpec{},
+		edgeFields:      map[string][]gbFieldSpec{},
 		allowedEdges:    map[string]bool{},
 	}
 	for _, nt := range t.NodeTypes {
@@ -350,6 +363,20 @@ func (t *gbTemplateJSON) toSchema() *gbTemplateSchema {
 		}
 		s.allowedEdges[v] = true
 		s.edgeTypes = append(s.edgeTypes, v)
+		edgeFields := make([]gbFieldSpec, 0, len(et.Fields))
+		for _, f := range et.Fields {
+			key := strings.TrimSpace(f.Key)
+			if key == "" {
+				continue
+			}
+			edgeFields = append(edgeFields, gbFieldSpec{
+				Key:      key,
+				Type:     strings.TrimSpace(f.Type),
+				Required: f.Required,
+				Default:  f.Default,
+			})
+		}
+		s.edgeFields[v] = edgeFields
 	}
 
 	s.treeEdgeType = "has_child"
@@ -2027,8 +2054,8 @@ func (h *GraphBuilderProxyHandler) gbLoadCanvasGraph(ctx context.Context, kbId, 
 		var e struct {
 			ID         string         `json:"id"`
 			Type       string         `json:"type"`
-			Source      string         `json:"source"`
-			Target      string         `json:"target"`
+			Source     string         `json:"source"`
+			Target     string         `json:"target"`
 			Properties map[string]any `json:"properties"`
 		}
 		if json.Unmarshal(raw, &e) != nil {
@@ -2223,9 +2250,24 @@ func gbCanvasDocument(reqNodes, reqEdges []map[string]any, kbId string, schema *
 		if edgeID == "" {
 			edgeID = fmt.Sprintf("edge-%d", edgeCount)
 		}
+		// Edge schema fields (evidence/owner/status/...): pass through the
+		// canvas-provided props, whitelisted per edge type like nodes.
+		edgeProps := gbStringMap(e["props"])
+		if edgeProps == nil {
+			edgeProps = gin.H{}
+		} else {
+			allowedEdge := schema.allowedEdgeProps(edgeType)
+			cleanedEdge := gin.H{}
+			for k, v := range edgeProps {
+				if allowedEdge[k] {
+					cleanedEdge[k] = v
+				}
+			}
+			edgeProps = cleanedEdge
+		}
 		edges = append(edges, gin.H{
 			"id": edgeID, "type": edgeType, "source": source, "target": target,
-			"properties": gin.H{},
+			"properties": edgeProps,
 		})
 		edgeCount++
 	}
