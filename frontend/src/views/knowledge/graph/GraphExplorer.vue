@@ -283,7 +283,8 @@
           </button>
         </div>
         <template v-if="editMode && editingNode">
-          <!-- schema 驱动表单：按模板 node_types[].fields 渲染（enum 下拉 / tags 逗号输入 / multiline 多行） -->
+          <!-- schema 驱动表单：按模板 node_types[].fields 渲染（enum 下拉 / tags 逗号输入 / multiline 多行）
+               graph-builder PropertyPanel 同款：AI 审核建议内联到对应字段下方 -->
           <div
             v-for="field in currentFields"
             :key="field.key"
@@ -326,8 +327,29 @@
             <p v-if="field.type === 'tags'" class="graph-explorer__edit-field-hint">
               {{ t('knowledgeEditor.graphExplorer.tagsHint') }}
             </p>
+            <!-- 该字段的 AI 审核建议内联卡片 -->
+            <AiReviewCard
+              v-for="(item, i) in aiReviewItems.filter(it => (it.payload?.field || it.payload?.fieldLabel) === field.key)"
+              :key="field.key + '-' + i"
+              :item="item"
+              :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+              @apply="applyAiSuggestion(item)"
+              @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+            />
           </div>
-          <!-- AI 辅助审核：逐字段建议 -->
+          <!-- 不属于任何已知字段的建议收在「其他建议」里 -->
+          <div v-if="aiReviewItems.some(it => !currentFields.some(f => f.key === (it.payload?.field || it.payload?.fieldLabel)))" class="graph-explorer__ai-review">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.aiOtherSuggestions') }}</p>
+            <AiReviewCard
+              v-for="(item, i) in aiReviewItems.filter(it => !currentFields.some(f => f.key === (it.payload?.field || it.payload?.fieldLabel)))"
+              :key="'other-' + i"
+              :item="item"
+              :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+              @apply="applyAiSuggestion(item)"
+              @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+            />
+          </div>
+          <!-- 审核入口 + 全部无问题横幅 -->
           <div class="graph-explorer__ai-review">
             <t-button
               size="small"
@@ -337,51 +359,10 @@
               @click="runAiReview"
             >
               <template #icon><t-icon name="robot" /></template>
-              {{ t('knowledgeEditor.graphExplorer.aiReview') }}
+              {{ aiReviewItems.length ? t('knowledgeEditor.graphExplorer.aiReReview') : t('knowledgeEditor.graphExplorer.aiReview') }}
             </t-button>
-            <div v-if="aiReviewItems.length" class="graph-explorer__ai-items">
-              <div v-for="(item, i) in aiReviewItems" :key="i" class="graph-explorer__ai-item">
-                <div class="graph-explorer__ai-issue">
-                  <t-tag size="small" :theme="item.payload?.severity === 'error' ? 'danger' : item.payload?.severity === 'warning' ? 'warning' : 'default'" variant="light">
-                    {{ item.payload?.fieldLabel || item.payload?.field }}
-                  </t-tag>
-                  <span>{{ item.payload?.issue }}</span>
-                </div>
-                <p v-if="item.payload?.suggestion" class="graph-explorer__ai-suggestion">{{ item.payload.suggestion }}</p>
-                <div v-if="item.payload?.newValue" class="graph-explorer__ai-newvalue">
-                  <p class="graph-explorer__ai-newtext">
-                    {{ t('knowledgeEditor.graphExplorer.aiNewValue') }}{{ item.payload.newValue }}
-                  </p>
-                  <div class="graph-explorer__ai-actions">
-                    <t-button
-                      size="small"
-                      variant="text"
-                      theme="primary"
-                      @click="applyAiSuggestion(item)"
-                    >
-                      {{ t('knowledgeEditor.graphExplorer.aiApply') }}
-                    </t-button>
-                    <t-button
-                      size="small"
-                      variant="outline"
-                      @click="dismissAiItem(i)"
-                    >
-                      {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-                    </t-button>
-                  </div>
-                </div>
-                <div v-else class="graph-explorer__ai-newvalue">
-                  <div class="graph-explorer__ai-actions">
-                    <t-button
-                      size="small"
-                      variant="outline"
-                      @click="dismissAiItem(i)"
-                    >
-                      {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-                    </t-button>
-                  </div>
-                </div>
-              </div>
+            <div v-if="aiRanOnce && !aiReviewing && !aiReviewItems.length" class="graph-explorer__ai-clean">
+              {{ t('knowledgeEditor.graphExplorer.aiAllClean') }}
             </div>
           </div>
           <div class="graph-explorer__edit-actions">
@@ -400,18 +381,36 @@
         </template>
         <template v-else>
           <p v-if="selectedNode.description" class="graph-explorer__detail-desc">{{ selectedNode.description }}</p>
-          <!-- schema 字段全量展示（label 化，tags 数组逐条） -->
+          <!-- schema 字段全量展示（label 化，tags 数组逐条；AI 建议内联到字段下） -->
           <div v-if="browseFieldRows.length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
-            <div v-for="row in browseFieldRows" :key="row.key" class="graph-explorer__detail-row">
-              <span class="graph-explorer__detail-label">{{ row.label }}</span>
-              <span class="graph-explorer__detail-value">{{ row.value }}</span>
-            </div>
+            <template v-for="row in browseFieldRows" :key="row.key">
+              <div class="graph-explorer__detail-row" :class="{ 'graph-explorer__detail-row--updated': aiUpdatedFields.has(row.key) }">
+                <span class="graph-explorer__detail-label">{{ row.label }}</span>
+                <span class="graph-explorer__detail-value">{{ row.value }}</span>
+              </div>
+              <!-- tags 类型渲染成标签片（graph-builder TagsInput 同款） -->
+              <div
+                v-if="fieldTypeOf(row.key) === 'tags'"
+                class="graph-explorer__detail-tags"
+              >
+                <t-tag v-for="tg in tagListOf(row.key)" :key="tg" size="small" variant="light">{{ tg }}</t-tag>
+              </div>
+              <!-- 该字段的 AI 审核建议内联卡片 -->
+              <AiReviewCard
+                v-for="(item, i) in aiReviewItems.filter(it => (it.payload?.field || it.payload?.fieldLabel) === row.key)"
+                :key="row.key + '-' + i"
+                :item="item"
+                :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+                @apply="applyAiSuggestionThenSave(item)"
+                @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+              />
+            </template>
           </div>
           <p class="graph-explorer__detail-meta">
             {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
           </p>
-          <!-- AI 辅助审核：浏览模式直接对选中节点逐字段审（建议可采纳） -->
+          <!-- AI 辅助审核：浏览模式直接对选中节点逐字段审（采纳即写画布+静默保存草稿） -->
           <div class="graph-explorer__ai-review">
             <t-button
               size="small"
@@ -420,52 +419,22 @@
               @click="runAiReview"
             >
               <template #icon><t-icon name="robot" /></template>
-              {{ t('knowledgeEditor.graphExplorer.aiReview') }}
+              {{ aiReviewItems.length ? t('knowledgeEditor.graphExplorer.aiReReview') : t('knowledgeEditor.graphExplorer.aiReview') }}
             </t-button>
-            <div v-if="aiReviewItems.length" class="graph-explorer__ai-items">
-              <div v-for="(item, i) in aiReviewItems" :key="i" class="graph-explorer__ai-item">
-                <div class="graph-explorer__ai-issue">
-                  <t-tag size="small" :theme="item.payload?.severity === 'error' ? 'danger' : item.payload?.severity === 'warning' ? 'warning' : 'default'" variant="light">
-                    {{ item.payload?.fieldLabel || item.payload?.field }}
-                  </t-tag>
-                  <span>{{ item.payload?.issue }}</span>
-                </div>
-                <p v-if="item.payload?.suggestion" class="graph-explorer__ai-suggestion">{{ item.payload.suggestion }}</p>
-                <div v-if="item.payload?.newValue" class="graph-explorer__ai-newvalue">
-                  <p class="graph-explorer__ai-newtext">
-                    {{ t('knowledgeEditor.graphExplorer.aiNewValue') }}{{ item.payload.newValue }}
-                  </p>
-                  <div class="graph-explorer__ai-actions">
-                    <t-popconfirm
-                      :content="t('knowledgeEditor.graphExplorer.aiApplyConfirm')"
-                      @confirm="applyAiSuggestionThenSave(item)"
-                    >
-                      <t-button size="small" variant="text" theme="primary">
-                        {{ t('knowledgeEditor.graphExplorer.aiApply') }}
-                      </t-button>
-                    </t-popconfirm>
-                    <t-button
-                      size="small"
-                      variant="outline"
-                      @click="dismissAiItem(i)"
-                    >
-                      {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-                    </t-button>
-                  </div>
-                </div>
-                <div v-else class="graph-explorer__ai-newvalue">
-                  <div class="graph-explorer__ai-actions">
-                    <t-button
-                      size="small"
-                      variant="outline"
-                      @click="dismissAiItem(i)"
-                    >
-                      {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-                    </t-button>
-                  </div>
-                </div>
-              </div>
+            <div v-if="aiRanOnce && !aiReviewing && !aiReviewItems.length" class="graph-explorer__ai-clean">
+              {{ t('knowledgeEditor.graphExplorer.aiAllClean') }}
             </div>
+            <!-- 不属于任何已展示字段的建议（如 description 未在字段表出现时） -->
+            <template v-if="aiReviewItems.length">
+              <AiReviewCard
+                v-for="(item, i) in aiReviewItems.filter(it => !browseFieldRows.some(r => r.key === (it.payload?.field || it.payload?.fieldLabel)))"
+                :key="'browse-other-' + i"
+                :item="item"
+                :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+                @apply="applyAiSuggestionThenSave(item)"
+                @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+              />
+            </template>
           </div>
           <!-- 直接关联列表：点击跳转选中 -->
           <div v-if="nodeNeighbors(selectedNode.id).length" class="graph-explorer__neighbors">
@@ -802,6 +771,7 @@ import {
 import { useGraphCanvas } from './useGraphCanvas';
 import DomainTreePanel from './DomainTreePanel.vue';
 import SceneListEditor from './SceneListEditor.vue';
+import AiReviewCard from './AiReviewCard.vue';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
 const { t, te } = useI18n();
@@ -1003,6 +973,27 @@ interface AiReviewItem {
 }
 const aiReviewing = ref(false);
 const aiReviewItems = ref<AiReviewItem[]>([]);
+/** 决策状态留存（graph-builder InlineReviewCard 同款）：采纳/忽略后不消失，显示状态徽标 */
+type AiDecision = 'accepted' | 'ignored';
+const aiDecisions = ref<Record<number, AiDecision>>({});
+/** 本轮是否已经跑过审核（用于"全部无问题"横幅） */
+const aiRanOnce = ref(false);
+/** 采纳后已更新的字段 key（浏览态详情行高亮"刚被 AI 更新"） */
+const aiUpdatedFields = ref<Set<string>>(new Set());
+/** 字段类型查询（浏览态 tags 渲染用） */
+const fieldTypeOf = (key: string) => {
+  const se = selectedNode.value;
+  const f = (nodeSchemaFields.value[se?.type || ''] ?? []).find(x => x.key === key);
+  return f?.type || '';
+};
+/** tags 字段的值数组（浏览态标签片） */
+const tagListOf = (key: string): string[] => {
+  const se = selectedNode.value;
+  const v = (se?.props || {})[key];
+  if (Array.isArray(v)) return v.map(String).slice(0, 12);
+  if (typeof v === 'string' && v) return v.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean).slice(0, 12);
+  return [];
+};
 
 const runAiReview = async () => {
   // 浏览模式可直接审: 无编辑态时从选中节点构造临时编辑对象（不切换编辑模式）
@@ -1018,6 +1009,9 @@ const runAiReview = async () => {
   if (!e || aiReviewing.value) return;
   aiReviewing.value = true;
   aiReviewItems.value = [];
+  aiDecisions.value = {};
+  aiRanOnce.value = false;
+  aiUpdatedFields.value = new Set();
   try {
     const source = graphDoc.value?.nodes.find(n => n.id === e.id);
     const res = await httpPost<{ success?: boolean; data?: { items?: AiReviewItem[] } }>(
@@ -1044,6 +1038,7 @@ const runAiReview = async () => {
     if (!aiReviewItems.value.length) {
       MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiNoIssues'));
     }
+    aiRanOnce.value = true;
   } catch (err) {
     MessagePlugin.error((err as { message?: string })?.message || t('knowledgeEditor.graphExplorer.aiReviewFailed'));
   } finally {
@@ -1051,41 +1046,93 @@ const runAiReview = async () => {
   }
 };
 
-/** 浏览模式采纳：应用建议并标脏（自动保存/手动保存落草稿） */
-const applyAiSuggestionThenSave = (item: AiReviewItem) => {
-  applyAiSuggestion(item);
+/** 把字段写入编辑对象；返回实际生效的修改，供画布更新 */
+const applyPayloadToEditing = (pl: AiReviewItem['payload']) => {
   const e = editingNode.value;
-  if (!e) return;
-  // 同步到本地 graphDoc
-  const local = graphDoc.value?.nodes.find(n => n.id === e.id);
-  if (local) {
-    local.name = e.name;
-    local.description = e.description;
-    local.props = { ...e.props };
+  const field = pl.field || pl.fieldLabel || '';
+  const val = pl.newValue || '';
+  if (!e || !val) return null;
+  if (field === 'name' || field === 'title') {
+    e.name = val;
+    return { name: val } as const;
   }
-  dirty.value = true;
-  MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiAppliedPending'));
+  if (field === 'description') {
+    e.description = val;
+    return { description: val } as const;
+  }
+  const props = { ...(e.props || {}), [field]: val };
+  e.props = props;
+  return { props } as const;
 };
 
-/** 已知悉：移除该条建议（不采纳） */
-const dismissAiItem = (idx: number) => {
-  aiReviewItems.value = aiReviewItems.value.filter((_, i) => i !== idx);
+/** 把节点修改推到画布 iframe + 同步本地 graphDoc（采纳必须立即可见） */
+const pushNodeToCanvas = (nodeId: string, patch: { name?: string; description?: string; props?: Record<string, unknown> }) => {
+  const source = graphDoc.value?.nodes.find(n => n.id === nodeId);
+  if (!source) return;
+  const name = patch.name ?? source.name;
+  post({
+    type: 'updateNode',
+    node: {
+      id: nodeId,
+      label: name,
+      fullLabel: name,
+      title: name,
+      description: patch.description ?? source.description ?? '',
+      nodeType: source.type,
+      props: patch.props ?? source.props ?? {},
+    },
+  });
+  source.name = name;
+  if (patch.description !== undefined) source.description = patch.description;
+  if (patch.props) source.props = { ...patch.props };
+  // 画布上的选中详情同步刷新
+  if (selectedNode.value?.id === nodeId) {
+    selectedNode.value = { ...selectedNode.value, name: source.name, description: source.description, props: source.props };
+  }
 };
 
+/** 编辑模式采纳：写编辑对象 + 立即推画布 + 标脏（与手动改字段同一生效路径） */
 const applyAiSuggestion = (item: AiReviewItem) => {
   const e = editingNode.value;
   const pl = item.payload || {};
-  const field = pl.field || pl.fieldLabel || '';
-  const val = pl.newValue || '';
-  if (!e || !val) return;
-  if (field === 'name' || field === 'title') {
-    e.name = val;
-  } else if (field === 'description') {
-    e.description = val;
-  } else {
-    e.props = { ...e.props, [field]: val };
-  }
+  const idx = aiReviewItems.value.indexOf(item);
+  const patch = applyPayloadToEditing(pl);
+  if (!e || !patch) return;
+  pushNodeToCanvas(e.id, patch);
+  dirty.value = true;
+  if (idx >= 0) aiDecisions.value = { ...aiDecisions.value, [idx]: 'accepted' };
+  if (pl.field || pl.fieldLabel) aiUpdatedFields.value = new Set([...aiUpdatedFields.value, String(pl.field || pl.fieldLabel)]);
   MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiApplied'));
+};
+
+/** 浏览模式采纳：立即写画布与本地文档，并静默保存草稿（所见即所得，不等手动保存） */
+const applyAiSuggestionThenSave = async (item: AiReviewItem) => {
+  const e = editingNode.value;
+  const pl = item.payload || {};
+  const idx = aiReviewItems.value.indexOf(item);
+  const patch = applyPayloadToEditing(pl);
+  if (!e || !patch) return;
+  pushNodeToCanvas(e.id, patch);
+  dirty.value = true;
+  if (idx >= 0) aiDecisions.value = { ...aiDecisions.value, [idx]: 'accepted' };
+  if (pl.field || pl.fieldLabel) aiUpdatedFields.value = new Set([...aiUpdatedFields.value, String(pl.field || pl.fieldLabel)]);
+  // 静默保存草稿：采纳即持久化，刷新/他人打开也能看到
+  try {
+    const got = await requestCanvasData();
+    if (got && (got.nodes.length > 0 || got.edges.length > 0) && graphDoc.value) {
+      const doc = canvasToDocument(got.nodes, got.edges);
+      await saveGraphDraft(props.knowledgeBaseId, doc);
+      dirty.value = false;
+    }
+  } catch {
+    // 静默保存失败不打断：脏标记保留，自动保存/手动保存兜底
+  }
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiAppliedSaved'));
+};
+
+/** 已知悉：标记已忽略（保留卡片与状态，graph-builder 同款），不再可操作 */
+const dismissAiItem = (idx: number) => {
+  aiDecisions.value = { ...aiDecisions.value, [idx]: 'ignored' };
 };
 
 /* 节点模板字段表（只读展示）：过滤内部字段（id/name 等已在头部展示），数组/对象转 JSON 字符串 */
@@ -2735,22 +2782,6 @@ onUnmounted(() => {
 .graph-explorer__edge-type-option {
   display: flex;
 }
-.graph-explorer__ai-newtext {
-  margin: 0;
-  padding: 8px 10px;
-  background: var(--td-brand-color-light);
-  border-radius: var(--app-radius-sm);
-  font-size: var(--app-text-xs);
-  line-height: 1.6;
-  color: var(--td-text-color-primary);
-  /* 建议文本可能是整段描述：换行 + 限高自滚，绝不横向顶开操作按钮 */
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  max-height: 132px;
-  overflow-y: auto;
-  min-width: 0;
-}
 .graph-explorer__ai-review {
   margin-top: 12px;
   display: flex;
@@ -2758,56 +2789,34 @@ onUnmounted(() => {
   gap: 8px;
   min-width: 0;
 }
-.graph-explorer__ai-items {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-.graph-explorer__ai-item {
-  border: 1px dashed var(--td-component-stroke);
-  border-radius: var(--app-radius-sm);
-  padding: 10px;
-  min-width: 0;
-}
-.graph-explorer__ai-issue {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
+/* 审核完成且全部无问题的绿色横幅（graph-builder Alert success 同款语义） */
+.graph-explorer__ai-clean {
+  padding: 8px 10px;
+  border-left: 3px solid var(--td-success-color);
+  background: rgba(43, 164, 113, 0.06);
+  border-radius: 2px;
   font-size: var(--app-text-xs);
-  color: var(--td-text-color-primary);
-  min-width: 0;
-  & > span {
-    flex: 1;
-    min-width: 0;
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
+  color: var(--td-success-color);
 }
-.graph-explorer__ai-suggestion {
-  margin: 6px 0 0;
-  font-size: var(--app-text-xs);
-  line-height: 1.6;
-  color: var(--td-text-color-secondary);
-  overflow-wrap: anywhere;
-}
-/* 文本与操作按钮上下分离：此前同一 flex 行里长文本把「采纳/忽略」顶到
-   文字上面，形成内容重叠。 */
-.graph-explorer__ai-newvalue {
+/* 浏览态 tags 字段：逗号文本 → 标签片 */
+.graph-explorer__detail-tags {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  margin-top: 8px;
-  min-width: 0;
-}
-.graph-explorer__ai-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
-  min-width: 0;
+  gap: 4px;
+  padding: 2px 0 4px 96px; /* 与 detail-label 88px + gap 8px 对齐 */
+}
+/* 浏览态：刚被 AI 采纳更新的字段行高亮 */
+.graph-explorer__detail-row--updated {
+  .graph-explorer__detail-value {
+    color: var(--td-brand-color);
+    font-weight: 500;
+  }
+  .graph-explorer__detail-label::after {
+    content: '·AI';
+    margin-left: 4px;
+    font-size: 10px;
+    color: var(--td-brand-color);
+  }
 }
 .graph-explorer__history-btn {
   flex-shrink: 0;
