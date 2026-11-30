@@ -87,39 +87,45 @@ const answerOf = (scene: Scene, key: string) => {
 .scene-view {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
+/* 场景卡：左侧一条细色条标识场景，内部靠留白分组，不再叠一层灰底卡片 */
 .scene-view__card {
   border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-sm);
-  padding: 6px 8px;
-  background: var(--td-bg-color-secondarycontainer);
+  border-left: 2px solid var(--td-brand-color);
+  border-radius: var(--app-radius-xs);
+  padding: 10px 12px;
+  background: var(--td-bg-color-container);
 }
 .scene-view__card-head {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-bottom: 4px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 .scene-view__idx {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
+  font-variant-numeric: tabular-nums;
   color: var(--td-text-color-placeholder);
 }
 .scene-view__row {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  font-size: 11px;
-  line-height: 1.5;
+  gap: 10px;
+  font-size: var(--app-text-sm);
+  line-height: 1.65;
   & + & {
-    margin-top: 3px;
+    margin-top: 6px;
   }
 }
 .scene-view__label {
   flex-shrink: 0;
-  width: 52px;
+  width: 56px;
+  font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
+  letter-spacing: 0.02em;
+  padding-top: 1px;
 }
 .scene-view__value {
   flex: 1;
@@ -133,13 +139,13 @@ const answerOf = (scene: Scene, key: string) => {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: 4px;
 }
 .scene-view__empty {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
   text-align: center;
-  padding: 6px 0;
+  padding: 10px 0;
 }
 </style>

@@ -63,27 +63,25 @@ const sevBg = computed(() => {
 
 <style scoped lang="less">
 .ai-review-card {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-left: 3px solid;
-  border-top: 0;
-  border-right: 0;
-  border-bottom: 0;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-left: 2px solid;
   background: var(--td-bg-color-secondarycontainer, #f7f8fa);
-  border-radius: 2px;
-  font-size: 12px;
-  line-height: 1.6;
+  border-radius: var(--app-radius-xs, 4px);
+  font-size: var(--app-text-sm, 12px);
+  line-height: 1.65;
   min-width: 0;
 }
 .ai-review-card__head {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 .ai-review-card__badge {
   display: inline-block;
-  padding: 1px 8px;
-  border-radius: 3px;
-  font-size: 11px;
-  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: var(--app-radius-xs, 4px);
+  font-size: var(--app-text-xs, 11px);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .ai-review-card__issue {
   margin: 0;
@@ -91,10 +89,11 @@ const sevBg = computed(() => {
   overflow-wrap: anywhere;
 }
 .ai-review-card__new {
-  margin-top: 4px;
-  padding: 4px 8px;
-  background: rgba(0, 82, 217, 0.06);
-  border-radius: 2px;
+  margin-top: 6px;
+  padding: 7px 9px;
+  background: rgba(0, 82, 217, 0.055);
+  border-radius: var(--app-radius-xs, 4px);
+  line-height: 1.65;
   color: #0052d9;
   display: flex;
   gap: 6px;
@@ -123,8 +122,8 @@ const sevBg = computed(() => {
   align-items: center;
 }
 .ai-review-card__status {
-  margin-top: 4px;
-  font-size: 11px;
+  margin-top: 6px;
+  font-size: var(--app-text-xs, 11px);
   color: var(--td-text-color-placeholder, #999);
   &--ok { color: var(--td-success-color, #2ba471); }
 }

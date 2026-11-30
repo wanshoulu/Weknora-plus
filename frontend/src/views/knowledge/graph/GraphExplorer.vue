@@ -2790,21 +2790,21 @@ onUnmounted(() => {
    形成嵌套滚动；再叠加 detail-head 的 top:-12px 负吸顶，滚动时标题会盖到
    统计卡片上，视觉上就是「功能卡片和内容重叠」。 */
 .graph-explorer__sidebar {
-  flex: 0 0 320px;
+  flex: 0 0 360px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 0;
-  padding-bottom: 4px;
+  padding-bottom: 6px;
   scrollbar-width: thin;
 }
 .graph-explorer__panel {
   flex: 0 0 auto;
   border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  padding: 14px 16px;
+  border-radius: var(--app-radius-sm);
+  padding: 16px 18px;
   background: var(--td-bg-color-container);
   min-width: 0;
   overflow: visible;
@@ -2820,9 +2820,11 @@ onUnmounted(() => {
   min-height: 80px;
 }
 .graph-explorer__panel-title {
-  margin: 0 0 12px;
-  font-size: var(--app-text-md);
+  margin: 0;
+  font-size: var(--app-text-lg);
   font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
   color: var(--td-text-color-primary);
 }
 .graph-explorer__panel-empty {
@@ -2832,34 +2834,41 @@ onUnmounted(() => {
 }
 .graph-explorer__stats {
   display: flex;
-  gap: 8px;
+  gap: 0;
+  margin-top: 14px;
 }
 .graph-explorer__stat-item {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 8px 0;
-  border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-secondarycontainer);
+  align-items: flex-start;
+  gap: 3px;
+  padding: 0;
+  & + & {
+    padding-left: 14px;
+    border-left: 1px solid var(--td-component-stroke);
+  }
 }
 .graph-explorer__stat-value {
-  font-size: var(--app-text-2xl);
-  font-weight: 600;
+  font-size: var(--app-text-4xl);
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   color: var(--td-text-color-primary);
 }
 .graph-explorer__stat-label {
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
+  letter-spacing: 0.02em;
 }
 .graph-explorer__panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 .graph-explorer__panel-head .graph-explorer__panel-title {
   margin: 0;
@@ -2872,12 +2881,15 @@ onUnmounted(() => {
 .graph-explorer__panel-action {
   border: 1px solid var(--td-component-stroke);
   background: transparent;
-  border-radius: var(--app-radius-sm);
-  padding: 2px 8px;
+  border-radius: var(--app-radius-xs);
+  padding: 3px 9px;
   font-size: var(--app-text-xs);
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--td-text-color-secondary);
   cursor: pointer;
   white-space: nowrap;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
   &:hover { color: var(--td-brand-color); border-color: var(--td-brand-color); }
   &.is-active {
     color: var(--td-brand-color);
@@ -2886,29 +2898,33 @@ onUnmounted(() => {
   }
 }
 .graph-explorer__type-dist {
-  margin-top: 10px;
+  margin-top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 .graph-explorer__type-dist-title {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   font-size: var(--app-text-xs);
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--td-text-color-secondary);
 }
 .graph-explorer__type-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: var(--app-text-xs);
+  gap: 9px;
+  font-size: var(--app-text-sm);
+  line-height: 1.5;
 }
 /* 可点击的过滤行：复选框 + 色点 + 名称 + 数量（graph-builder 图层行同款） */
 .graph-explorer__type-row--toggle {
-  padding: 3px 4px;
-  border-radius: var(--app-radius-sm);
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border-radius: var(--app-radius-xs);
   cursor: pointer;
   user-select: none;
+  transition: background 0.12s ease;
   &:hover { background: var(--td-bg-color-secondarycontainer); }
   input[type='checkbox'] {
     width: 14px;
@@ -2950,6 +2966,8 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .graph-explorer__type-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
   color: var(--td-text-color-secondary);
 }
 /* 评分面板（graph-builder QualityPanel 同款结构） */
@@ -2962,12 +2980,15 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
+  width: 60px;
+  height: 60px;
   border: 2px solid;
-  border-radius: var(--app-radius-md);
-  font-size: var(--app-text-2xl);
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-4xl);
   font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   flex-shrink: 0;
 }
 .graph-explorer__score-meta {
@@ -2996,14 +3017,15 @@ onUnmounted(() => {
 .graph-explorer__score-dim-line {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  font-size: var(--app-text-xs);
+  align-items: baseline;
+  font-size: var(--app-text-sm);
 }
 .graph-explorer__score-dim-name {
   color: var(--td-text-color-primary);
 }
 .graph-explorer__score-dim-score {
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .graph-explorer__score-dim-bar {
   margin-top: 3px;
@@ -3067,19 +3089,26 @@ onUnmounted(() => {
 }
 .graph-explorer__detail-row {
   display: flex;
-  gap: 8px;
-  padding: 3px 0;
-  font-size: var(--app-text-xs);
+  gap: 10px;
+  padding: 5px 0;
+  font-size: var(--app-text-md);
+  line-height: 1.6;
   align-items: baseline;
+  & + & {
+    border-top: 1px solid var(--td-component-stroke);
+  }
 }
 .graph-explorer__detail-label {
-  flex: 0 0 88px;
+  flex: 0 0 96px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
+  overflow-wrap: anywhere;
 }
 .graph-explorer__detail-value {
   flex: 1;
+  min-width: 0;
   color: var(--td-text-color-primary);
-  word-break: break-all;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .graph-explorer__neighbors {
@@ -3088,15 +3117,18 @@ onUnmounted(() => {
 .graph-explorer__neighbor-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  padding: 4px 6px;
+  padding: 6px 6px;
+  margin: 0 -6px;
   border: 0;
   background: transparent;
-  border-radius: var(--app-radius-sm);
+  border-radius: var(--app-radius-xs);
   cursor: pointer;
   text-align: left;
-  font-size: var(--app-text-xs);
+  font-size: var(--app-text-sm);
+  line-height: 1.5;
+  transition: background 0.12s ease;
   &:hover { background: var(--td-bg-color-secondarycontainer); }
 }
 .graph-explorer__neighbor-arrow {
@@ -3111,8 +3143,8 @@ onUnmounted(() => {
   color: var(--td-text-color-primary);
 }
 .graph-explorer__neighbor-type {
-  color: var(--td-text-color-secondary);
-  font-size: 10px;
+  color: var(--td-text-color-placeholder);
+  font-size: var(--app-text-2xs);
   flex-shrink: 0;
 }
 .graph-explorer__edge-dialog-tip {
@@ -3149,8 +3181,8 @@ onUnmounted(() => {
 .graph-explorer__detail-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 2px 0 4px 96px; /* 与 detail-label 88px + gap 8px 对齐 */
+  gap: 5px;
+  padding: 2px 0 6px 106px; /* 与 detail-label 96px + gap 10px 对齐 */
 }
 /* 浏览态：刚被 AI 采纳更新的字段行高亮 */
 .graph-explorer__detail-row--updated {
@@ -3332,7 +3364,9 @@ onUnmounted(() => {
 
 .graph-explorer__detail-name {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--app-text-base);
+  line-height: 1.4;
+  letter-spacing: -0.01em;
   color: var(--td-text-color-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3354,10 +3388,10 @@ onUnmounted(() => {
 }
 
 .graph-explorer__detail-desc {
-  margin: 6px 0 0;
-  font-size: 12px;
+  margin: 10px 0 0;
+  font-size: var(--app-text-md);
   color: var(--td-text-color-secondary);
-  line-height: 1.5;
+  line-height: 1.75;
   &.is-clamped {
     display: -webkit-box;
     -webkit-line-clamp: 4;
@@ -3407,10 +3441,11 @@ onUnmounted(() => {
   min-width: 0;
 }
 .graph-explorer__detail-props-title {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   font-size: var(--app-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--td-text-color-secondary);
-  font-weight: 500;
 }
 .graph-explorer__props-table {
   margin: 0;
