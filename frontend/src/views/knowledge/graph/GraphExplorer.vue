@@ -1545,7 +1545,7 @@ const toCanvasPayload = (doc: GraphDocument) => {
       edgeType: String(e.type ?? 'related_to'),
       label: '',
       title: String(e.type ?? 'related_to'),
-      color: { color: edgeTypeColor(e.type), highlight: '#1F2329', hover: '#6E9BE8', opacity: 0.9 },
+      color: { color: edgeTypeColor(e.type), highlight: '#6E9BE8', hover: '#6E9BE8', opacity: 0.9 },
       width: String(e.type ?? 'has_child') === 'has_child' ? 1.2 : 1.6,
       font: { size: 11, color: '#6B7280', strokeWidth: 3, strokeColor: '#ffffff' },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },

@@ -813,11 +813,19 @@ function applyLod(){
       if (n.baseSize === undefined) { n.baseSize = n.size; }
       if (n.baseBorder === undefined) { n.baseBorder = (n.borderWidth === undefined ? 2 : n.borderWidth); }
       if (n.baseShadow === undefined) { n.baseShadow = n.shadow || { enabled: false }; }
+      if (n.baseFont === undefined) { n.baseFont = n.font || null; }
       var base = n.baseSize;
+      /* 中景（默认 fit 后 scale≈0.47）结构标签要按屏幕像素可读：
+         1.35x 后约 10px，近景恢复原字号，避免放大后字大得喧宾夺主。 */
+      var font = n.baseFont ? Object.assign({}, n.baseFont) : undefined;
+      if (font && typeof font.size === 'number') {
+        font.size = Math.round(font.size * (lod === 1 ? 1.35 : lod === 0 ? 1.1 : 1));
+      }
       return {
         id: n.id,
         borderWidth: lod >= 1 ? (n.baseBorder === undefined ? 2 : n.baseBorder) : 0,
         size: (lod === 0 && isLeaf) ? base * 0.7 : base,
+        font: font,
         /* 枢纽的同色柔光是层级编码的一部分，LOD 切换不能把它抹成灰影或关闭。 */
         shadow: lod >= 1 ? n.baseShadow : { enabled: false }
       };
