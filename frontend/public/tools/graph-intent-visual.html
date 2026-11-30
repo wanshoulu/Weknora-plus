@@ -143,7 +143,11 @@ function handleMessage(e) {
     if (network) network.fit({ animation: true });
   } else if (msg.type === 'focusNode' && msg.nodeId) {
     if (network) {
-      try { network.focus(msg.nodeId, { scale: 1.15, animation: true }); } catch(_) {}
+      /* 平滑聚焦：vis 自带的 animation:true 是线性插值，观感生硬。
+         这里用 easeInOutCubic 自己驱动 camera，480ms，并同时做邻域高亮。 */
+      try { smoothFocus(msg.nodeId); } catch(_) {
+        try { network.focus(msg.nodeId, { scale: 1.15, animation: true }); } catch(__) {}
+      }
       try { network.selectNodes([msg.nodeId]); } catch(_) {}
     }
   } else if (msg.type === 'setReadOnly') {
@@ -259,6 +263,7 @@ function handleMessage(e) {
     labelMode = String(msg.mode);
     currentLabelAll = null;
     applyLabelVisibility();
+    applyLod();
   } else if (msg.type === 'setEdgeLabels') {
     showEdgeLabels = !!msg.enabled;
     if (network && graphData && graphData.graph) rebuildNetwork();
@@ -281,6 +286,44 @@ function handleMessage(e) {
       }
     } catch (e) { st.err = String(e.message || e).slice(0, 120); }
     sendParent({ type: 'debugStateResult', state: st });
+  } else if (msg.type === 'debugLod') {
+    /* 自检：给定缩放级别，回传 LOD 分级与节点样式变化（联调验证用） */
+    var lr = { scales: [] };
+    try {
+      var testScales = [0.3, 0.7, 1.2];
+      for (var si = 0; si < testScales.length; si++) {
+        var sc0 = testScales[si];
+        currentLod = null; /* 强制重算 */
+        try { network.moveTo({ scale: sc0, animation: false }); } catch(_) {}
+        var lod0 = desiredLod();
+        lr.scales.push({ scale: sc0, lod: lod0, fromGetScale: (function(){ try { return Math.round(network.getScale()*100)/100; } catch(_){ return null; } })() });
+      }
+      /* 回传聚焦测试结果 */
+      var allN = network.body.data.nodes.get();
+      var tgt = null;
+      for (var k = 0; k < allN.length; k++) {
+        if ((network.getConnectedNodes(allN[k].id) || []).length >= 2) { tgt = allN[k]; break; }
+      }
+      if (tgt) {
+        smoothFocus(tgt.id);
+        lr.focusTarget = tgt.id;
+        lr.highlightFlag = !!window.__focusHighlight;
+        var dim = 0, full = 0;
+        network.body.data.nodes.get().forEach(function(n){
+          if (n.opacity !== undefined && n.opacity < 1) dim++; else full++;
+        });
+        lr.dimmedAfterFocus = dim;
+        lr.fullAfterFocus = full;
+        clearFocusHighlight();
+        var dim2 = 0;
+        network.body.data.nodes.get().forEach(function(n){
+          if (n.opacity !== undefined && n.opacity < 1) dim2++;
+        });
+        lr.dimmedAfterClear = dim2;
+      }
+      lr.entrancePlayed = !!entrancePlayed;
+    } catch (e2) { lr.err = String(e2.message || e2).slice(0, 160); }
+    sendParent({ type: 'debugLodResult', result: lr });
   } else if (msg.type === 'setFilter') {
     /* 图层开关：hiddenNodeTypes/hiddenEdgeTypes 为 true 的类型隐藏；undefined 清空 */
     hiddenNodeTypes = msg.hiddenNodeTypes || {};
@@ -392,6 +435,7 @@ function graphItems(){
     /* structuralLabel 保留父页下发的「分级标签」（叶子为空）；fullLabel 恒为全名。
        概览显示 structuralLabel，放大/全显模式显示 fullLabel。 */
     structuralLabel: n.label || '',
+    baseBorder: (n.borderWidth === undefined ? 2 : n.borderWidth),
     label: showAll ? (n.fullLabel || n.label || '') : (n.label || '')
   }));
 
@@ -498,6 +542,169 @@ var hiddenEdgeTypes = {};
 var labelMode = null;
 var showEdgeLabels = false;
 var currentLabelAll = null;
+
+/* ── LOD（Level of Detail）分级 ──
+   调研结论：大规模图可读性的第一原则是按缩放级别切换细节层级，而非全量渲染。
+   L2 (scale >= 0.95)：全标签 + 节点白描边 + 投影     —— 细读关系
+   L1 (0.55 ~ 0.95)  ：结构节点标签 + 细描边          —— 看骨架
+   L0 (< 0.55)       ：只有色块点，无标签无描边        —— 看全局分布
+   只在与上一级不同时批量写 DataSet，避免 zoom 每帧重写。 */
+var currentLod = null;
+function desiredLod(){
+  var sc = 1;
+  try { sc = network ? network.getScale() : 1; } catch(_) {}
+  if (sc >= 0.95) return 2;
+  if (sc >= 0.55) return 1;
+  return 0;
+}
+function applyLod(){
+  if (!network || !nodes) return;
+  var lod = desiredLod();
+  if (lod === currentLod) return;
+  currentLod = lod;
+  try {
+    /* L0（远景）：叶子缩到 0.7 倍、无描边无投影，视线聚焦在骨架分布上；
+       L1（中景）：全尺寸 + 细描边，结构节点带标签；
+       L2（近景）：全尺寸 + 投影，全标签，逐个节点可读。
+       对 74 节点这种小图，视觉密度主要来自叶子点+标签，缩放叶子尺寸比
+       强行聚类（vis cluster 与物理引擎耦合、易崩）更稳且效果相当。 */
+    var upd = nodes.get().map(function(n){
+      var level = (n.level === undefined) ? 0 : n.level;
+      var isLeaf = level >= 3;
+      var base = (n.baseSize === undefined ? n.size : n.baseSize);
+      if (n.baseSize === undefined) n.baseSize = n.size;
+      return {
+        id: n.id,
+        borderWidth: lod >= 1 ? (n.baseBorder === undefined ? 2 : n.baseBorder) : 0,
+        size: (lod === 0 && isLeaf) ? base * 0.7 : base,
+        shadow: lod >= 2
+          ? { enabled: true, color: 'rgba(15,23,42,0.16)', size: 8, x: 0, y: 2 }
+          : { enabled: false }
+      };
+    });
+    if (upd.length) nodes.update(upd);
+    /* 远景时隐藏叶子节点的连线标签与边，减少"毛球"感 */
+    if (edges) {
+      edges.update(edges.get().map(function(e){
+        return { id: e.id, width: lod === 0 ? 0.6 : (e.baseWidth || 1.2) };
+      }));
+    }
+  } catch(_) {}
+}
+
+/* ── 平滑聚焦（camera 缓动 + 邻域高亮）──
+   调研结论：Bloom / Obsidian 点节点时视野平滑过渡并高亮邻域，而不是硬跳。
+   vis 的 focus(animation:true) 是线性插值，观感生硬，这里自己用 easeInOutCubic 驱动。 */
+var focusRaf = null;
+function smoothFocus(nodeId){
+  if (!network) return;
+  var pos = network.getPositions([nodeId])[nodeId];
+  if (!pos) return;
+  var from = network.getViewPosition();
+  var fromScale = network.getScale();
+  var toScale = Math.max(1.15, fromScale);
+  var t0 = performance.now();
+  var DUR = 480;
+  if (focusRaf) cancelAnimationFrame(focusRaf);
+  var step = function(){
+    var p = Math.min(1, (performance.now() - t0) / DUR);
+    /* easeInOutCubic */
+    var e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    try {
+      network.moveTo({
+        position: {
+          x: from.x + (pos.x - from.x) * e,
+          y: from.y + (pos.y - from.y) * e
+        },
+        scale: fromScale + (toScale - fromScale) * e,
+        animation: false
+      });
+    } catch(_) {}
+    if (p < 1) focusRaf = requestAnimationFrame(step);
+    else focusRaf = null;
+  };
+  focusRaf = requestAnimationFrame(step);
+  /* 邻域高亮：被聚焦节点及一跳邻居加深描边，其余淡化——视线立刻收拢 */
+  try {
+    var nb = [nodeId].concat(network.getConnectedNodes(nodeId) || []);
+    var nbSet = {}; nb.forEach(function(id){ nbSet[id] = true; });
+    var all = nodes.get();
+    nodes.update(all.map(function(n){
+      if (n.id === nodeId) {
+        return { id: n.id, borderWidth: 4, color: Object.assign({}, n.color, { border: '#1F2329' }), opacity: 1 };
+      }
+      if (nbSet[n.id]) {
+        return { id: n.id, borderWidth: 3, opacity: 1 };
+      }
+      return { id: n.id, opacity: 0.38 };
+    }));
+    window.__focusHighlight = true;
+  } catch(_) {}
+}
+function clearFocusHighlight(){
+  if (!window.__focusHighlight || !nodes) return;
+  window.__focusHighlight = false;
+  try {
+    nodes.update(nodes.get().map(function(n){
+      return {
+        id: n.id,
+        opacity: 1,
+        borderWidth: (n.baseBorder === undefined ? 2 : n.baseBorder),
+        color: Object.assign({}, n.color, { border: '#ffffff' })
+      };
+    }));
+  } catch(_) {}
+}
+
+/* ── 进场动画（一个编排好的瞬间，而非到处散落的 hover 效果）──
+   调研做法：布局算完之后，把最终坐标作为动画目标，按层级 stagger 飞入。
+   这里不额外引入动画库：vis 的节点 x/y 就是目标，从中心缩放+淡入即可。
+   注意只做一次，且 durations 要短（400ms 内），否则用户会觉得卡。 */
+var entrancePlayed = false;
+function playEntrance(){
+  if (!network || !nodes || entrancePlayed) return;
+  entrancePlayed = true;
+  try {
+    var t0 = performance.now();
+    var DUR = 420;
+    var list = nodes.get();
+    if (!list.length) return;
+    /* 记录目标坐标（稳定后的位置即目标） */
+    var target = {};
+    list.forEach(function(n){ target[n.id] = { x: n.x, y: n.y }; });
+    /* 中心点：整图重心 */
+    var cx = 0, cy = 0;
+    list.forEach(function(n){ cx += (n.x||0); cy += (n.y||0); });
+    cx /= list.length; cy /= list.length;
+    /* 起始态：全部收拢到重心 */
+    nodes.update(list.map(function(n){
+      return { id: n.id, x: cx, y: cy, opacity: 0.15 };
+    }));
+    var tick = function(){
+      var p = Math.min(1, (performance.now() - t0) / DUR);
+      /* easeOutCubic */
+      var e = 1 - Math.pow(1 - p, 3);
+      nodes.update(list.map(function(n, i){
+        var t = target[n.id];
+        /* 按层级错峰：结构节点先到位，叶子稍后（最多 120ms 延迟） */
+        var delay = Math.min(0.35, (n.level || 0) * 0.12);
+        var ep = Math.max(0, (e - delay) / (1 - delay));
+        return {
+          id: n.id,
+          x: cx + (t.x - cx) * ep,
+          y: cy + (t.y - cy) * ep,
+          opacity: 0.15 + 0.85 * ep
+        };
+      }));
+      if (p < 1) requestAnimationFrame(tick);
+      else {
+        /* 收尾：恢复不透明 */
+        nodes.update(list.map(function(n){ return { id: n.id, opacity: undefined }; }));
+      }
+    };
+    requestAnimationFrame(tick);
+  } catch(_) {}
+}
 
 /* 渐进呈现（AntV G6 设计指引：先概览，再放大看细节）。
    只在「是否显示全部标签」发生翻转时批量更新 DataSet，避免 zoom 事件里反复写。 */
@@ -639,6 +846,8 @@ function mount(){
     network.once('stabilizationIterationsDone', function() {
       try { network.fit({ animation: false }); } catch(_) {}
       applyLabelVisibility();
+      applyLod();
+      playEntrance();
       /* 层级布局稳定后自动关闭物理：否则用户拖动节点，物理约束会把它拉回原位，
          表现就是"节点拖不动"。坐标型布局（radial/clustered）本就关物理，不受影响。 */
       try {
@@ -646,8 +855,17 @@ function mount(){
         if (lay && lay.enabled !== false) network.setOptions({ physics: { enabled: false } });
       } catch (_) {}
     });
-    /* 放大时自动补齐叶子标签，缩小时回收——渐进呈现，避免 74 个标签糊成一片 */
-    network.on('zoom', function() { applyLabelVisibility(); });
+    /* 放大时自动补齐叶子标签，缩小时回收——渐进呈现，避免 74 个标签糊成一片。
+       LOD 也在这里联动：必须节流，否则 zoom 每帧都会触发批量 DataSet 写入。 */
+    var lodRaf = null;
+    network.on('zoom', function() {
+      if (lodRaf) return;
+      lodRaf = requestAnimationFrame(function() {
+        lodRaf = null;
+        applyLabelVisibility();
+        applyLod();
+      });
+    });
     network.on('click', p => {
       if (connectMode && EMBED && !readOnlyMode) {
         if (p.nodes && p.nodes[0]) {
@@ -674,6 +892,9 @@ function mount(){
         selectNode(item.id);
       } else if (p.edges && p.edges[0] && EMBED) {
         selectEdge(p.edges[0]);
+      } else {
+        /* 点击空白处：清除聚焦时的邻域淡化，回到全局视野 */
+        clearFocusHighlight();
       }
     });
     network.on('doubleClick', p => {
@@ -843,6 +1064,17 @@ function mount(){
 }
 
 function selectNode(id){
+  /* 点节点时同步做邻域高亮（与树面板 focusNode 一致），让视线立刻收拢 */
+  if (network) { try {
+    var nb0 = [id].concat(network.getConnectedNodes(id) || []);
+    var set0 = {}; nb0.forEach(function(x){ set0[x] = true; });
+    nodes.update(nodes.get().map(function(n){
+      if (n.id === id) return { id: n.id, borderWidth: 4, color: Object.assign({}, n.color, { border: '#1F2329' }), opacity: 1 };
+      if (set0[n.id]) return { id: n.id, borderWidth: 3, opacity: 1 };
+      return { id: n.id, opacity: 0.38 };
+    }));
+    window.__focusHighlight = true;
+  } catch(_) {} }
   selectedId = id;
   if (!EMBED) {
     activeTab = 'detail';
