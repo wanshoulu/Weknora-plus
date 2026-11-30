@@ -265,6 +265,66 @@
         </label>
       </div>
 
+      <!-- 图分析：graph-builder GraphDisplayView 同款 6 类算法，纯前端本地计算 -->
+      <div class="graph-explorer__panel graph-explorer__analysis">
+        <div class="graph-explorer__panel-head">
+          <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.analysisTitle') }}</p>
+          <button
+            type="button"
+            class="graph-explorer__analysis-toggle"
+            @click="analysisOpen = !analysisOpen"
+          >
+            {{ analysisOpen ? t('knowledgeEditor.graphExplorer.analysisCollapse') : t('knowledgeEditor.graphExplorer.analysisExpand') }}
+            <t-icon :name="analysisOpen ? 'chevron-up' : 'chevron-down'" size="14px" />
+          </button>
+        </div>
+        <template v-if="analysisOpen">
+          <div class="graph-explorer__analysis-controls">
+            <t-select v-model="analysisType" size="small" class="graph-explorer__analysis-select">
+              <t-option value="centrality" :label="t('knowledgeEditor.graphExplorer.analysisCentrality')" />
+              <t-option value="communities" :label="t('knowledgeEditor.graphExplorer.analysisCommunities')" />
+              <t-option value="connected" :label="t('knowledgeEditor.graphExplorer.analysisConnected')" />
+              <t-option value="cycles" :label="t('knowledgeEditor.graphExplorer.analysisCycles')" />
+              <t-option value="kcore" :label="t('knowledgeEditor.graphExplorer.analysisKcore')" />
+              <t-option value="degree" :label="t('knowledgeEditor.graphExplorer.analysisDegree')" />
+            </t-select>
+            <t-button size="small" theme="primary" block @click="runAnalysis">
+              {{ t('knowledgeEditor.graphExplorer.analysisRun') }}
+            </t-button>
+          </div>
+          <template v-if="analysisResult">
+            <p class="graph-explorer__analysis-result-label">{{ analysisResult.label }}</p>
+            <template v-if="analysisResult.items.length">
+              <div
+                v-for="(item, i) in analysisResult.items"
+                :key="item.id"
+                class="graph-explorer__analysis-item"
+                :class="{ 'is-clickable': !!item.focusId }"
+                :title="item.extra || item.label"
+                @click="onAnalysisItemClick(item)"
+              >
+                <span class="graph-explorer__analysis-rank">{{ i + 1 }}.</span>
+                <span class="graph-explorer__analysis-name">{{ item.label }}</span>
+                <span class="graph-explorer__analysis-value">{{ item.value }}</span>
+              </div>
+            </template>
+            <p v-else class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.analysisNoResult') }}</p>
+            <details v-if="analysisResult.items.some(it => !!it.extra)" class="graph-explorer__analysis-more">
+              <summary>{{ t('knowledgeEditor.graphExplorer.analysisDetail') }}</summary>
+              <div
+                v-for="(item, i) in analysisResult.items.filter(it => !!it.extra).slice(0, 10)"
+                :key="'detail-' + i"
+                class="graph-explorer__analysis-more-row"
+              >
+                <span class="graph-explorer__analysis-more-name">{{ item.label }}</span>
+                <span>{{ item.extra }}</span>
+              </div>
+            </details>
+          </template>
+          <p v-else class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.analysisEmpty') }}</p>
+        </template>
+      </div>
+
       <!-- 打分（质检快照） -->
       <!-- 质量评分：graph-builder QualityPanel 同款分类打分
            （结构完整性/召回素材/语义描述/图连通性 四维度加权 + 总分 + 等级 + 建议 + 关键问题） -->
@@ -896,6 +956,14 @@ import {
   registerSessionBuild,
 } from '@/api/graph-builder/mock';
 import { useGraphCanvas } from './useGraphCanvas';
+import {
+  computeCentrality,
+  detectCommunities,
+  findConnectedComponents,
+  detectCycles,
+  kCoreDecomposition,
+  computeDegreeDistribution,
+} from './graphAnalysis';
 import DomainTreePanel from './DomainTreePanel.vue';
 import SceneListEditor from './SceneListEditor.vue';
 import AiReviewCard from './AiReviewCard.vue';
@@ -923,6 +991,106 @@ const selectedEdge = ref<{ id: string; type: string; source: string; target: str
 
 const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
 const nodeName = (id: string) => graphDoc.value?.nodes.find(n => n.id === id)?.name || id;
+
+/* ---------- 图分析（对齐 graph-builder：6 类图算法，纯本地计算） ---------- */
+type AnalysisKind = 'centrality' | 'communities' | 'connected' | 'cycles' | 'kcore' | 'degree';
+interface AnalysisItem {
+  id: string;
+  label: string;
+  value: string | number;
+  extra?: string;
+  /** 点击榜单项时定位到的节点（社区/连通分量/环取代表节点） */
+  focusId?: string;
+}
+const analysisOpen = ref(false);
+const analysisType = ref<AnalysisKind>('centrality');
+const analysisResult = ref<{ label: string; items: AnalysisItem[] } | null>(null);
+
+const runAnalysis = () => {
+  const doc = graphDoc.value;
+  if (!doc || !doc.nodes.length) {
+    analysisResult.value = null;
+    return;
+  }
+  const label = (id: string) => doc.nodes.find(n => n.id === id)?.name || id;
+  let result: { label: string; items: AnalysisItem[] };
+
+  if (analysisType.value === 'centrality') {
+    const r = computeCentrality(doc.nodes, doc.edges);
+    const items = Array.from(r.betweennessCentrality.entries())
+      .sort((a, b) => b[1] - a[1]).slice(0, 15)
+      .map(([id, bt]) => {
+        const deg = r.degreeCentrality.get(id) ?? 0;
+        const close = r.closenessCentrality.get(id) ?? 0;
+        return {
+          id, label: label(id), value: bt.toFixed(3), focusId: id,
+          extra: `度=${deg.toFixed(2)} 接近=${close.toFixed(3)} 介数=${bt.toFixed(3)}`,
+        };
+      });
+    result = { label: t('knowledgeEditor.graphExplorer.analysisResultCentrality'), items };
+  } else if (analysisType.value === 'communities') {
+    const r = detectCommunities(doc.nodes, doc.edges);
+    const items = r.communities.map(c => ({
+      id: `community-${c.communityId}`,
+      label: t('knowledgeEditor.graphExplorer.analysisCommunity', { n: c.communityId + 1 }),
+      value: c.size,
+      extra: c.nodeIds.map(label).join('、').slice(0, 60),
+      focusId: c.nodeIds[0],
+    }));
+    result = {
+      label: t('knowledgeEditor.graphExplorer.analysisResultCommunities', { n: r.count }) + ` · Q=${r.modularity.toFixed(3)}`,
+      items,
+    };
+  } else if (analysisType.value === 'connected') {
+    const r = findConnectedComponents(doc.nodes, doc.edges);
+    const items = r.components.map((c, i) => ({
+      id: `comp-${i}`,
+      label: t('knowledgeEditor.graphExplorer.analysisComponent', { n: i + 1 }),
+      value: c.size,
+      extra: c.nodeIds.map(label).join('、').slice(0, 60),
+      focusId: c.nodeIds[0],
+    }));
+    result = { label: t('knowledgeEditor.graphExplorer.analysisResultConnected', { n: r.count }), items };
+  } else if (analysisType.value === 'cycles') {
+    const r = detectCycles(doc.nodes, doc.edges);
+    const items = r.cycles.slice(0, 10).map((c, i) => ({
+      id: `cycle-${i}`,
+      label: t('knowledgeEditor.graphExplorer.analysisCycle', { n: i + 1 }),
+      value: c.length,
+      extra: c.map(label).join(' → '),
+      focusId: c[0],
+    }));
+    result = {
+      label: r.hasCycle
+        ? t('knowledgeEditor.graphExplorer.analysisResultCyclesFound', { n: r.cycles.length })
+        : t('knowledgeEditor.graphExplorer.analysisResultCyclesNone'),
+      items,
+    };
+  } else if (analysisType.value === 'kcore') {
+    const r = kCoreDecomposition(doc.nodes, doc.edges);
+    const items = Array.from(r.coreness.entries())
+      .sort((a, b) => b[1] - a[1]).slice(0, 15)
+      .map(([id, coreness]) => ({
+        id, label: label(id), value: coreness, focusId: id,
+        extra: `K-Core=${coreness}`,
+      }));
+    result = { label: t('knowledgeEditor.graphExplorer.analysisResultKcore', { n: r.maxCoreness }), items };
+  } else {
+    const r = computeDegreeDistribution(doc.nodes, doc.edges);
+    const items = r.nodes
+      .sort((a, b) => b.totalDegree - a.totalDegree).slice(0, 15)
+      .map(n => ({
+        id: n.nodeId, label: label(n.nodeId), value: n.totalDegree, focusId: n.nodeId,
+        extra: `入度=${n.inDegree} 出度=${n.outDegree}`,
+      }));
+    result = { label: t('knowledgeEditor.graphExplorer.analysisResultDegree', { n: r.averageDegree.toFixed(2) }), items };
+  }
+  analysisResult.value = result;
+};
+
+const onAnalysisItemClick = (item: AnalysisItem) => {
+  if (item.focusId) focusNode(item.focusId);
+};
 
 /* ---------- 节点编辑（编辑模式下的属性面板） ---------- */
 interface EditingNode {
@@ -3141,6 +3309,85 @@ onUnmounted(() => {
   color: var(--td-text-color-secondary);
 }
 /* 评分面板（graph-builder QualityPanel 同款结构） */
+/* 图分析面板（graph-builder 同款 6 类算法榜单） */
+.graph-explorer__analysis-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--td-text-color-placeholder);
+  font-size: 11px;
+  cursor: pointer;
+  &:hover { color: var(--td-brand-color); }
+}
+.graph-explorer__analysis-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.graph-explorer__analysis-select { width: 100%; }
+.graph-explorer__analysis-result-label {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--td-text-color-secondary);
+  line-height: 1.5;
+}
+.graph-explorer__analysis-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 11px;
+  border-bottom: 1px dashed var(--td-component-stroke);
+  &.is-clickable {
+    cursor: pointer;
+    &:hover .graph-explorer__analysis-name { color: var(--td-brand-color); }
+  }
+}
+.graph-explorer__analysis-rank {
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__analysis-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-explorer__analysis-value {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--td-brand-color);
+}
+.graph-explorer__analysis-more {
+  margin-top: 6px;
+  summary {
+    font-size: 11px;
+    color: var(--td-text-color-placeholder);
+    cursor: pointer;
+  }
+}
+.graph-explorer__analysis-more-row {
+  display: flex;
+  gap: 4px;
+  padding: 2px 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--td-text-color-placeholder);
+  border-bottom: 1px dashed var(--td-component-stroke);
+  overflow-wrap: anywhere;
+}
+.graph-explorer__analysis-more-name {
+  flex-shrink: 0;
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+}
 .graph-explorer__score-head {
   display: flex;
   align-items: center;
