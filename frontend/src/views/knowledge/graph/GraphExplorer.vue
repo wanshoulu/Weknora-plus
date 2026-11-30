@@ -458,8 +458,12 @@
           </div>
         </template>
         <template v-else>
-          <p v-if="selectedNode.description" class="graph-explorer__detail-desc">{{ selectedNode.description }}</p>
+          <p v-if="selectedNode.description" class="graph-explorer__detail-desc" :class="{ 'is-clamped': descClamped && !descExpanded }" @click="descExpanded = !descExpanded" :title="descExpanded ? t('knowledgeEditor.graphExplorer.descCollapse') : t('knowledgeEditor.graphExplorer.descExpand')">{{ selectedNode.description }}</p>
           <!-- schema 字段全量展示（label 化，tags 数组逐条；AI 建议内联到字段下） -->
+          <div v-if="browseScenes !== null" class="graph-explorer__detail-props graph-explorer__detail-props--scenes">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailScenes') }}</p>
+            <SceneView :model-value="browseScenes" />
+          </div>
           <div v-if="browseFieldRows.length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
             <template v-for="row in browseFieldRows" :key="row.key">
@@ -529,7 +533,8 @@
               <span class="graph-explorer__neighbor-type">{{ nb.edgeType }}</span>
             </button>
           </div>
-          <div v-if="nodePropEntries(selectedNode).length" class="graph-explorer__detail-props">
+          <!-- props 兜底表：仅当无 schema 字段定义时才用裸 key 展示（有 schema 时与上方字段表重复） -->
+          <div v-if="!browseFieldRows.length && nodePropEntries(selectedNode).length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
             <dl class="graph-explorer__props-table">
               <template v-for="[key, value] in nodePropEntries(selectedNode)" :key="key">
@@ -850,6 +855,7 @@ import { useGraphCanvas } from './useGraphCanvas';
 import DomainTreePanel from './DomainTreePanel.vue';
 import SceneListEditor from './SceneListEditor.vue';
 import AiReviewCard from './AiReviewCard.vue';
+import SceneView from './SceneView.vue';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
 const { t, te } = useI18n();
@@ -2123,22 +2129,34 @@ const browseEdgeRows = computed<Array<{ key: string; label: string; value: strin
 });
 
 /** 浏览模式字段表：schema label 化的全部非空字段（tags 数组转顿号串） */
+/** 浏览态字段行。展示原则（对齐 graph-builder：schema 驱动、一字段一展示、无重复）：
+ *  - description 已在面板顶部整段展示，不再进属性表（去掉"同一内容显示两遍"）
+ *  - name/title 已在头部展示，跳过
+ *  - scenes 用 SceneView 结构化卡片渲染，不进文本行 */
 const browseFieldRows = computed<Array<{ key: string; label: string; value: string }>>(() => {
   const se = selectedNode.value;
   if (!se) return [];
   const fields = nodeSchemaFields.value[se.type || ''] ?? [];
   const out: Array<{ key: string; label: string; value: string }> = [];
   for (const f of fields) {
-    let v: unknown;
-    if (f.key === 'name' || f.key === 'title') v = se.name;
-    else if (f.key === 'description') v = se.description;
-    else v = (se.props || {})[f.key];
+    if (f.key === 'description' || f.key === 'name' || f.key === 'title' || f.key === 'scenes') continue;
+    const v = (se.props || {})[f.key];
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
     const text = Array.isArray(v) ? v.join('、') : (typeof v === 'object' ? JSON.stringify(v) : String(v));
     out.push({ key: f.key, label: f.label || f.key, value: text });
   }
   return out;
 });
+/** 浏览态 scenes 原始值（SceneView 结构化渲染） */
+const browseScenes = computed(() => {
+  const se = selectedNode.value;
+  if (!se) return null;
+  const v = (se.props || {})['scenes'];
+  return v == null || v === '' ? null : v;
+});
+/** 长描述默认 4 行截断，点击展开/收起（信息完整展示，不丢内容） */
+const descExpanded = ref(false);
+const descClamped = computed(() => (selectedNode.value?.description || '').length > 160);
 
 const nodeNeighbors = (id: string): Array<{ id: string; name: string; edgeType: string; direction: 'in' | 'out' }> => {
   const out: Array<{ id: string; name: string; edgeType: string; direction: 'in' | 'out' }> = [];
@@ -3340,6 +3358,24 @@ onUnmounted(() => {
   font-size: 12px;
   color: var(--td-text-color-secondary);
   line-height: 1.5;
+  &.is-clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    cursor: pointer;
+    position: relative;
+    &::after {
+      content: '… 展开全文';
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      background: var(--td-bg-color-container);
+      color: var(--td-brand-color);
+      font-size: 11px;
+      padding-left: 12px;
+    }
+  }
 }
 
 .graph-explorer__edit-field {
@@ -3366,6 +3402,9 @@ onUnmounted(() => {
   margin-top: 10px;
   border-top: 1px dashed var(--td-component-stroke);
   padding-top: 8px;
+}
+.graph-explorer__detail-props--scenes {
+  min-width: 0;
 }
 .graph-explorer__detail-props-title {
   margin: 0 0 6px;
