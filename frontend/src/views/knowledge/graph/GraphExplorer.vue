@@ -261,22 +261,93 @@
       </div>
 
       <!-- 打分（质检快照） -->
+      <!-- 质量评分：graph-builder QualityPanel 同款分类打分
+           （结构完整性/召回素材/语义描述/图连通性 四维度加权 + 总分 + 等级 + 建议 + 关键问题） -->
       <div class="graph-explorer__panel">
-        <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.scoreTitle') }}</p>
-        <div v-if="sidebarScore" class="graph-explorer__score">
-          <span class="graph-explorer__score-value" :class="sidebarScoreClass">{{ sidebarScore.score ?? '-' }}</span>
-          <span class="graph-explorer__score-grade" :class="sidebarScoreClass">{{ sidebarScore.grade || '-' }}</span>
+        <div class="graph-explorer__panel-head">
+          <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.scoreTitle') }}</p>
+          <t-button
+            size="small"
+            variant="text"
+            :loading="sidebarScoreLoading"
+            @click="loadSidebarScore"
+          >
+            <template #icon><t-icon name="refresh" /></template>
+            {{ sidebarScore ? t('knowledgeEditor.graphExplorer.scoreRescan') : t('knowledgeEditor.graphExplorer.scoreLoad') }}
+          </t-button>
         </div>
-        <p v-else class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.scoreEmpty') }}</p>
-        <t-button
-          v-if="!sidebarScore"
-          size="small"
-          variant="outline"
-          :loading="sidebarScoreLoading"
-          @click="loadSidebarScore"
-        >
-          {{ t('knowledgeEditor.graphExplorer.scoreLoad') }}
-        </t-button>
+        <template v-if="sidebarScore">
+          <!-- 总分 + 等级 + 阻断标记 -->
+          <div class="graph-explorer__score-head">
+            <span
+              class="graph-explorer__score-ring"
+              :style="{ color: gradeColor, borderColor: gradeColor, background: gradeColor + '14' }"
+            >{{ sidebarScore.overall === null || sidebarScore.overall === undefined ? '—' : sidebarScore.overall }}</span>
+            <div class="graph-explorer__score-meta">
+              <span class="graph-explorer__score-grade" :style="{ color: gradeColor }">
+                {{ sidebarScore.grade || '-' }} · {{ gradeLabel }}
+              </span>
+              <t-tag
+                v-if="sidebarScore.blocking"
+                size="small"
+                theme="danger"
+                variant="light"
+                class="graph-explorer__score-blocking"
+              >
+                {{ t('knowledgeEditor.graphExplorer.scoreBlocking') }}
+              </t-tag>
+              <span v-if="problemsCount" class="graph-explorer__score-issues">
+                {{ t('knowledgeEditor.graphExplorer.scoreIssueCount', { n: problemsCount }) }}
+              </span>
+            </div>
+          </div>
+          <!-- 分类维度条（结构完整性/召回素材/语义描述/图连通性） -->
+          <div class="graph-explorer__score-dims">
+            <div
+              v-for="dim in (sidebarScore.dimensions || [])"
+              :key="dim.key"
+              class="graph-explorer__score-dim"
+              :title="dim.skipped ? t('knowledgeEditor.graphExplorer.scoreDimSkipped') : (dim.name + ' · ' + (dim.score ?? 0) + '/100 · ' + t('knowledgeEditor.graphExplorer.scoreDimWeight', { w: dim.weight }))"
+            >
+              <div class="graph-explorer__score-dim-line">
+                <span class="graph-explorer__score-dim-name">{{ dim.name }}</span>
+                <span class="graph-explorer__score-dim-score" :style="{ color: dimColor(dim.score, dim.skipped) }">
+                  {{ dim.skipped ? t('knowledgeEditor.graphExplorer.scoreDimSkipped') : (dim.score ?? 0) }}
+                </span>
+              </div>
+              <div class="graph-explorer__score-dim-bar">
+                <div
+                  class="graph-explorer__score-dim-fill"
+                  :style="{
+                    width: (dim.skipped || dim.score === null ? 0 : dim.score) + '%',
+                    background: dimColor(dim.score, dim.skipped),
+                  }"
+                />
+              </div>
+            </div>
+          </div>
+          <!-- 改进建议（后端按维度生成，最多取 3 条） -->
+          <div v-if="(sidebarScore.advice || []).length" class="graph-explorer__score-advice">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.scoreAdvice') }}</p>
+            <p v-for="(ad, i) in (sidebarScore.advice || []).slice(0, 3)" :key="i" class="graph-explorer__score-advice-item">
+              {{ ad }}
+            </p>
+          </div>
+          <!-- 关键问题（errors 优先，最多 3 条） -->
+          <div v-if="topFindings.length" class="graph-explorer__score-findings">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.scoreFindings') }}</p>
+            <div v-for="(f, i) in topFindings" :key="i" class="graph-explorer__score-finding" :style="{ borderLeftColor: sevMeta(f.severity).color }">
+              <div class="graph-explorer__score-finding-head">
+                <span class="graph-explorer__score-finding-sev" :style="{ color: sevMeta(f.severity).color, background: sevMeta(f.severity).color + '14' }">
+                  {{ sevMeta(f.severity).label }}
+                </span>
+                <span class="graph-explorer__score-finding-title">{{ f.title || f.code }}</span>
+              </div>
+              <p v-if="f.message" class="graph-explorer__score-finding-msg">{{ f.message }}</p>
+            </div>
+          </div>
+        </template>
+        <p v-else-if="!sidebarScoreLoading" class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.scoreEmpty') }}</p>
       </div>
 
       <!-- 选中详情：节点（编辑/浏览）或边 -->
@@ -938,27 +1009,87 @@ const edgeTypeDistribution = computed(() => {
     .sort((a, b) => b.count - a.count);
 });
 
-const sidebarScore = ref<{ score?: number; grade?: string } | null>(null);
+/** 质检评分（对齐 graph-builder QualityPanel）：
+ *  总分 + 等级 + 分类维度（结构完整性/召回素材/语义描述/图连通性）+ 改进建议 + 关键问题。
+ *  后端 quality-scan 的 score.dimensions/advice 与 findings 全量下发，此前前端只取了一个总分。 */
+interface QualityDimension {
+  key: string;
+  name: string;
+  score: number | null;
+  weight: number;
+  issues: number;
+  skipped: boolean;
+}
+interface QualityFindingLite {
+  ruleId?: string;
+  code?: string;
+  title?: string;
+  severity?: string;
+  layer?: string;
+  message?: string;
+  suggestion?: string;
+}
+interface QualityScoreFull {
+  overall: number | null;
+  grade: string | null;
+  blocking?: boolean;
+  dimensions?: QualityDimension[];
+  advice?: string[];
+  rulesVersion?: string;
+}
+const sidebarScore = ref<QualityScoreFull | null>(null);
+const sidebarFindings = ref<QualityFindingLite[]>([]);
 const sidebarScoreLoading = ref(false);
-const sidebarScoreClass = computed(() => {
+const GRADE_LABELS: Record<string, string> = { A: '优秀', B: '良好', C: '合格', D: '偏弱', F: '不合格' };
+const gradeLabel = computed(() => GRADE_LABELS[sidebarScore.value?.grade ?? ''] ?? sidebarScore.value?.grade ?? '-');
+const gradeColor = computed(() => {
   const g = sidebarScore.value?.grade;
-  if (g === 'A' || g === 'B') return 'is-good';
-  if (g === 'C') return 'is-mid';
-  return g ? 'is-bad' : '';
+  if (g === 'A' || g === 'B') return '#2ba471';
+  if (g === 'C') return '#e37318';
+  return g ? '#d54941' : '#8C96A5';
 });
+/** 维度条颜色（graph-builder 同阈值：>=75 绿 / >=50 黄 / 其余红） */
+const dimColor = (score: number | null, skipped?: boolean) => {
+  const v = skipped || score === null ? 0 : score;
+  return v >= 75 ? '#2ba471' : v >= 50 ? '#e37318' : '#d54941';
+};
+/** 问题严重度 → 颜色/文案 */
+const sevMeta = (severity?: string) => {
+  if (severity === 'error') return { color: '#d54941', label: '错误' };
+  if (severity === 'warning') return { color: '#e37318', label: '警告' };
+  return { color: '#0052d9', label: '提示' };
+};
+/** 关键问题列表：errors 优先，最多展示 3 条 */
+const topFindings = computed(() => {
+  const rank = (sev?: string) => (sev === 'error' ? 0 : sev === 'warning' ? 1 : 2);
+  return [...sidebarFindings.value]
+    .sort((a, b) => rank(a.severity) - rank(b.severity))
+    .slice(0, 3);
+});
+const problemsCount = computed(() => sidebarFindings.value.length);
 
 const loadSidebarScore = async () => {
   if (!props.knowledgeBaseId || sidebarScoreLoading.value) return;
   sidebarScoreLoading.value = true;
   try {
-    const res = await httpPost<{ success?: boolean; data?: { score?: { score?: number; grade?: string } | null } }>(
+    const res = await httpPost<{
+      success?: boolean;
+      data?: {
+        score?: QualityScoreFull | null;
+        findings?: QualityFindingLite[];
+        totalFindings?: number;
+      } | null;
+    }>(
       `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/quality-scan`,
       {},
       { timeout: 120000 },
     );
-    sidebarScore.value = res?.data?.score ?? null;
+    const data = res?.data ?? null;
+    sidebarScore.value = data?.score ?? null;
+    sidebarFindings.value = data?.findings ?? [];
   } catch {
     sidebarScore.value = null;
+    sidebarFindings.value = [];
   } finally {
     sidebarScoreLoading.value = false;
   }
@@ -2794,24 +2925,118 @@ onUnmounted(() => {
 .graph-explorer__type-count {
   color: var(--td-text-color-secondary);
 }
-.graph-explorer__score {
+/* 评分面板（graph-builder QualityPanel 同款结构） */
+.graph-explorer__score-head {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
 }
-.graph-explorer__score-value {
-  font-size: var(--app-text-3xl);
-  font-weight: 600;
-  &.is-good { color: var(--td-success-color); }
-  &.is-mid { color: var(--td-warning-color); }
-  &.is-bad { color: var(--td-error-color); }
+.graph-explorer__score-ring {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border: 2px solid;
+  border-radius: var(--app-radius-md);
+  font-size: var(--app-text-2xl);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.graph-explorer__score-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 .graph-explorer__score-grade {
   font-size: var(--app-text-lg);
+  font-weight: 600;
+}
+.graph-explorer__score-blocking {
+  align-self: flex-start;
+}
+.graph-explorer__score-issues {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__score-dims {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.graph-explorer__score-dim-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--app-text-xs);
+}
+.graph-explorer__score-dim-name {
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__score-dim-score {
+  font-weight: 600;
+}
+.graph-explorer__score-dim-bar {
+  margin-top: 3px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--td-bg-color-secondarycontainer);
+  overflow: hidden;
+}
+.graph-explorer__score-dim-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+.graph-explorer__score-advice {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--td-component-stroke);
+}
+.graph-explorer__score-advice-item {
+  margin: 4px 0 0;
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__score-findings {
+  margin-top: 10px;
+}
+.graph-explorer__score-finding {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-left: 3px solid;
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: 2px;
+}
+.graph-explorer__score-finding-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.graph-explorer__score-finding-sev {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 11px;
   font-weight: 500;
-  &.is-good { color: var(--td-success-color); }
-  &.is-mid { color: var(--td-warning-color); }
-  &.is-bad { color: var(--td-error-color); }
+}
+.graph-explorer__score-finding-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-primary);
+  overflow-wrap: anywhere;
+}
+.graph-explorer__score-finding-msg {
+  margin: 4px 0 0;
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+  color: var(--td-text-color-secondary);
+  overflow-wrap: anywhere;
 }
 .graph-explorer__detail-row {
   display: flex;
