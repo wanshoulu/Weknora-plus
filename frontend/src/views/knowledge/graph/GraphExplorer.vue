@@ -307,10 +307,10 @@
               v-for="dim in (sidebarScore.dimensions || [])"
               :key="dim.key"
               class="graph-explorer__score-dim"
-              :title="dim.skipped ? t('knowledgeEditor.graphExplorer.scoreDimSkipped') : (dim.name + ' · ' + (dim.score ?? 0) + '/100 · ' + t('knowledgeEditor.graphExplorer.scoreDimWeight', { w: dim.weight }))"
+              :title="dim.skipped ? t('knowledgeEditor.graphExplorer.scoreDimSkipped') : (dimLabel(dim) + ' · ' + (dim.score ?? 0) + '/100 · ' + t('knowledgeEditor.graphExplorer.scoreDimWeight', { w: dim.weight }))"
             >
               <div class="graph-explorer__score-dim-line">
-                <span class="graph-explorer__score-dim-name">{{ dim.name }}</span>
+                <span class="graph-explorer__score-dim-name">{{ dimLabel(dim) }}</span>
                 <span class="graph-explorer__score-dim-score" :style="{ color: dimColor(dim.score, dim.skipped) }">
                   {{ dim.skipped ? t('knowledgeEditor.graphExplorer.scoreDimSkipped') : (dim.score ?? 0) }}
                 </span>
@@ -1040,6 +1040,15 @@ interface QualityScoreFull {
 const sidebarScore = ref<QualityScoreFull | null>(null);
 const sidebarFindings = ref<QualityFindingLite[]>([]);
 const sidebarScoreLoading = ref(false);
+/** 维度展示名（业务口径固定四维度，不随上游措辞漂移）：
+ *  structure=结构完整性 / connectivity=图联通性 / recall=内容完整性 / semantic=语义充分性 */
+const DIM_LABELS: Record<string, string> = {
+  structure: '结构完整性',
+  connectivity: '图联通性',
+  recall: '内容完整性',
+  semantic: '语义充分性',
+};
+const dimLabel = (dim: QualityDimension) => DIM_LABELS[dim.key] ?? dim.name;
 const GRADE_LABELS: Record<string, string> = { A: '优秀', B: '良好', C: '合格', D: '偏弱', F: '不合格' };
 const gradeLabel = computed(() => GRADE_LABELS[sidebarScore.value?.grade ?? ''] ?? sidebarScore.value?.grade ?? '-');
 const gradeColor = computed(() => {
