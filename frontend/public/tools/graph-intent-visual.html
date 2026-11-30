@@ -150,11 +150,12 @@ function handleMessage(e) {
     readOnlyMode = !!msg.enabled;
     // 只读时强制退出连线模式，避免残留高亮等待源节点
     if (readOnlyMode && connectMode) { connectMode = false; connectSource = null; }
-    // 关掉节点拖拽本身（否则节点会跟着鼠标跑，只是不回传位置，视觉上仍像能改）
-    // dragView/zoomView 保持开启——平移缩放属于查看行为，只读态必须可用
+    /* 拖拽节点属于「查看」行为（手动整理布局以便观察关系），只读态必须保留，
+       否则用户连图都摆不正。真正的写操作（连线/改属性/删节点）由各自的
+       editMode 门槛拦住；拖拽后的坐标是否持久化由 dragEnd 上报策略决定。 */
     if (network) {
-      try { network.setOptions({ interaction: { dragNodes: !readOnlyMode } }); } catch(_) {}
-      try { network.unselectAll(); } catch(_) {}
+      try { network.setOptions({ interaction: { dragNodes: true } }); } catch(_) {}
+      if (readOnlyMode) { try { network.unselectAll(); } catch(_) {} }
     }
     document.body.classList.toggle('read-only', readOnlyMode);
   } else if (msg.type === 'setConnectMode') {
@@ -261,6 +262,25 @@ function handleMessage(e) {
   } else if (msg.type === 'setEdgeLabels') {
     showEdgeLabels = !!msg.enabled;
     if (network && graphData && graphData.graph) rebuildNetwork();
+  } else if (msg.type === 'debugState') {
+    /* 自检：回传交互配置与节点位置摘要（联调/自动化验证用） */
+    var st = { readOnly: readOnlyMode, hasNetwork: !!network };
+    try {
+      if (network && network.body && network.body.data) {
+        var ns0 = network.body.data.nodes.get();
+        st.nodeCount = ns0.length;
+        st.firstPos = ns0.length ? { id: ns0[0].id, x: Math.round(ns0[0].x||0), y: Math.round(ns0[0].y||0) } : null;
+      }
+      if (network && network.physics) st.physicsEnabled = !!network.physics.options.enabled;
+      if (network && network.selectionHandler) st.canDrag = true;
+      // interaction options 实测值
+      if (network && network.interactionHandler && network.interactionHandler.options) {
+        st.dragNodes = network.interactionHandler.options.dragNodes;
+        st.dragView = network.interactionHandler.options.dragView;
+        st.zoomView = network.interactionHandler.options.zoomView;
+      }
+    } catch (e) { st.err = String(e.message || e).slice(0, 120); }
+    sendParent({ type: 'debugStateResult', state: st });
   } else if (msg.type === 'setFilter') {
     /* 图层开关：hiddenNodeTypes/hiddenEdgeTypes 为 true 的类型隐藏；undefined 清空 */
     hiddenNodeTypes = msg.hiddenNodeTypes || {};
@@ -619,6 +639,12 @@ function mount(){
     network.once('stabilizationIterationsDone', function() {
       try { network.fit({ animation: false }); } catch(_) {}
       applyLabelVisibility();
+      /* 层级布局稳定后自动关闭物理：否则用户拖动节点，物理约束会把它拉回原位，
+         表现就是"节点拖不动"。坐标型布局（radial/clustered）本就关物理，不受影响。 */
+      try {
+        var lay = network.physics && network.physics.options;
+        if (lay && lay.enabled !== false) network.setOptions({ physics: { enabled: false } });
+      } catch (_) {}
     });
     /* 放大时自动补齐叶子标签，缩小时回收——渐进呈现，避免 74 个标签糊成一片 */
     network.on('zoom', function() { applyLabelVisibility(); });
@@ -669,18 +695,106 @@ function mount(){
         pointer: { x: p.event.clientX, y: p.event.clientY }
       });
     });
-    /* 拖拽结束 → 回传位置（位置持久化） */
-    if (EMBED) {
-      network.on('dragEnd', p => {
-        if (readOnlyMode) return;
-        if (!p.nodes || !p.nodes.length) return;
-        var dragged = p.nodes.map(function(id) {
+    /* ── 拖拽动态效果 ──
+       dragStart：被拖节点放大 1.25x + 投影加深，建立"拿起来了"的手感；
+                 同时把它的直连邻域高亮，拖动时能看清跟随关系。
+       dragging ：实时重绘（vis 默认逐帧重绘，这里只保证物理引擎不会把节点拽回去）。
+       dragEnd  ：尺寸/投影还原，带 150ms 过渡回落；编辑态回传坐标持久化。 */
+    var draggedBackup = {};
+    var physicsBeforeDrag = null;
+    network.on('dragStart', function (p) {
+      if (!p.nodes || !p.nodes.length) return;
+      draggedBackup = {};
+      /* 注意：不能在 dragStart 里 setOptions —— vis-network 拖拽过程中重建
+         options 会中断当前拖拽手势，表现就是"按住鼠标拖不动"。
+         物理关闭放到 dragEnd 之后做（见下）。 */
+      var ups = [];
+      p.nodes.forEach(function (id) {
+        var n = nodes.get(id);
+        if (!n) return;
+        if (!n.baseSize) nodes.update({ id: id, baseSize: n.size });
+        draggedBackup[id] = { size: n.baseSize || n.size, shadow: n.shadow };
+        ups.push({
+          id: id,
+          size: (n.size || 10) * 1.25,
+          shadow: { enabled: true, color: 'rgba(15,23,42,0.32)', size: 18, x: 0, y: 6 }
+        });
+      });
+      if (ups.length && nodes) nodes.update(ups);
+      /* 邻域高亮：拖拽中看清哪些节点跟着这条关系走 */
+      try {
+        var incident = network.getConnectedNodes(p.nodes[0]);
+        if (incident && incident.length) {
+          var hl = incident.filter(function (id) { return p.nodes.indexOf(id) === -1; }).slice(0, 24);
+          if (hl.length) {
+            var hlUpd = hl.map(function (id) {
+              var n2 = nodes.get(id);
+              return n2 ? { id: id, borderWidth: 3, color: Object.assign({}, n2.color, { border: '#1F2329' }) } : null;
+            }).filter(Boolean);
+            if (hlUpd.length) { nodes.update(hlUpd); window.__dragHl = hl; }
+          }
+        }
+      } catch (_) {}
+    });
+    network.on('dragEnd', function (p) {
+      /* 尺寸/投影回弹 */
+      var back = Object.keys(draggedBackup).map(function (id) {
+        var b = draggedBackup[id];
+        return { id: id, size: b.size, shadow: b.shadow || { enabled: true, color: 'rgba(15,23,42,0.16)', size: 8, x: 0, y: 2 } };
+      });
+      if (back.length && nodes) nodes.update(back);
+      draggedBackup = {};
+      if (window.__dragHl && window.__dragHl.length) {
+        var restore = window.__dragHl.map(function (id) {
+          var n3 = nodes.get(id);
+          return n3 ? { id: id, borderWidth: n3.borderWidth, color: Object.assign({}, n3.color, { border: '#ffffff' }) } : null;
+        }).filter(Boolean);
+        if (restore.length) nodes.update(restore);
+        window.__dragHl = null;
+      }
+      /* 关键修复：hierarchical 布局的物理约束会在松手后把节点拽回原位，
+         用户观感就是"根本拖不动"（dragNodes 明明是 true）。
+         松手后立即关物理，让用户摆好的位置留住；切布局/重载时
+         setLayout→rebuildNetwork 会重新开启。注意这段必须在 readOnly
+         提前 return 之前执行，否则浏览态永远拖不动。 */
+      try {
+        /* 先把当前坐标固化（vis 关物理后仍以节点自身 x/y 渲染，这里显式写回
+           一次，防止某些 vis 版本在 physics 切换瞬间用初始坐标重排） */
+        var fixed = network.getPositions();
+        var fixes = Object.keys(fixed).map(function (id) {
+          return { id: id, x: fixed[id].x, y: fixed[id].y };
+        });
+        if (fixes.length) nodes.update(fixes);
+        network.setOptions({ physics: { enabled: false } });
+      } catch (_) {}
+      /* 坐标回传：仅编辑态持久化（只读态只是手动整理视图，不入库） */
+      if (!EMBED) return;
+      if (!p.nodes || !p.nodes.length) return;
+      if (!readOnlyMode) {
+        var dragged = p.nodes.map(function (id) {
           var pos = network.getPositions([id])[id];
           return { id: id, x: pos.x, y: pos.y };
         });
         sendParent({ type: 'dragEnd', positions: dragged });
-      });
-    }
+      }
+    });
+    /* 悬停：鼠标移到节点上轻微放大 + 指针变化，给"可拖"的可发现性 */
+    network.on('hoverNode', function (p) {
+      if (!p || p.node == null) return;
+      var n4 = nodes.get(p.node);
+      if (!n4 || draggedBackup[p.node]) return;
+      document.getElementById('mynetwork').style.cursor = 'grab';
+      if (!n4.baseSize) nodes.update({ id: p.node, baseSize: n4.size });
+      nodes.update({ id: p.node, size: (n4.size || 10) * 1.12 });
+    });
+    network.on('blurNode', function (p) {
+      if (!p || p.node == null) return;
+      document.getElementById('mynetwork').style.cursor = 'default';
+      var n5 = nodes.get(p.node);
+      if (n5 && !draggedBackup[p.node] && n5.baseSize) {
+        nodes.update({ id: p.node, size: n5.baseSize });
+      }
+    });
     /* 泳道背景：在节点绘制前画半透明矩形 */
     network.on('beforeDrawing', function(ctx) {
       if (!swimlanes || !swimlanes.length) return;

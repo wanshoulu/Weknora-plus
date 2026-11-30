@@ -1830,6 +1830,9 @@ export default {
       layoutClustered: 'Clustered by type',
       searchPlaceholder: 'Search nodes',
       fitView: 'Fit view',
+      relayoutTip: 'Re-layout (discard manual positions)',
+      relayoutDone: 'Re-laid out with the current algorithm',
+
       readonlyTip: 'Read-only preview; update via Build Graph',
       editToggle: 'Edit',
       editOffTip: 'Enable canvas editing (drag nodes / connect)',

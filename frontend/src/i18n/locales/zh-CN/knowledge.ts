@@ -1215,6 +1215,8 @@ export default {
       layoutClustered: '分组归类',
       searchPlaceholder: '搜索节点',
       fitView: '适配画布',
+      relayoutTip: '重排布局（丢弃手动拖拽位置）',
+      relayoutDone: '已按当前布局算法重排',
       readonlyTip: '只读预览，可在「构建图谱」里更新',
       editToggle: '编辑',
       editOffTip: '开启画布编辑（拖拽节点 / 连线）',

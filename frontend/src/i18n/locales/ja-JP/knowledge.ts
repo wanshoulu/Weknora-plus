@@ -394,6 +394,8 @@ export default {
       layoutRadial: '放射状',
       layoutClustered: 'タイプ別グループ',
       searchPlaceholder: 'Search nodes',
+      relayoutTip: 'Re-layout (discard manual positions)',
+      relayoutDone: 'Re-laid out with the current algorithm',
       fitView: 'Fit view',
       readonlyTip: 'Read-only preview; update via Build Graph',
       editToggle: 'Edit',

@@ -25,6 +25,11 @@
           <template #icon><t-icon name="fullscreen-2" /></template>
         </t-button>
       </t-tooltip>
+      <t-tooltip :content="t('knowledgeEditor.graphExplorer.relayoutTip')">
+        <t-button variant="text" size="small" @click="relayout">
+          <template #icon><t-icon name="chart-bubble" /></template>
+        </t-button>
+      </t-tooltip>
       <span class="graph-explorer__stat">
         {{ t('knowledgeEditor.graphExplorer.statNodes', { n: nodeCount }) }}
         ·
@@ -1473,6 +1478,10 @@ const toCanvasPayload = (doc: GraphDocument) => {
         /* 渐进呈现（G6 设计指引：先概览、再放大看细节）：
            默认只显示结构节点标签，叶子标签在放大到一定比例后由画布自动补上；
            fullLabel 始终保留，供搜索、详情、放大显示使用。 */
+        /* 保存过的手动布局位置：重载后还原，不然用户整理的布局一次刷新就没了 */
+        ...(((n as any).x !== undefined && (n as any).y !== undefined)
+          ? { x: Number((n as any).x), y: Number((n as any).y) }
+          : {}),
         label: level <= 2 ? name : '',
         font: {
           color: '#334155', size: level === 0 ? 17 : level === 1 ? 15 : 13,
@@ -1601,6 +1610,18 @@ onCanvasMessage(msg => {
     selectedNode.value = { id, name, type: 'other', description: '', props: {} };
     dirty.value = true;
   } else if (msg.type === 'dragEnd') {
+    // 拖拽后把坐标落到本地文档：保存草稿时随节点带出，重开图仍保持整理后的布局
+    const positions = (msg.positions as Array<{ id?: string; x?: number; y?: number }> | undefined) ?? [];
+    if (positions.length && graphDoc.value) {
+      const map = new Map(positions.map(p => [String(p.id ?? ''), p]));
+      for (const n of graphDoc.value.nodes) {
+        const p = map.get(n.id);
+        if (p && typeof p.x === 'number' && typeof p.y === 'number') {
+          (n as unknown as { x?: number; y?: number }).x = p.x;
+          (n as unknown as { x?: number; y?: number }).y = p.y;
+        }
+      }
+    }
     // 拖拽等画布变动只标脏（保存按钮高亮），不逐条记账
     dirty.value = true;
   } else if (msg.type === 'graphError') {
@@ -1776,6 +1797,16 @@ const computeClusteredPositions = (): Array<{ id: string; x: number; y: number }
 };
 
 const fit = () => post({ type: 'fitView' });
+
+/** 重排布局：丢弃手动拖拽坐标，按当前布局算法从头计算并重新启用物理 */
+const relayout = () => {
+  for (const n of graphDoc.value?.nodes ?? []) {
+    delete (n as unknown as { x?: number }).x;
+    delete (n as unknown as { y?: number }).y;
+  }
+  if (graphDoc.value) sendGraph(graphDoc.value);
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.relayoutDone'));
+};
 
 /* ---------- 显示内容开关（graph-builder 同款：右侧统计面板一体化过滤） ---------- */
 const hiddenNodeTypes = ref<Record<string, boolean>>({});

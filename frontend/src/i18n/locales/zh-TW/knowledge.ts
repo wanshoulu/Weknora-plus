@@ -396,6 +396,9 @@ export default {
       layoutClustered: '分組歸類',
       searchPlaceholder: 'Search nodes',
       fitView: 'Fit view',
+      relayoutTip: '重排佈局（捨棄手動拖曳位置）',
+      relayoutDone: '已按當前佈局演算法重排',
+
       readonlyTip: 'Read-only preview; update via Build Graph',
       editToggle: 'Edit',
       editOffTip: 'Enable canvas editing (drag nodes / connect)',
