@@ -4329,17 +4329,44 @@ onUnmounted(() => {
   &:focus { border-bottom-color: var(--td-brand-color); }
 }
 /* ===== 表单式字段块（对齐 graph-builder PropertyPanel BlockField：label 上、值下）===== */
+/* 输入控件：antd bordered=false 风格（白底无框，hover/focus 细边框）——对齐 graph-builder 实测截图 */
+.graph-explorer__field-block :deep(.t-input),
+.graph-explorer__field-block :deep(.t-textarea__inner),
+.graph-explorer__field-block :deep(.t-select) {
+  border-radius: 4px;
+}
+.graph-explorer__field-block :deep(.t-input) {
+  background: transparent;
+  border-color: transparent;
+  padding-left: 6px;
+  padding-right: 6px;
+  &:hover { border-color: var(--td-component-stroke); }
+  &:focus-within,
+  &.t-is-focused {
+    border-color: var(--td-brand-color);
+    background: var(--td-bg-color-container);
+  }
+}
+.graph-explorer__field-block :deep(.t-textarea__inner) {
+  background: transparent;
+  border-color: transparent;
+  padding: 3px 6px;
+  &:hover { border-color: var(--td-component-stroke); }
+  &:focus {
+    border-color: var(--td-brand-color);
+    background: var(--td-bg-color-container);
+  }
+}
 .graph-explorer__field-block {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   min-width: 0;
   &:last-child { margin-bottom: 0; }
 }
 .graph-explorer__field-block-label {
-  margin: 0 0 3px;
+  margin: 0 0 2px;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 18px;
   color: var(--td-text-color-primary);
-  font-weight: 500;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -4367,11 +4394,6 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   word-break: break-word;
-  padding: 4px 7px;
-  border-radius: 3px;
-  background: var(--td-bg-color-secondarycontainer, rgba(0, 0, 0, 0.02));
-  border: 1px solid var(--td-component-stroke);
-  min-height: 24px;
 }
 .graph-explorer__field-value--text {
   display: block;
@@ -4381,12 +4403,9 @@ onUnmounted(() => {
 .graph-explorer__field-value.is-empty {
   color: var(--td-text-color-placeholder);
   font-style: italic;
-  background: transparent;
-  border-style: dashed;
 }
 .graph-explorer__field-block--updated .graph-explorer__field-value {
   color: var(--td-brand-color);
-  border-color: var(--td-brand-color);
 }
 .graph-explorer__field-block--updated .graph-explorer__field-block-label::after {
   content: '· AI';
@@ -4395,7 +4414,7 @@ onUnmounted(() => {
   color: var(--td-brand-color);
   font-weight: 400;
 }
-/* tags 列表：每条独立彩色标签块（graph-builder antd Tag 同款视觉） */
+/* tags 列表：每条独立标签片（graph-builder antd Tag 同款视觉） */
 .graph-explorer__tag-list {
   display: flex;
   flex-wrap: wrap;
