@@ -569,21 +569,52 @@
                 {{ t('knowledgeEditor.graphExplorer.aiGroupNoIssues') }}
               </div>
               <template v-for="row in group.rows" :key="row.key">
-                <!-- 表单式字段块：label 上、值下（graph-builder BlockField 同款） -->
+                <!-- 可编辑字段块（graph-builder BlockField 同款：每个字段就是输入控件，直接改） -->
                 <div class="graph-explorer__field-block" :class="{ 'is-empty': row.empty, 'graph-explorer__field-block--updated': aiUpdatedFields.has(row.key) }">
                   <p class="graph-explorer__field-block-label">
                     {{ row.label }}<em v-if="row.required" class="graph-explorer__field-required">*</em>
                     <span v-if="row.type === 'reference'" class="graph-explorer__field-ref-badge">卡片</span>
                   </p>
-                  <!-- tags：每条独立彩色标签块（graph-builder TagsInput 同款） -->
-                  <div v-if="row.type === 'tags' && !row.empty" class="graph-explorer__tag-list">
-                    <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item">{{ tg }}</span>
+                  <!-- tags：可增删标签编辑器（graph-builder TagsInput 同款：×删除、输入回车添加） -->
+                  <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
+                    <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
+                      {{ tg }}
+                      <button type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)" :title="t('knowledgeEditor.graphExplorer.tagRemoveTip')">✕</button>
+                    </span>
+                    <input
+                      class="graph-explorer__tag-input"
+                      :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')"
+                      @keydown.enter.prevent="onTagAdd(row.key, $event)"
+                    />
                   </div>
-                  <!-- 多行文本（textarea 语义）：值块化展示 -->
-                  <div v-else-if="row.type === 'multiline' && !row.empty" class="graph-explorer__field-value graph-explorer__field-value--text">{{ row.value }}</div>
-                  <!-- 空值占位：可见的未填提示（graph-builder 必填红 * + 空 Input 同语义） -->
-                  <div v-else-if="row.empty" class="graph-explorer__field-value is-empty">{{ row.value }}</div>
-                  <div v-else class="graph-explorer__field-value">{{ row.value }}</div>
+                  <!-- 枚举字段：下拉选择（graph-builder BlockField select 同款） -->
+                  <t-select
+                    v-else-if="row.type === 'enum' && fieldOptionsOf(row.key).length"
+                    :value="rawFieldValue(row.key) ?? undefined"
+                    :options="fieldOptionsOf(row.key).map(o => ({ label: o, value: o }))"
+                    size="small"
+                    clearable
+                    :placeholder="row.label"
+                    @change="(v: unknown) => onFieldEdit(row.key, String(v ?? ''))"
+                  />
+                  <!-- 多行文本：change 即静默保存（defer 不弹提示） -->
+                  <t-textarea
+                    v-else-if="row.type === 'multiline'"
+                    :value="rawFieldValue(row.key)"
+                    size="small"
+                    :autosize="{ minRows: 2, maxRows: 8 }"
+                    :placeholder="row.label"
+                    @change="(v: string) => onFieldEdit(row.key, v, { defer: true })"
+                  />
+                  <!-- 普通字段：单行输入，回车/失焦保存 -->
+                  <t-input
+                    v-else
+                    :value="rawFieldValue(row.key)"
+                    size="small"
+                    :placeholder="row.empty ? row.label : ''"
+                    @change="(v: string) => onFieldEdit(row.key, v, { defer: true })"
+                    @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
+                  />
                 </div>
                 <!-- 该字段的 AI 审核建议内联卡片（分组审核结果 + 全局审核结果，按 field 匹配） -->
                 <AiReviewCard
@@ -608,7 +639,7 @@
               </template>
             </div>
           </details>
-          <!-- 无分组模板时兜底平铺（表单式字段块，与分组内一致） -->
+          <!-- 无分组模板时兜底平铺（可编辑控件，与分组内一致） -->
           <div v-if="!browseFieldGroups.length && browseFieldRows.length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
             <template v-for="row in browseFieldRows" :key="row.key">
@@ -616,11 +647,29 @@
                 <p class="graph-explorer__field-block-label">
                   {{ row.label }}<em v-if="row.required" class="graph-explorer__field-required">*</em>
                 </p>
-                <div v-if="row.type === 'tags' && !row.empty" class="graph-explorer__tag-list">
-                  <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item">{{ tg }}</span>
+                <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
+                  <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
+                    {{ tg }}
+                    <button type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)">✕</button>
+                  </span>
+                  <input class="graph-explorer__tag-input" :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')" @keydown.enter.prevent="onTagAdd(row.key, $event)" />
                 </div>
-                <div v-else-if="row.empty" class="graph-explorer__field-value is-empty">{{ row.value }}</div>
-                <div v-else class="graph-explorer__field-value">{{ row.value }}</div>
+                <t-textarea
+                  v-else-if="row.type === 'multiline'"
+                  :value="rawFieldValue(row.key)"
+                  size="small"
+                  :autosize="{ minRows: 2, maxRows: 8 }"
+                  :placeholder="row.label"
+                  @change="(v: string) => onFieldEdit(row.key, v, { defer: true })"
+                />
+                <t-input
+                  v-else
+                  :value="rawFieldValue(row.key)"
+                  size="small"
+                  :placeholder="row.empty ? row.label : ''"
+                  @change="(v: string) => onFieldEdit(row.key, v, { defer: true })"
+                  @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
+                />
               </div>
             </template>
           </div>
@@ -761,16 +810,27 @@
           </div>
         </template>
         <template v-else>
-          <!-- 浏览模式：边 schema 字段展示（空值也列出；表单式字段块） -->
+          <!-- 浏览模式：边 schema 字段（可编辑控件，graph-builder 同款） -->
           <div v-if="browseEdgeRows.length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
             <div v-for="row in browseEdgeRows" :key="row.key" class="graph-explorer__field-block" :class="{ 'is-empty': row.empty }">
               <p class="graph-explorer__field-block-label">{{ row.label }}</p>
-              <div v-if="row.type === 'tags' && !row.empty" class="graph-explorer__tag-list">
-                <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item">{{ tg }}</span>
-              </div>
-              <div v-else-if="row.empty" class="graph-explorer__field-value is-empty">{{ row.value }}</div>
-              <div v-else class="graph-explorer__field-value">{{ row.value }}</div>
+              <t-textarea
+                v-if="row.type === 'multiline'"
+                :value="rawEdgeFieldValue(row.key)"
+                size="small"
+                :autosize="{ minRows: 2, maxRows: 6 }"
+                :placeholder="row.label"
+                @change="(v: string) => onEdgeFieldEdit(row.key, v, { defer: true })"
+              />
+              <t-input
+                v-else
+                :value="rawEdgeFieldValue(row.key)"
+                size="small"
+                :placeholder="row.empty ? row.label : ''"
+                @change="(v: string) => onEdgeFieldEdit(row.key, v, { defer: true })"
+                @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
+              />
             </div>
           </div>
           <!-- 边的原始数据折叠块 -->
@@ -1471,6 +1531,69 @@ const groupReviewItemsFor = (groupKey: string, fieldKey: string): AiReviewItem[]
   const grp = (aiGroupItems.value[groupKey] ?? []).filter(it => (it.payload?.field || it.payload?.fieldLabel) === fieldKey);
   const global = aiReviewItems.value.filter(it => (it.payload?.field || it.payload?.fieldLabel) === fieldKey && !grp.some(g => g.id === it.id));
   return [...grp, ...global];
+};
+/** ===== 浏览态内联编辑（graph-builder BlockField：每个字段就是输入控件，直接改）===== */
+/** 字段原始值（未格式化，供输入控件绑定） */
+const rawFieldValue = (key: string): string => {
+  const se = selectedNode.value;
+  const v = (se?.props || {})[key];
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.join(',');
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+};
+/** 枚举字段的可选项 */
+const fieldOptionsOf = (key: string): string[] => {
+  const se = selectedNode.value;
+  const f = (nodeSchemaFields.value[se?.type || ''] ?? []).find(x => x.key === key);
+  return f?.options ?? [];
+};
+/** 字段编辑落库：写本地 graphDoc + 推画布 + 静默保存草稿（不弹窗，不打断） */
+const onFieldEdit = async (key: string, value: string, opts?: { defer?: boolean }) => {
+  const se = selectedNode.value;
+  if (!se) return;
+  const old = rawFieldValue(key);
+  if (old === value) return; // 无变化不触发保存
+  // 字段类型归一：tags/数组字段存回数组，对象字段尝试 JSON
+  const f = (nodeSchemaFields.value[se.type || ''] ?? []).find(x => x.key === key);
+  let stored: unknown = value;
+  if (f?.type === 'tags') {
+    stored = value.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
+  } else if (value.startsWith('{') || value.startsWith('[')) {
+    try { stored = JSON.parse(value); } catch { /* 保持字符串 */ }
+  }
+  const source = graphDoc.value?.nodes.find(n => n.id === se.id);
+  if (!source) return;
+  source.props = { ...(source.props || {}), [key]: stored };
+  pushNodeToCanvas(se.id, { props: source.props });
+  dirty.value = true;
+  // 静默保存（与 AI 采纳同一条持久化路径；defer 用于输入过程中的变更，也落但不提示）
+  try {
+    if (graphDoc.value && graphDoc.value.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, {
+        nodes: toPlain(graphDoc.value.nodes),
+        edges: toPlain(graphDoc.value.edges),
+      });
+      dirty.value = false;
+    }
+  } catch (e) {
+    console.error('[GraphExplorer] field edit silent save failed:', e);
+  }
+  if (!opts?.defer) MessagePlugin.success(t('knowledgeEditor.graphExplorer.fieldEditSaved'));
+};
+/** tags 增删（graph-builder TagsInput 同款） */
+const removeTag = (key: string, tag: string) => {
+  const cur = tagListOf(key);
+  onFieldEdit(key, cur.filter(x => x !== tag).join(','));
+};
+const onTagAdd = (key: string, ev: Event) => {
+  const inp = ev.target as HTMLInputElement;
+  const v = (inp.value || '').trim();
+  if (!v) return;
+  const cur = tagListOf(key);
+  if (cur.includes(v)) { inp.value = ''; return; }
+  onFieldEdit(key, [...cur, v].join(','));
+  inp.value = '';
 };
 /** 字段类型查询（浏览态 tags 渲染用） */
 const fieldTypeOf = (key: string) => {
@@ -2554,6 +2677,34 @@ const setEdgeFieldValue = (field: SchemaField, raw: string) => {
   const local = graphDoc.value?.edges.find(e => e.id === se.id);
   if (local) (local as any).props = props;
   dirty.value = true;
+};
+/** ===== 浏览态边字段内联编辑（与节点 onFieldEdit 同一条静默保存路径）===== */
+const rawEdgeFieldValue = (key: string): string => {
+  const se = selectedEdge.value;
+  const v = (se?.props || {})[key];
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.join(',');
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+};
+const onEdgeFieldEdit = async (key: string, value: string, opts?: { defer?: boolean }) => {
+  const se = selectedEdge.value;
+  if (!se) return;
+  if (rawEdgeFieldValue(key) === value) return;
+  const f = (edgeSchemaFields.value[se.type] ?? []).find(x => x.key === key);
+  setEdgeFieldValue(f ?? { key, label: key, type: 'string' }, value);
+  try {
+    if (graphDoc.value && graphDoc.value.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, {
+        nodes: toPlain(graphDoc.value.nodes),
+        edges: toPlain(graphDoc.value.edges),
+      });
+      dirty.value = false;
+    }
+  } catch (e) {
+    console.error('[GraphExplorer] edge field edit silent save failed:', e);
+  }
+  if (!opts?.defer) MessagePlugin.success(t('knowledgeEditor.graphExplorer.fieldEditSaved'));
 };
 /** 浏览模式边字段表（空值也列出，便于发现未填字段） */
 const browseEdgeRows = computed<Array<{ key: string; label: string; value: string; empty: boolean; type: string }>>(() => {
@@ -4140,6 +4291,42 @@ onUnmounted(() => {
 }
 @keyframes graph-explorer-spin {
   to { transform: rotate(360deg); }
+}
+/* tags 可编辑标签器（graph-builder TagsInput 同款：每条可删 + 输入回车添加） */
+.graph-explorer__tag-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.graph-explorer__tag-item--editable {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.graph-explorer__tag-remove {
+  border: 0;
+  background: transparent;
+  color: var(--td-text-color-placeholder);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 1px;
+  border-radius: 2px;
+  &:hover { color: var(--td-error-color); background: var(--td-bg-color-secondarycontainer); }
+}
+.graph-explorer__tag-input {
+  flex: 1 1 90px;
+  min-width: 80px;
+  border: 0;
+  border-bottom: 1px dashed var(--td-component-stroke);
+  background: transparent;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 1px 2px;
+  color: var(--td-text-color-primary);
+  outline: none;
+  &:focus { border-bottom-color: var(--td-brand-color); }
 }
 /* ===== 表单式字段块（对齐 graph-builder PropertyPanel BlockField：label 上、值下）===== */
 .graph-explorer__field-block {
