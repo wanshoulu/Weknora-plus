@@ -146,7 +146,7 @@ export function layoutFruchterman(nodes: LayoutNode[], edges: LayoutEdge[], opts
   const n = nodes.length;
   if (n === 0) return nodes;
   void opts?.width; void opts?.height;
-  const area = (opts?.width || 0) * (opts?.height || 0) || Math.max(1, n) * 200 * 200;
+  const area = (opts?.width || 0) * (opts?.height || 0) || Math.max(1, n) * 110 * 110;
   const k = Math.sqrt(area / n);
   const iterations = opts?.iterations ?? Math.max(120, Math.min(400, Math.round(60000 / Math.sqrt(n))));
   // 初始位置：已有坐标沿用（布局稳定不跳变）；缺失者环形兜底（确定性，无随机数）
