@@ -541,15 +541,33 @@
             <SceneView :model-value="browseScenes" />
           </div>
           <!-- 阶段分组详情（对齐 graph-builder PropertyPanel：antd Collapse 分组 +
-               表单式字段垂直堆叠——label 在上、值/标签块在下，逐字段间隔分明） -->
+               表单式字段垂直堆叠——label 在上、值/标签块在下，逐字段间隔分明；
+               每组标题行右侧有「AI辅助审核」按钮，只审该组字段） -->
           <details
             v-for="group in browseFieldGroups"
             :key="group.title"
             class="graph-explorer__detail-group"
-            open
+            :open="aiGroupRan.has(group.title) || undefined"
           >
-            <summary class="graph-explorer__detail-group-title">{{ group.title }}<span class="graph-explorer__detail-group-count">{{ group.rows.length }}</span></summary>
+            <summary class="graph-explorer__detail-group-title">
+              {{ group.title }}<span class="graph-explorer__detail-group-count">{{ group.rows.length }}</span>
+              <button
+                type="button"
+                class="graph-explorer__group-ai-btn"
+                :class="{ 'is-running': aiGroupRunning.has(group.title) }"
+                :disabled="aiGroupRunning.has(group.title)"
+                @click.stop.prevent="runGroupReview(group.title, group.rows.filter(r => r.key !== '__scenes_ref').map(r => r.key))"
+              >
+                <span class="graph-explorer__group-ai-icon">💡</span>
+                <span v-if="aiGroupRunning.has(group.title)" class="graph-explorer__group-ai-spinner"></span>
+                <span v-else class="graph-explorer__group-ai-text">{{ t('knowledgeEditor.graphExplorer.aiGroupReview') }}</span>
+              </button>
+            </summary>
             <div class="graph-explorer__detail-props">
+              <!-- 本组审核无建议时的绿色横幅（graph-builder「未发现需要修改的问题」同款） -->
+              <div v-if="aiGroupRan.has(group.title) && !(aiGroupItems[group.title]?.length)" class="graph-explorer__ai-clean">
+                {{ t('knowledgeEditor.graphExplorer.aiGroupNoIssues') }}
+              </div>
               <template v-for="row in group.rows" :key="row.key">
                 <!-- 表单式字段块：label 上、值下（graph-builder BlockField 同款） -->
                 <div class="graph-explorer__field-block" :class="{ 'is-empty': row.empty, 'graph-explorer__field-block--updated': aiUpdatedFields.has(row.key) }">
@@ -567,14 +585,25 @@
                   <div v-else-if="row.empty" class="graph-explorer__field-value is-empty">{{ row.value }}</div>
                   <div v-else class="graph-explorer__field-value">{{ row.value }}</div>
                 </div>
-                <!-- 该字段的 AI 审核建议内联卡片 -->
+                <!-- 该字段的 AI 审核建议内联卡片（分组审核结果 + 全局审核结果，按 field 匹配） -->
                 <AiReviewCard
-                  v-for="(item, i) in aiReviewItems.filter(it => (it.payload?.field || it.payload?.fieldLabel) === row.key)"
+                  v-for="(item, i) in groupReviewItemsFor(group.title, row.key)"
                   :key="row.key + '-' + i"
                   :item="item"
-                  :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+                  :decision="aiDecisions[aiIndexOf(item)]"
                   @apply="applyAiSuggestionThenSave(item)"
-                  @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+                  @dismiss="dismissAiItem(aiIndexOf(item))"
+                />
+              </template>
+              <!-- 本组审核中不属于任何已展示字段的建议（AI 返回 field 与组字段不对齐时的兜底，不丢内容） -->
+              <template v-if="(aiGroupItems[group.title] ?? []).some(it => !group.rows.some(r => r.key === (it.payload?.field || it.payload?.fieldLabel)))">
+                <AiReviewCard
+                  v-for="(item, i) in (aiGroupItems[group.title] ?? []).filter(it => !group.rows.some(r => r.key === (it.payload?.field || it.payload?.fieldLabel)))"
+                  :key="'grp-other-' + group.title + '-' + i"
+                  :item="item"
+                  :decision="aiDecisions[aiIndexOf(item)]"
+                  @apply="applyAiSuggestionThenSave(item)"
+                  @dismiss="dismissAiItem(aiIndexOf(item))"
                 />
               </template>
             </div>
@@ -1377,6 +1406,72 @@ const aiDecisions = ref<Record<number, AiDecision>>({});
 const aiRanOnce = ref(false);
 /** 采纳后已更新的字段 key（浏览态详情行高亮"刚被 AI 更新"） */
 const aiUpdatedFields = ref<Set<string>>(new Set());
+/** ===== 分组级 AI 审核（graph-builder PropertyPanel「AI辅助审核编辑」同款）===== */
+/** 正在审核的分组 key 集合（按钮 loading 态） */
+const aiGroupRunning = ref<Set<string>>(new Set());
+/** 分组 → 该组字段的审核建议（内联渲染在对应字段下方） */
+const aiGroupItems = ref<Record<string, AiReviewItem[]>>({});
+/** 分组 → 是否已审核过（控制组内"未发现问题"绿条） */
+const aiGroupRan = ref<Set<string>>(new Set());
+/** 分组审核入口：只审该组的字段（graph-builder handleNodeReview 同款请求） */
+const runGroupReview = async (groupKey: string, fieldKeys: string[]) => {
+  const se = selectedNode.value;
+  if (!se || aiGroupRunning.value.has(groupKey)) return;
+  aiGroupRunning.value = new Set(aiGroupRunning.value).add(groupKey);
+  try {
+    const source = graphDoc.value?.nodes.find(n => n.id === se.id);
+    const res = await httpPost<{ success?: boolean; data?: { items?: AiReviewItem[] } }>(
+      `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/node-review`,
+      {
+        element: {
+          kind: 'node',
+          id: se.id,
+          data: {
+            name: se.name,
+            description: se.description,
+            ...(se.props ?? {}),
+            ...(source?.type ? { type: source.type } : {}),
+          },
+        },
+        groupKey,
+        fields: fieldKeys,
+      },
+      { timeout: 190000 },
+    );
+    const items = (res?.data?.items ?? []).map((raw: AiReviewItem) => ({ id: raw.id, payload: raw.payload ?? {} }));
+    // 合并保留已决策的条目（graph-builder 按 field 合并已决策项）
+    const prevItems = aiGroupItems.value[groupKey] ?? [];
+    const decidedByField = new Map<string, AiReviewItem>();
+    prevItems.forEach((it) => {
+      if (aiDecisions.value[aiIndexOf(it)] !== undefined) decidedByField.set(it.payload?.field || '', it);
+    });
+    const merged = items.map((n) => {
+      const d = decidedByField.get(n.payload?.field || '');
+      return d ? d : n;
+    });
+    aiGroupItems.value = { ...aiGroupItems.value, [groupKey]: merged };
+    aiGroupRan.value = new Set(aiGroupRan.value).add(groupKey);
+    if (!items.length) MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiGroupClean'));
+    else MessagePlugin.info(t('knowledgeEditor.graphExplorer.aiGroupFound', { n: items.length }));
+  } catch (err) {
+    MessagePlugin.error((err as { message?: string })?.message || t('knowledgeEditor.graphExplorer.aiReviewFailed'));
+  } finally {
+    const s = new Set(aiGroupRunning.value);
+    s.delete(groupKey);
+    aiGroupRunning.value = s;
+  }
+};
+/** 全局条目索引（决策 map 的 key 用数组下标，跨列表保持一致） */
+const aiIndexOf = (it: AiReviewItem) => {
+  const all = [...aiReviewItems.value, ...Object.values(aiGroupItems.value).flat()];
+  return all.indexOf(it);
+};
+/** 某分组某字段的内联建议：分组审核结果优先，全局审核结果补充（按 id 去重） */
+const groupReviewItemsFor = (groupKey: string, fieldKey: string): AiReviewItem[] => {
+  const grp = (aiGroupItems.value[groupKey] ?? []).filter(it => (it.payload?.field || it.payload?.fieldLabel) === fieldKey);
+  const global = aiReviewItems.value.filter(it => (it.payload?.field || it.payload?.fieldLabel) === fieldKey && !grp.some(g => g.id === it.id));
+  return [...grp, ...global];
+};
 /** 字段类型查询（浏览态 tags 渲染用） */
 const fieldTypeOf = (key: string) => {
   const se = selectedNode.value;
@@ -1847,6 +1942,8 @@ onCanvasMessage(msg => {
       aiDecisions.value = {};
       aiUpdatedFields.value = new Set();
       aiRanOnce.value = false;
+      aiGroupItems.value = {};
+      aiGroupRan.value = new Set();
     }
     const data = msg.nodeData as { id: string; label?: string; nodeType?: string; title?: string };
     const source = graphDoc.value?.nodes.find(n => n.id === data.id);
@@ -2555,6 +2652,8 @@ const resetAiReviewState = () => {
   aiDecisions.value = {};
   aiUpdatedFields.value = new Set();
   aiRanOnce.value = false;
+  aiGroupItems.value = {};
+  aiGroupRan.value = new Set();
 };
 
 const focusNode = (nodeId: string) => {
@@ -4007,6 +4106,40 @@ onUnmounted(() => {
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--td-text-color-secondary);
+}
+/* 分组标题行右侧「AI辅助审核」按钮（graph-builder BulbOutlined 同款交互） */
+.graph-explorer__group-ai-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--td-brand-color);
+  background: var(--td-brand-color-light, rgba(0, 82, 217, 0.06));
+  border: 1px solid var(--td-brand-color);
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.12s ease;
+  &:hover { opacity: 0.82; }
+  &:disabled { cursor: default; opacity: 0.65; }
+}
+.graph-explorer__group-ai-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+.graph-explorer__group-ai-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--td-brand-color);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: graph-explorer-spin 0.7s linear infinite;
+}
+@keyframes graph-explorer-spin {
+  to { transform: rotate(360deg); }
 }
 /* ===== 表单式字段块（对齐 graph-builder PropertyPanel BlockField：label 上、值下）===== */
 .graph-explorer__field-block {
