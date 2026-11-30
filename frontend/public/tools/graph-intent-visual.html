@@ -319,6 +319,22 @@ function handleMessage(e) {
         st.xRange = xs.length ? [Math.round(Math.min.apply(null, xs)), Math.round(Math.max.apply(null, xs))] : null;
         st.yRange = ys.length ? [Math.round(Math.min.apply(null, ys)), Math.round(Math.max.apply(null, ys))] : null;
         st.scale = Math.round(network.getScale() * 100) / 100;
+        /* 重叠度量：圆心距 < 两节点半径之和即视为重叠（视觉遮挡的判据）。
+           avoidOverlap 生效时这个数字应接近 0；作为 E2E 避让效果的量化证据。 */
+        var nds = network.body.data.nodes.get();
+        var radius = {}; nds.forEach(function(n){ radius[String(n.id)] = Number(n.baseSize || n.size || 8); });
+        var overlap = 0, minGap = 1e9;
+        for (var ia = 0; ia < keys.length; ia++) {
+          for (var ib = ia + 1; ib < keys.length; ib++) {
+            var a = posAll[keys[ia]], b = posAll[keys[ib]];
+            var d = Math.hypot(a.x - b.x, a.y - b.y);
+            var gap = d - (radius[String(keys[ia])] + radius[String(keys[ib])]);
+            if (gap < 0) overlap++;
+            if (gap < minGap) minGap = gap;
+          }
+        }
+        st.overlapPairs = overlap;
+        st.minGap = Math.round(minGap);
         st.viewPos = (function(){ var v = network.getViewPosition(); return { x: Math.round(v.x), y: Math.round(v.y) }; })();
         /* 供 E2E 定位一个枢纽节点做真实鼠标拖拽（不靠猜测屏幕坐标） */
         var hub = null;
@@ -430,11 +446,18 @@ function handleMessage(e) {
     }
     highlightBackup={nodes:[],edges:[]};
   } else if (msg.type === 'getPositions') {
-    /* 获取所有节点当前位置（拖拽位置持久化用） */
-    if (nodes) {
-      var positions = [];
-      nodes.forEach(function(n) { positions.push({ id: n.id, x: n.x || 0, y: n.y || 0 }); });
+    /* 获取所有节点实时位置：优先读 network（物理运行时 DataSet 的 x/y 可能未
+       实时写回），确保 E2E 读到的是避让后的真实坐标。 */
+    if (network) {
+      var pNow = network.getPositions();
+      var positions = Object.keys(pNow).map(function(id){
+        return { id: id, x: pNow[id].x, y: pNow[id].y };
+      });
       sendParent({ type: 'positionsData', positions: positions });
+    } else if (nodes) {
+      var positions2 = [];
+      nodes.forEach(function(n) { positions2.push({ id: n.id, x: n.x || 0, y: n.y || 0 }); });
+      sendParent({ type: 'positionsData', positions: positions2 });
     }
   } else if (msg.type === 'exportImage') {
     /* 导出当前画布为 PNG 图片 */
@@ -628,17 +651,17 @@ function drawMinimap(force){
   el.dataset.mapBounds = [minX, minY, spanX, spanY, offX, offY, sc].join(',');
 }
 
-/* ── 拖拽联动：一跳弹性跟随 + 二跳弱跟随 ──
-   vis 官方物理文档只提供全局 solver/springConstant，没有"拖拽时只让邻居跟随"
-   的开关；直接全局开物理会让整图重排（用户会失去空间记忆）。这里按 G6
-   Focus+Context 的思路做局部弹簧：拖点位移 Δ，一跳走 0.52Δ，二跳走 0.18Δ，
-   rAF 内指数缓动；松手后邻居停在新的位置并随 dragEnd 一起落库。 */
-var dragLink = null, dragLinkRaf = null;
+/* ── 拖拽联动：交给物理引擎做真实避让，这里只做视觉高亮 ──
+   vis 官方 InteractionHandler 在 dragStart/dragging/dragEnd 时会把被拖节点临时
+   设为 fixed，并 emit("startSimulation") 重启物理模拟。只要物理引擎保持 enabled，
+   forceAtlas2Based 的 avoidOverlap 就会把重叠的邻居实时推开、整图动态收敛——
+   这才是"拖一个点、图谱跟着调整、避免遮挡重叠"的正确机制。
+   旧实现用固定比例（一跳 0.52Δ、二跳 0.18Δ）手动 moveNode 平移邻居：邻居之间
+   依旧会互相重叠，还和物理引擎抢 DataSet 坐标写入，已废弃。 */
+var dragLink = null;
 function startDragLink(id){
   stopDragLink();
-  if (!network || !nodes || !edges) return;
-  var p0 = network.getPositions([id])[id];
-  if (!p0) return;
+  if (!network || !edges) return;
   var one = network.getConnectedNodes(id) || [];
   var oneSet = {}; one.forEach(function(x){ oneSet[x] = true; });
   var two = [];
@@ -647,15 +670,8 @@ function startDragLink(id){
       if (m !== id && !oneSet[m] && two.indexOf(m) < 0) two.push(m);
     });
   });
-  var pos = network.getPositions();
-  var items = [];
-  one.slice(0, 30).forEach(function(n){
-    if (pos[n]) items.push({ id: n, ox: pos[n].x, oy: pos[n].y, f: 0.52 });
-  });
-  two.slice(0, 40).forEach(function(n){
-    if (pos[n]) items.push({ id: n, ox: pos[n].x, oy: pos[n].y, f: 0.18 });
-  });
-  if (!items.length) return;
+  /* 计数只用于自检/验证：真实避让由物理引擎完成，不再手动搬动邻居坐标 */
+  window.__dragLinkCount = one.length + two.length;
   var backup = [];
   edges.get().forEach(function(e){
     if (e.from !== id && e.to !== id) return;
@@ -667,42 +683,18 @@ function startDragLink(id){
         width: Math.min(3, (b.width || 1.2) + 1.1) };
     }));
   }
-  dragLink = { id: id, origin: { x: p0.x, y: p0.y }, items: items,
-    cur: {}, edgeBackup: backup };
-  items.forEach(function(it){ dragLink.cur[it.id] = { x: it.ox, y: it.oy }; });
-  window.__dragLinkCount = items.length;
-  tickDragLink();
+  dragLink = { id: id, edgeBackup: backup };
 }
-function tickDragLink(){
-  dragLinkRaf = null;
-  if (!dragLink || !network) return;
-  var p = network.getPositions([dragLink.id])[dragLink.id];
-  if (!p) { dragLinkRaf = requestAnimationFrame(tickDragLink); return; }
-  var dx = p.x - dragLink.origin.x, dy = p.y - dragLink.origin.y;
-  dragLink.items.forEach(function(it){
-    var c = dragLink.cur[it.id];
-    c.x += (it.ox + dx * it.f - c.x) * 0.16;
-    c.y += (it.oy + dy * it.f - c.y) * 0.16;
-    network.moveNode(it.id, c.x, c.y);
-  });
-  dragLinkRaf = requestAnimationFrame(tickDragLink);
-}
-/** 松手：停动画、还原边色，返回被联动节点的新坐标（供父页落库） */
+/** 松手：还原边色高亮。节点坐标由物理引擎收敛决定，落库在 dragEnd 统一取全图 */
 function finishDragLink(){
   if (!dragLink) return [];
-  if (dragLinkRaf) { cancelAnimationFrame(dragLinkRaf); dragLinkRaf = null; }
-  var out = [];
-  dragLink.items.forEach(function(it){
-    var c = dragLink.cur[it.id];
-    if (Math.abs(c.x - it.ox) + Math.abs(c.y - it.oy) > 1) out.push({ id: it.id, x: c.x, y: c.y });
-  });
   var backup = dragLink.edgeBackup;
   if (backup.length && edges) {
     edges.update(backup.map(function(b){ return { id: b.id, color: b.color, width: b.width }; }));
   }
   dragLink = null;
   window.__dragLinkCount = 0;
-  return out;
+  return [];
 }
 function stopDragLink(){ finishDragLink(); }
 document.getElementById('minimap').addEventListener('click', function(ev){
@@ -1094,11 +1086,10 @@ function mount(){
         applyLod();
         playEntrance();
       });
-      /* 坐标固化后再关物理：否则用户拖动节点会被物理约束拉回原位。 */
-      try {
-        var lay = network.physics && network.physics.options;
-        if (lay && lay.enabled !== false) network.setOptions({ physics: { enabled: false } });
-      } catch (_) {}
+      /* 物理保持常开：拖拽一个节点时，forceAtlas2Based + avoidOverlap 会让
+         邻居实时被推开、整图动态收敛——这正是"拖一点、全图跟着避让不重叠"的
+         机制。早期为了"拖了能留住位置"在这里关物理，代价是邻居只能按比例平移，
+         彼此依旧重叠。稳定后引擎能量趋于 0，静止时不会持续抖动。 */
     });
     /* 放大时自动补齐叶子标签，缩小时回收——渐进呈现，避免 74 个标签糊成一片。
        LOD 也在这里联动：必须节流，否则 zoom 每帧都会触发批量 DataSet 写入。 */
@@ -1201,13 +1192,12 @@ function mount(){
           }
         }
       } catch (_) {}
-      /* 局部弹簧：一跳/二跳邻居跟着这次拖拽走，边同步加深。 */
+      /* 边同步加深；邻居的真实避让由物理引擎完成，不手动搬坐标。 */
       try { startDragLink(p.nodes[0]); } catch (_) {}
     });
     network.on('dragEnd', function (p) {
-      /* 先停联动动画并取出邻居的新坐标，随后统一固化到 DataSet */
-      var linked = [];
-      try { linked = finishDragLink(); } catch (_) {}
+      /* 还原边色高亮。节点位置由物理引擎收敛决定。 */
+      try { finishDragLink(); } catch (_) {}
       /* 尺寸/投影回弹（保留父页下发的层级柔光，不回退成灰影） */
       var back = Object.keys(draggedBackup).map(function (id) {
         var b = draggedBackup[id];
@@ -1224,31 +1214,30 @@ function mount(){
         if (restore.length) nodes.update(restore);
         window.__dragHl = null;
       }
-      /* 关键修复：hierarchical 布局的物理约束会在松手后把节点拽回原位，
-         用户观感就是"根本拖不动"（dragNodes 明明是 true）。
-         松手后立即关物理，让用户摆好的位置留住；切布局/重载时
-         setLayout→rebuildNetwork 会重新开启。注意这段必须在 readOnly
-         提前 return 之前执行，否则浏览态永远拖不动。 */
-      try {
-        /* 先把当前坐标固化（vis 关物理后仍以节点自身 x/y 渲染，这里显式写回
-           一次，防止某些 vis 版本在 physics 切换瞬间用初始坐标重排） */
-        var fixed = network.getPositions();
-        var fixes = Object.keys(fixed).map(function (id) {
-          return { id: id, x: fixed[id].x, y: fixed[id].y };
-        });
-        if (fixes.length) nodes.update(fixes);
-        network.setOptions({ physics: { enabled: false } });
-      } catch (_) {}
-      /* 坐标回传：仅编辑态持久化（只读态只是手动整理视图，不入库） */
-      if (!EMBED) return;
-      if (!p.nodes || !p.nodes.length) return;
-      if (!readOnlyMode) {
-        var dragged = p.nodes.map(function (id) {
-          var pos = network.getPositions([id])[id];
-          return { id: id, x: pos.x, y: pos.y };
-        });
-        sendParent({ type: 'dragEnd', positions: dragged.concat(linked) });
+      /* 松手后不能再关物理：物理要在收敛窗口内把被推开的邻居稳定到不重叠的
+         新位置。用 rAF 计数而非 setTimeout（后台 tab 会冻结 setTimeout，导致
+         落库永远不执行——这是此前"静默保存不落库"事故的成因）。 */
+      var settleFrames = 0;
+      function settleAndCommit(){
+        settleFrames++;
+        /* 约 26 帧（~430ms）收敛窗口；期间物理持续运行、邻居继续避让。
+           编辑态则继续等到能量更低（~55 帧）再取最终坐标落库。 */
+        var need = (!EMBED || readOnlyMode) ? 26 : 55;
+        if (settleFrames < need) { requestAnimationFrame(settleAndCommit); return; }
+        try {
+          var pos = network.getPositions();
+          var ids = Object.keys(pos);
+          /* 固化全图坐标到 DataSet，保证下次以整理后布局起步 */
+          var fixes = ids.map(function (id) { return { id: id, x: pos[id].x, y: pos[id].y }; });
+          if (fixes.length) nodes.update(fixes);
+          /* 坐标回传：编辑态持久化。整图都参与了避让，必须回传全图坐标，
+             只回传被拖点会让其他节点的新位置在刷新后丢失。 */
+          if (EMBED && !readOnlyMode && p.nodes && p.nodes.length) {
+            sendParent({ type: 'dragEnd', positions: fixes });
+          }
+        } catch (_) {}
       }
+      requestAnimationFrame(settleAndCommit);
     });
     /* 悬停：鼠标移到节点上轻微放大 + 指针变化，给"可拖"的可发现性 */
     network.on('hoverNode', function (p) {
