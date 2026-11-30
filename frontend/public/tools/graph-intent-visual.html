@@ -7,11 +7,13 @@
 <!-- vis-network 9.x 样式由 JS 注入，无独立 CSS；原先引用的 cdnjs CSS 路径（dist/dist/）本就是 404 死链 -->
 <style>
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#ffffff;color:#1f2329;font-family:"Microsoft YaHei",Arial,sans-serif}#app{display:flex;width:100vw;height:100vh}#main{position:relative;flex:1;min-width:0}#mynetwork{width:100%;height:100%;background-color:#fafbfc;background-image:radial-gradient(#e3e8ef 1px,transparent 1px);background-size:22px 22px;border-right:1px solid #e7e9ec}#side{width:420px;background:#f7f8fa;border-left:1px solid #e7e9ec;display:flex;flex-direction:column}#topbar{position:absolute;top:12px;left:12px;right:440px;z-index:20;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}.panel{background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:auto}#stats{min-width:340px}#stats .title{font-weight:700;margin-bottom:8px;color:#1f2329}#stats .line{margin:4px 0;font-size:13px;color:#4b5563}#stats .mini{font-size:12px;color:#8c959e}#controls{display:grid;grid-template-columns:1fr;gap:8px;min-width:200px}label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}input[type=checkbox]{width:16px;height:16px}#searchWrap{position:absolute;top:12px;right:12px;z-index:20;display:flex;gap:8px}#search{background:#f7f8fa;border:1px solid #e7e9ec;color:#1f2329;padding:9px 12px;border-radius:8px;width:260px}.toolbtn{background:#f2f3f5;border:1px solid #e7e9ec;color:#1f2329;border-radius:8px;padding:8px 10px;cursor:pointer}.toolbtn:hover{border-color:#0f6fff}#sideHeader{padding:14px 16px;border-bottom:1px solid #e7e9ec;font-weight:700;color:#1f2329}#tabs{display:flex;border-bottom:1px solid #e7e9ec;background:#ffffff}.tab{flex:1;padding:10px;border:0;background:#ffffff;color:#8c959e;cursor:pointer;font-weight:700}.tab.active{color:#1f2329;background:#ffffff}#sideBody{overflow:auto;flex:1;padding:10px 10px 20px}.card{background:#ffffff;border:1px solid #e7e9ec;border-radius:8px;padding:10px 12px;margin-bottom:10px;cursor:pointer}.card:hover{border-color:#0f6fff}.card-title{font-weight:700;margin-bottom:6px;color:#1f2329}.card-meta{font-size:12px;color:#8c959e}.tag{display:inline-block;background:#e8f1ff;color:#0f6fff;border:1px solid #b8d4ff;padding:2px 8px;border-radius:4px;margin:2px;font-size:11px}.tag.action{background:#e6f9f1;color:#0d9d6c;border-color:#b3e8d2}.tag.scene{background:#fff5e6;color:#d97a00;border-color:#ffd9a3}.tag.hub{background:#f5edff;color:#7b3ff2;border-color:#ddb8ff}.tag.warn{background:#fff0e6;color:#e05c00;border-color:#ffc7a3}.empty{color:#8c959e;font-size:13px;padding:20px;text-align:center}.legend{position:absolute;bottom:12px;left:12px;z-index:20;background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;max-width:600px}.legend span{display:flex;align-items:center;gap:5px;font-size:12px;color:#4b5563}.legend .dot{width:10px;height:10px;border-radius:50%}
+#minimap{position:absolute;right:14px;bottom:14px;width:180px;height:120px;background:rgba(255,255,255,.94);border:1px solid #dfe4eb;border-radius:8px;box-shadow:0 6px 18px rgba(15,23,42,.08);z-index:15;cursor:crosshair}
+#minimapLabel{position:absolute;right:16px;bottom:138px;z-index:15;font-size:10px;color:#8c959e;letter-spacing:.04em;pointer-events:none}
 .detail-section{margin-top:12px;padding-top:10px;border-top:1px solid #e7e9ec}.detail-title{font-size:12px;font-weight:700;color:#0f6fff;margin-bottom:6px}.detail-row{display:flex;align-items:flex-start;padding:3px 0;font-size:12px}.detail-label{color:#8c959e;min-width:100px;flex-shrink:0}.detail-value{color:#1f2329;word-break:break-all}.detail-desc{font-size:12px;color:#4b5563;line-height:1.6;padding:6px 8px;background:#ffffff;border-radius:6px}.detail-tags{display:flex;flex-wrap:wrap;gap:4px}.detail-tags.scrollable{max-height:180px;overflow-y:auto;padding-right:4px}
 </style>
 </head>
 <body>
-<div id="app"><div id="main"><div id="topbar"><div id="stats" class="panel"></div><div id="controls" class="panel"><label><input type="checkbox" id="actionToggle"> 显示动作节点</label><label><input type="checkbox" id="sceneToggle"> 显示场景节点</label><label><input type="checkbox" id="labelToggle" checked> 显示深层标签</label><label><input type="checkbox" id="physicsToggle" checked> 启用物理排斥</label></div></div><div id="searchWrap"><input id="search" placeholder="搜索节点、动作、场景..."><button id="fitBtn" class="toolbtn">适配</button></div><div id="mynetwork"></div><div id="legend" class="legend"></div></div><div id="side"><div id="sideHeader">意图图谱 v0.5.22 分析</div><div id="tabs"><button class="tab active" data-tab="domains">业务域</button><button class="tab" data-tab="actions">动作</button><button class="tab" data-tab="hubs">语义枢纽</button><button class="tab" data-tab="detail">详情</button></div><div id="sideBody"></div></div></div>
+<div id="app"><div id="main"><div id="topbar"><div id="stats" class="panel"></div><div id="controls" class="panel"><label><input type="checkbox" id="actionToggle"> 显示动作节点</label><label><input type="checkbox" id="sceneToggle"> 显示场景节点</label><label><input type="checkbox" id="labelToggle" checked> 显示深层标签</label><label><input type="checkbox" id="physicsToggle" checked> 启用物理排斥</label></div></div><div id="searchWrap"><input id="search" placeholder="搜索节点、动作、场景..."><button id="fitBtn" class="toolbtn">适配</button></div><div id="mynetwork"></div><canvas id="minimap" width="180" height="120" title="点击小地图定位"></canvas><div id="minimapLabel">总览 · 点击定位</div><div id="legend" class="legend"></div></div><div id="side"><div id="sideHeader">意图图谱 v0.5.22 分析</div><div id="tabs"><button class="tab active" data-tab="domains">业务域</button><button class="tab" data-tab="actions">动作</button><button class="tab" data-tab="hubs">语义枢纽</button><button class="tab" data-tab="detail">详情</button></div><div id="sideBody"></div></div></div>
 <script>
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 const PARENT_ORIGIN = (() => {
@@ -76,6 +78,7 @@ if (EMBED) {
   document.getElementById('topbar').style.display = 'none';
   document.getElementById('searchWrap').style.display = 'none';
   document.getElementById('legend').style.display = 'none';
+  document.getElementById('minimapLabel').style.display = 'none';
   document.getElementById('mynetwork').style.borderRight = 'none';
   /* 背景交给 CSS：浅色点阵网格在 embed 模式下同样生效，不再用 JS 覆盖成纯白 */
   document.body.style.background = '#ffffff';
@@ -270,7 +273,22 @@ function handleMessage(e) {
     if (network && graphData && graphData.graph) rebuildNetwork();
   } else if (msg.type === 'debugState') {
     /* 自检：回传交互配置与节点位置摘要（联调/自动化验证用） */
-    var st = { readOnly: readOnlyMode, hasNetwork: !!network };
+    var st = { readOnly: readOnlyMode, hasNetwork: !!network,
+      dragLinkSupported: !!(network && typeof network.moveNode === 'function'),
+      clusterHubs: clusterHubs.length,
+      minimapVisible: !!(document.getElementById('minimap') && document.getElementById('minimap').dataset.mapBounds),
+      dragLinkedNodes: window.__dragLinkCount || 0,
+      lod: currentLod };
+    try {
+      if (network && network.body && network.body.data) {
+        var ec = {};
+        network.body.data.edges.get().forEach(function(e){
+          var c = e.color && (e.color.color || e.color);
+          if (c) ec[String(c)] = 1;
+        });
+        st.edgeColorCount = Object.keys(ec).length;
+      }
+    } catch (e0) {}
     try {
       if (network && network.body && network.body.data) {
         var ns0 = network.body.data.nodes.get();
@@ -302,6 +320,18 @@ function handleMessage(e) {
         st.yRange = ys.length ? [Math.round(Math.min.apply(null, ys)), Math.round(Math.max.apply(null, ys))] : null;
         st.scale = Math.round(network.getScale() * 100) / 100;
         st.viewPos = (function(){ var v = network.getViewPosition(); return { x: Math.round(v.x), y: Math.round(v.y) }; })();
+        /* 供 E2E 定位一个枢纽节点做真实鼠标拖拽（不靠猜测屏幕坐标） */
+        var hub = null;
+        keys.forEach(function(k){
+          var n = network.body.data.nodes.get(k) || {};
+          var deg = Number(n.degree || 0);
+          if (!hub || deg > hub.deg) hub = { deg: deg, id: k, x: posAll[k].x, y: posAll[k].y };
+        });
+        if (hub) {
+          var dom = network.canvasToDOM({ x: hub.x, y: hub.y });
+          st.hub = { id: hub.id, degree: hub.deg, x: Math.round(dom.x), y: Math.round(dom.y),
+            neighbors: (network.getConnectedNodes(hub.id) || []).slice(0, 30) };
+        }
       }
     } catch (e3) { st.posErr = String(e3.message || e3).slice(0, 100); }
     sendParent({ type: 'debugStateResult', state: st });
@@ -503,6 +533,187 @@ function graphItems(){
   return {ns, es};
 }
 
+/* ── 视觉场：枢纽同色柔光 + 小地图 ──
+   G6 设计指引讲"美是一种克制"：这里不再改节点坐标（上次空白事故的教训），
+   只在节点绘制之前铺一层极淡的同色径向场，让散落的叶节点在视觉上归堆。 */
+var clusterHubs = [];
+function rebuildClusterHubs(){
+  clusterHubs = [];
+  if (!nodes || !graphData || !graphData.graph) return;
+  var total = graphData.graph.nodes.length;
+  if (total > 300) return; /* 大图不画装饰场，保帧率 */
+  nodes.forEach(function(n){
+    var degree = Number(n.degree || 0);
+    if (degree < 4 || (n.level !== undefined && n.level > 2)) return;
+    var bg = (n.color && n.color.background) || '#0072B2';
+    clusterHubs.push({ id: n.id, color: bg, r: Math.min(190, 96 + degree * 2.2) });
+  });
+}
+function drawClusterFields(ctx){
+  if (!clusterHubs.length || !network) return;
+  var pos = network.getPositions();
+  ctx.save();
+  clusterHubs.forEach(function(h){
+    var p = pos[h.id];
+    if (!p) return;
+    var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, h.r);
+    g.addColorStop(0, hexToRgba(h.color, 0.10));
+    g.addColorStop(0.55, hexToRgba(h.color, 0.045));
+    g.addColorStop(1, hexToRgba(h.color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, h.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+var miniCtx = null, miniLast = 0;
+function drawMinimap(force){
+  var el = document.getElementById('minimap');
+  if (!el || !network || !nodes) return;
+  var now = Date.now();
+  if (!force && now - miniLast < 120) return;
+  miniLast = now;
+  if (!miniCtx) miniCtx = el.getContext('2d');
+  var ctx = miniCtx, W = el.width, H = el.height;
+  ctx.clearRect(0, 0, W, H);
+  var all = nodes.get();
+  if (!all.length) return;
+  var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  all.forEach(function(n){
+    if (typeof n.x !== 'number' || typeof n.y !== 'number') return;
+    minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x);
+    minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y);
+  });
+  if (!isFinite(minX)) return;
+  var pad = 12;
+  var spanX = Math.max(1, maxX - minX), spanY = Math.max(1, maxY - minY);
+  var sc = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanY);
+  var offX = (W - spanX * sc) / 2, offY = (H - spanY * sc) / 2;
+  var toX = function(x){ return (x - minX) * sc + offX; };
+  var toY = function(y){ return (y - minY) * sc + offY; };
+  var pos = network.getPositions();
+  try {
+    edges.forEach(function(e){
+      var a = pos[e.from], b = pos[e.to];
+      if (!a || !b) return;
+      ctx.strokeStyle = 'rgba(148,158,174,0.35)';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath(); ctx.moveTo(toX(a.x), toY(a.y)); ctx.lineTo(toX(b.x), toY(b.y)); ctx.stroke();
+    });
+  } catch(_) {}
+  all.forEach(function(n){
+    if (typeof n.x !== 'number') return;
+    var bg = (n.color && n.color.background) || '#56B4E9';
+    ctx.fillStyle = bg;
+    ctx.globalAlpha = (n.level >= 3) ? 0.65 : 1;
+    ctx.beginPath();
+    ctx.arc(toX(n.x), toY(n.y), (n.level >= 3) ? 1.3 : 2.3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  /* 视口框：中心+画布尺寸/缩放，是用户对"我现在看的是哪块"的唯一锚点 */
+  try {
+    var view = network.getViewPosition();
+    var container = document.getElementById('mynetwork');
+    var vw = container.clientWidth / Math.max(0.01, network.getScale());
+    var vh = container.clientHeight / Math.max(0.01, network.getScale());
+    var x0 = toX(view.x - vw / 2), y0 = toY(view.y - vh / 2);
+    var x1 = toX(view.x + vw / 2), y1 = toY(view.y + vh / 2);
+    ctx.strokeStyle = 'rgba(31,35,41,0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x0, y0, Math.max(3, x1 - x0), Math.max(3, y1 - y0));
+  } catch(_) {}
+  el.dataset.mapBounds = [minX, minY, spanX, spanY, offX, offY, sc].join(',');
+}
+
+/* ── 拖拽联动：一跳弹性跟随 + 二跳弱跟随 ──
+   vis 官方物理文档只提供全局 solver/springConstant，没有"拖拽时只让邻居跟随"
+   的开关；直接全局开物理会让整图重排（用户会失去空间记忆）。这里按 G6
+   Focus+Context 的思路做局部弹簧：拖点位移 Δ，一跳走 0.52Δ，二跳走 0.18Δ，
+   rAF 内指数缓动；松手后邻居停在新的位置并随 dragEnd 一起落库。 */
+var dragLink = null, dragLinkRaf = null;
+function startDragLink(id){
+  stopDragLink();
+  if (!network || !nodes || !edges) return;
+  var p0 = network.getPositions([id])[id];
+  if (!p0) return;
+  var one = network.getConnectedNodes(id) || [];
+  var oneSet = {}; one.forEach(function(x){ oneSet[x] = true; });
+  var two = [];
+  one.forEach(function(n){
+    (network.getConnectedNodes(n) || []).forEach(function(m){
+      if (m !== id && !oneSet[m] && two.indexOf(m) < 0) two.push(m);
+    });
+  });
+  var pos = network.getPositions();
+  var items = [];
+  one.slice(0, 30).forEach(function(n){
+    if (pos[n]) items.push({ id: n, ox: pos[n].x, oy: pos[n].y, f: 0.52 });
+  });
+  two.slice(0, 40).forEach(function(n){
+    if (pos[n]) items.push({ id: n, ox: pos[n].x, oy: pos[n].y, f: 0.18 });
+  });
+  if (!items.length) return;
+  var backup = [];
+  edges.get().forEach(function(e){
+    if (e.from !== id && e.to !== id) return;
+    backup.push({ id: e.id, color: e.color, width: e.width });
+  });
+  if (backup.length) {
+    edges.update(backup.map(function(b){
+      return { id: b.id, color: { color: '#7FA8D9', highlight: '#1F2329', hover: '#7FA8D9', opacity: 1 },
+        width: Math.min(3, (b.width || 1.2) + 1.1) };
+    }));
+  }
+  dragLink = { id: id, origin: { x: p0.x, y: p0.y }, items: items,
+    cur: {}, edgeBackup: backup };
+  items.forEach(function(it){ dragLink.cur[it.id] = { x: it.ox, y: it.oy }; });
+  window.__dragLinkCount = items.length;
+  tickDragLink();
+}
+function tickDragLink(){
+  dragLinkRaf = null;
+  if (!dragLink || !network) return;
+  var p = network.getPositions([dragLink.id])[dragLink.id];
+  if (!p) { dragLinkRaf = requestAnimationFrame(tickDragLink); return; }
+  var dx = p.x - dragLink.origin.x, dy = p.y - dragLink.origin.y;
+  dragLink.items.forEach(function(it){
+    var c = dragLink.cur[it.id];
+    c.x += (it.ox + dx * it.f - c.x) * 0.16;
+    c.y += (it.oy + dy * it.f - c.y) * 0.16;
+    network.moveNode(it.id, c.x, c.y);
+  });
+  dragLinkRaf = requestAnimationFrame(tickDragLink);
+}
+/** 松手：停动画、还原边色，返回被联动节点的新坐标（供父页落库） */
+function finishDragLink(){
+  if (!dragLink) return [];
+  if (dragLinkRaf) { cancelAnimationFrame(dragLinkRaf); dragLinkRaf = null; }
+  var out = [];
+  dragLink.items.forEach(function(it){
+    var c = dragLink.cur[it.id];
+    if (Math.abs(c.x - it.ox) + Math.abs(c.y - it.oy) > 1) out.push({ id: it.id, x: c.x, y: c.y });
+  });
+  var backup = dragLink.edgeBackup;
+  if (backup.length && edges) {
+    edges.update(backup.map(function(b){ return { id: b.id, color: b.color, width: b.width }; }));
+  }
+  dragLink = null;
+  window.__dragLinkCount = 0;
+  return out;
+}
+function stopDragLink(){ finishDragLink(); }
+document.getElementById('minimap').addEventListener('click', function(ev){
+  if (!network || !this.dataset.mapBounds) return;
+  var b = this.dataset.mapBounds.split(',').map(Number);
+  var r = this.getBoundingClientRect();
+  var mx = (ev.clientX - r.left) * (this.width / r.width);
+  var my = (ev.clientY - r.top) * (this.height / r.height);
+  network.moveTo({ position: { x: b[0] + (mx - b[4]) / b[6], y: b[1] + (my - b[5]) / b[6] }, animation: false });
+});
+
 function physicsOptions(){
   return {
     enabled: physicsOverride === null ? document.getElementById('physicsToggle').checked : physicsOverride,
@@ -570,16 +781,18 @@ var currentLabelAll = null;
 
 /* ── LOD（Level of Detail）分级 ──
    调研结论：大规模图可读性的第一原则是按缩放级别切换细节层级，而非全量渲染。
-   L2 (scale >= 0.95)：全标签 + 节点白描边 + 投影     —— 细读关系
-   L1 (0.55 ~ 0.95)  ：结构节点标签 + 细描边          —— 看骨架
-   L0 (< 0.55)       ：只有色块点，无标签无描边        —— 看全局分布
+   L2 (scale >= 0.90)：全标签 + 节点白描边 + 投影     —— 细读关系
+   L1 (0.38 ~ 0.90)  ：结构节点标签 + 细描边          —— 看骨架
+   L0 (< 0.38)       ：只有色块点，无标签无描边        —— 看全局分布
+   阈值按实测校准：74 节点的层级布局 fit 后 scale≈0.49，旧阈值(0.55)会把
+   默认视图判成 L0，节点被缩到 0.7 倍且没有描边，视觉上就是一片小蓝点。
    只在与上一级不同时批量写 DataSet，避免 zoom 每帧重写。 */
 var currentLod = null;
 function desiredLod(){
   var sc = 1;
   try { sc = network ? network.getScale() : 1; } catch(_) {}
-  if (sc >= 0.95) return 2;
-  if (sc >= 0.55) return 1;
+  if (sc >= 0.90) return 2;
+  if (sc >= 0.38) return 1;
   return 0;
 }
 function applyLod(){
@@ -599,21 +812,22 @@ function applyLod(){
       /* 基准值只在第一次记录：多次 LOD 切换不会累积缩放漂移 */
       if (n.baseSize === undefined) { n.baseSize = n.size; }
       if (n.baseBorder === undefined) { n.baseBorder = (n.borderWidth === undefined ? 2 : n.borderWidth); }
+      if (n.baseShadow === undefined) { n.baseShadow = n.shadow || { enabled: false }; }
       var base = n.baseSize;
       return {
         id: n.id,
         borderWidth: lod >= 1 ? (n.baseBorder === undefined ? 2 : n.baseBorder) : 0,
         size: (lod === 0 && isLeaf) ? base * 0.7 : base,
-        shadow: lod >= 2
-          ? { enabled: true, color: 'rgba(15,23,42,0.16)', size: 8, x: 0, y: 2 }
-          : { enabled: false }
+        /* 枢纽的同色柔光是层级编码的一部分，LOD 切换不能把它抹成灰影或关闭。 */
+        shadow: lod >= 1 ? n.baseShadow : { enabled: false }
       };
     });
     if (upd.length) nodes.update(upd);
-    /* 远景时隐藏叶子节点的连线标签与边，减少"毛球"感 */
+    /* 远景时压细边线，减少"毛球"感；边的语义色由父页下发，LOD 只动宽度。 */
     if (edges) {
       edges.update(edges.get().map(function(e){
-        return { id: e.id, width: lod === 0 ? 0.6 : (e.baseWidth || 1.2) };
+        if (e.baseWidth === undefined) e.baseWidth = (e.width === undefined ? 1.2 : e.width);
+        return { id: e.id, width: lod === 0 ? 0.6 : e.baseWidth };
       }));
     }
   } catch(_) {}
@@ -776,6 +990,7 @@ function mount(){
   }
 
   nodes = new vis.DataSet(ns);
+  rebuildClusterHubs();
   /* 大图且节点已有坐标时关闭物理：力导向在 2000+ 节点上每帧 O(n²) 级别的计算
      会造成首屏数秒卡顿，而意图树本身已有确定性布局（layout* 系列函数算好的 x/y），
      物理模拟反而会把整齐的树形打散。仅当坐标全为原点（旧资产无布局）才保留物理兜底。 */
@@ -978,12 +1193,18 @@ function mount(){
           }
         }
       } catch (_) {}
+      /* 局部弹簧：一跳/二跳邻居跟着这次拖拽走，边同步加深。 */
+      try { startDragLink(p.nodes[0]); } catch (_) {}
     });
     network.on('dragEnd', function (p) {
-      /* 尺寸/投影回弹 */
+      /* 先停联动动画并取出邻居的新坐标，随后统一固化到 DataSet */
+      var linked = [];
+      try { linked = finishDragLink(); } catch (_) {}
+      /* 尺寸/投影回弹（保留父页下发的层级柔光，不回退成灰影） */
       var back = Object.keys(draggedBackup).map(function (id) {
         var b = draggedBackup[id];
-        return { id: id, size: b.size, shadow: b.shadow || { enabled: true, color: 'rgba(15,23,42,0.16)', size: 8, x: 0, y: 2 } };
+        var nd = nodes.get(id);
+        return { id: id, size: b.size, shadow: b.shadow || (nd && nd.baseShadow) || { enabled: false } };
       });
       if (back.length && nodes) nodes.update(back);
       draggedBackup = {};
@@ -1018,7 +1239,7 @@ function mount(){
           var pos = network.getPositions([id])[id];
           return { id: id, x: pos.x, y: pos.y };
         });
-        sendParent({ type: 'dragEnd', positions: dragged });
+        sendParent({ type: 'dragEnd', positions: dragged.concat(linked) });
       }
     });
     /* 悬停：鼠标移到节点上轻微放大 + 指针变化，给"可拖"的可发现性 */
@@ -1038,8 +1259,9 @@ function mount(){
         nodes.update({ id: p.node, size: n5.baseSize });
       }
     });
-    /* 泳道背景：在节点绘制前画半透明矩形 */
+    /* 枢纽柔光 + 泳道背景：都在节点绘制前铺底，绝不改节点坐标 */
     network.on('beforeDrawing', function(ctx) {
+      drawClusterFields(ctx);
       if (!swimlanes || !swimlanes.length) return;
       ctx.save();
       swimlanes.forEach(function(lane) {
@@ -1054,6 +1276,8 @@ function mount(){
       });
       ctx.restore();
     });
+    /* 小地图：视图锚点，随每次重绘节流刷新 */
+    network.on('afterDrawing', function(){ drawMinimap(false); });
     /* 多选回传 */
     if (EMBED) {
       network.on('selectNode', function(p) {

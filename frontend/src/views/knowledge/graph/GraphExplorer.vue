@@ -249,7 +249,7 @@
               :checked="!hiddenEdgeTypes[d.type]"
               @change="toggleEdgeType(d.type)"
             />
-            <t-icon name="link" size="12px" class="graph-explorer__type-edge-icon" />
+            <t-icon name="link" size="12px" class="graph-explorer__type-edge-icon" :style="{ color: edgeTypeColor(d.type) }" />
             <span class="graph-explorer__type-name" :class="{ 'is-hidden': !!hiddenEdgeTypes[d.type] }">{{ d.type }}</span>
             <span class="graph-explorer__type-count">{{ d.count }}</span>
           </label>
@@ -1385,6 +1385,14 @@ const redoEdit = () => {
  * 画布、右侧类型图例、左侧层级树、图层开关、详情头部色点全部走 levelColor()。
  * 模板 node_types[].style.color 仅用于非层级类型，避免模板紫色与画布打架。 */
 const LEVEL_COLORS = ['#D55E00', '#0072B2', '#009E73', '#56B4E9'] as const;
+/** 边类型的低饱和语义色：与右侧图层列表同色，画布上不再全是同一种灰 */
+const EDGE_TYPE_COLORS: Record<string, string> = {
+  has_child: '#C3CCD9',
+  related_to: '#7FA8D9',
+  confusable_with: '#D9A15B',
+  same_as: '#5AA7A0',
+};
+const edgeTypeColor = (type?: string) => EDGE_TYPE_COLORS[String(type || '')] || '#C3CCD9';
 /** 选中/搜索命中描边色：中性深色，不引入第 5 种色相破坏层级配色 */
 const HIGHLIGHT_COLOR = '#1F2329';
 const TYPE_LEVEL: Record<string, number> = {
@@ -1395,9 +1403,21 @@ const levelOfType = (type?: string) => {
   return TYPE_LEVEL[k] ?? 3;
 };
 const levelColor = (type?: string) => LEVEL_COLORS[levelOfType(type)] as string;
-/** 圆形节点直径（vis dot 的 size 是半径），同层级统一，不随度数抖动 */
-const LEVEL_RADIUS = [15, 12, 9, 7] as const;
-const levelRadius = (type?: string) => LEVEL_RADIUS[levelOfType(type)] as number;
+/** 节点半径（vis dot 的 size 是半径）：层级定基调，度数给枢纽额外权重。
+ *  graph-builder 用 8+degree*1.5 做度数映射，我们保留四色层级语义，
+ *  只把度数作为增量，避免枢纽和叶子一样小、又不会让叶子被度数噪声撑大。 */
+const LEVEL_RADIUS = [20, 15, 11, 9] as const;
+const levelRadius = (type?: string, degree = 0) => {
+  const base = LEVEL_RADIUS[levelOfType(type)] as number;
+  return base + (degree >= 4 ? Math.min(8, Math.sqrt(degree) * 1.8) : 0);
+};
+/** 给层级色加透明度：枢纽节点的同色柔光，避免再引入第 5 种色相 */
+const withAlpha = (hex: string, alpha: number) => {
+  const v = hex.replace('#', '');
+  const full = v.length === 3 ? v.split('').map(x => x + x).join('') : v;
+  const n = Number.parseInt(full, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+};
 
 /* 非层级业务类型（实体图谱 / 金融演示）的兜底色，保持旧行为 */
 const TYPE_COLORS: Record<string, string> = {
@@ -1442,6 +1462,16 @@ const toCanvasPayload = (doc: GraphDocument) => {
   const rawNodes = Array.isArray(doc?.nodes) ? doc.nodes : [];
   const rawEdges = Array.isArray(doc?.edges) ? doc.edges : [];
   const seenIds = new Set<string>();
+  /* 度数映射：graph-builder 会按度数放大节点，我们用它做层级之上的枢纽加成，
+     同时给画布的聚类光晕/小地图提供权重。 */
+  const degreeMap = new Map<string, number>();
+  for (const e of rawEdges) {
+    if (!e || typeof e !== 'object') continue;
+    const s = String((e as any).source ?? '');
+    const t = String((e as any).target ?? '');
+    if (s) degreeMap.set(s, (degreeMap.get(s) || 0) + 1);
+    if (t) degreeMap.set(t, (degreeMap.get(t) || 0) + 1);
+  }
   const nodes = rawNodes
     .filter((n: any) => n && typeof n === 'object' && n.id !== undefined && n.id !== null && String(n.id) !== '')
     .filter((n: any) => {
@@ -1456,25 +1486,33 @@ const toCanvasPayload = (doc: GraphDocument) => {
       const level = levelOfType(type);
       const c = levelColor(type);
       const name = String(n.name ?? n.id ?? '');
-      /* 圆形节点：vis 的 dot 形状是正圆且标签绘制在圆外下方（ellipse 会被
-         标签撑成胶囊，这正是"节点不是圆的"的根因）。白描边 2px + 柔和投影，
-         对齐 AntV G6 组织图规范；同层级尺寸/颜色完全一致，不随度数抖动。 */
+      const degree = degreeMap.get(id) || 0;
+      /* 圆形节点 + 层级色 + 度数加权：叶子保持安静，枢纽在同色柔光里浮起。
+         投影用层级色而非灰黑，避免深灰噪点把浅色画布弄脏。 */
       return {
         id,
         shape: 'dot',
         fullLabel: name,
         nodeType: type,
         level,
+        degree,
         domain: nodeTypeLabel(type),
         color: {
           background: c,
           border: '#ffffff',
-          highlight: { background: c, border: '#D55E00' },
+          highlight: { background: c, border: '#1F2329' },
           hover: { background: c, border: '#ffffff' },
         },
         borderWidth: 2,
         borderWidthSelected: 3,
-        size: levelRadius(type),
+        size: levelRadius(type, degree),
+        shadow: {
+          enabled: true,
+          color: degree >= 4 ? withAlpha(c, 0.28) : 'rgba(15,23,42,0.10)',
+          size: degree >= 4 ? 18 : 6,
+          x: 0,
+          y: degree >= 4 ? 0 : 2,
+        },
         /* 渐进呈现（G6 设计指引：先概览、再放大看细节）：
            默认只显示结构节点标签，叶子标签在放大到一定比例后由画布自动补上；
            fullLabel 始终保留，供搜索、详情、放大显示使用。 */
@@ -1484,9 +1522,10 @@ const toCanvasPayload = (doc: GraphDocument) => {
           : {}),
         label: level <= 2 ? name : '',
         font: {
-          color: '#334155', size: level === 0 ? 17 : level === 1 ? 15 : 13,
-          face: 'inherit', strokeWidth: 4, strokeColor: '#ffffff',
-          vadjust: 2,
+          color: level <= 2 ? '#1F2329' : '#475569',
+          size: level === 0 ? 20 : level === 1 ? 17 : 15,
+          face: 'inherit', strokeWidth: 5, strokeColor: '#ffffff',
+          vadjust: level === 0 ? 4 : 3,
         },
         title: String(n.description || n.name || n.id || ''),
         props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
@@ -1506,9 +1545,9 @@ const toCanvasPayload = (doc: GraphDocument) => {
       edgeType: String(e.type ?? 'related_to'),
       label: '',
       title: String(e.type ?? 'related_to'),
-      color: { color: '#C8CED8', highlight: '#6E9BE8', hover: '#8C96A5', opacity: 0.85 },
-      width: 1.2,
-      font: { size: 10, color: '#8C96A5', strokeWidth: 3, strokeColor: '#ffffff' },
+      color: { color: edgeTypeColor(e.type), highlight: '#1F2329', hover: '#6E9BE8', opacity: 0.9 },
+      width: String(e.type ?? 'has_child') === 'has_child' ? 1.2 : 1.6,
+      font: { size: 11, color: '#6B7280', strokeWidth: 3, strokeColor: '#ffffff' },
       arrows: { to: { enabled: true, scaleFactor: 0.4 } },
       smooth: { enabled: true, type: 'continuous' },
       // 边的 schema 字段随画布透传，保存草稿时带回
