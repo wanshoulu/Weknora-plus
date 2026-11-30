@@ -538,7 +538,7 @@
           <!-- schema 字段全量展示（label 化，tags 数组逐条；AI 建议内联到字段下） -->
           <div v-if="browseScenes !== null" class="graph-explorer__detail-props graph-explorer__detail-props--scenes">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailScenes') }}</p>
-            <SceneView :model-value="browseScenes" />
+            <SceneView :model-value="browseScenes" @change="(v: string) => onScenesEdit(v)" />
           </div>
           <!-- 阶段分组详情（对齐 graph-builder PropertyPanel：antd Collapse 分组 +
                表单式字段垂直堆叠——label 在上、值/标签块在下，逐字段间隔分明；
@@ -1585,6 +1585,27 @@ const onFieldEdit = async (key: string, value: string, opts?: { defer?: boolean 
 const removeTag = (key: string, tag: string) => {
   const cur = tagListOf(key);
   onFieldEdit(key, cur.filter(x => x !== tag).join(','));
+};
+/** scenes 场景卡编辑（SceneView @change）：写节点 + 推画布 + 静默保存 */
+const onScenesEdit = async (v: string) => {
+  const se = selectedNode.value;
+  if (!se) return;
+  const source = graphDoc.value?.nodes.find(n => n.id === se.id);
+  if (!source) return;
+  source.props = { ...(source.props || {}), scenes: v };
+  pushNodeToCanvas(se.id, { props: source.props });
+  dirty.value = true;
+  try {
+    if (graphDoc.value && graphDoc.value.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, {
+        nodes: toPlain(graphDoc.value.nodes),
+        edges: toPlain(graphDoc.value.edges),
+      });
+      dirty.value = false;
+    }
+  } catch (e) {
+    console.error('[GraphExplorer] scenes edit silent save failed:', e);
+  }
 };
 const onTagAdd = (key: string, ev: Event) => {
   const inp = ev.target as HTMLInputElement;
