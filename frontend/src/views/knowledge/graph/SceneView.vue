@@ -61,7 +61,7 @@
             @change="(v: string) => patchNested(i, 'semantic_definition', { boundaryDefinition: v })" />
         </label>
         <div class="scene-view__f">
-          <span class="scene-view__fl">别名 aliases <em>*</em>（{{ aliasCount(scene) }}/≥3）</span>
+          <span class="scene-view__fl">相似问 aliases <em>*</em>（{{ aliasCount(scene) }}/≥3）</span>
           <div class="scene-view__tags">
             <span v-for="a in tagArrayOf(retrievalOf(scene).aliases)" :key="a" class="scene-view__tag">
               {{ a }}<button type="button" class="scene-view__tag-x" @click="removeTag(i, 'retrieval_profile', 'aliases', a)">✕</button>
@@ -107,6 +107,18 @@
         </div>
         <!-- 问答场景（ASK/HELP）：knowledge_binding -->
         <template v-if="isKnowledge(scene)">
+          <label class="scene-view__f">
+            <span class="scene-view__fl">标问 standardQuestion（基准说法）</span>
+            <t-input :value="String(knowledgeOf(scene).standardQuestion || '')" size="small"
+              placeholder="该场景的标准问法"
+              @change="(v: string) => patchNested(i, 'knowledge_binding', { standardQuestion: v })" />
+          </label>
+          <label class="scene-view__f">
+            <span class="scene-view__fl">答案 answerText</span>
+            <t-textarea :value="String(knowledgeOf(scene).answerText || '')" size="small"
+              :autosize="{ minRows: 2, maxRows: 6 }" placeholder="机器人回复的答案正文"
+              @change="(v: string) => patchNested(i, 'knowledge_binding', { answerText: v })" />
+          </label>
           <div class="scene-view__f">
             <span class="scene-view__fl">answerRefs（FAQ 引用）<em>*</em></span>
             <div class="scene-view__tags">
@@ -170,7 +182,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps<{
   /** scenes 原始值：JSON 字符串或数组（浏览态渲染 + 编辑） */
@@ -192,6 +204,7 @@ const DEFAULT_MODE: Record<string, string> = {
 type Scene = Record<string, unknown>;
 type Obj = Record<string, unknown>;
 
+// 默认展开前若干张场景卡（节点通常 1 个场景，折叠会导致"看不到内容"）
 const openSet = ref<Set<number>>(new Set());
 const toggle = (i: number) => {
   const s = new Set(openSet.value);
@@ -211,6 +224,11 @@ const scenes = computed<Scene[]>(() => {
   return Array.isArray(arr) ? arr.filter(x => x && typeof x === 'object') : [];
 });
 
+// 切换节点（scenes 变化）时默认展开第一张卡：节点通常仅 1 个场景，折叠会让标问/相似问看不见
+watch(() => props.modelValue, () => {
+  openSet.value = scenes.value.length ? new Set([0]) : new Set();
+}, { immediate: true });
+
 const isKnowledge = (scene: Scene) => KNOWLEDGE_TYPES.includes(String(scene.scene_type || ''));
 const isTask = (scene: Scene) => TASK_TYPES.includes(String(scene.scene_type || ''));
 const defaultMode = (scene: Scene) => DEFAULT_MODE[String(scene.scene_type || '')] || 'read-execute';
@@ -229,7 +247,12 @@ const knowledgeOf = (s: Scene) => asObj(s.knowledge_binding);
 const taskOf = (s: Scene) => asObj(s.task_binding);
 const bindingsOf = (s: Scene) => asObj(s.bindings);
 const semanticOf = (s: Scene, key: string) => String(asObj(s.semantic_definition)[key] ?? '');
-const headDesc = (s: Scene) => (String(asObj(s.semantic_definition).description || '').slice(0, 24) || '（未填描述）');
+/** 卡片头部预览：问答场景优先显示标问，其余显示场景描述 */
+const headDesc = (s: Scene) => {
+  const std = String(asObj(s.knowledge_binding).standardQuestion || '');
+  if (std) return std.slice(0, 24);
+  return String(asObj(s.semantic_definition).description || '').slice(0, 24) || '（未填描述）';
+};
 const tagArrayOf = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
 const aliasCount = (s: Scene) => tagArrayOf(retrievalOf(s).aliases).length;
 
