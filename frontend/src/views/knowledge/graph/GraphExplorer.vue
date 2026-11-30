@@ -3658,7 +3658,7 @@ onUnmounted(() => {
   border: 0;
   background: transparent;
   color: var(--td-text-color-placeholder);
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   cursor: pointer;
   &:hover { color: var(--td-brand-color); }
 }
@@ -3671,7 +3671,7 @@ onUnmounted(() => {
 .graph-explorer__analysis-select { width: 100%; }
 .graph-explorer__analysis-result-label {
   margin: 10px 0 4px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   font-weight: 600;
   color: var(--td-text-color-secondary);
   line-height: 1.5;
@@ -3681,7 +3681,7 @@ onUnmounted(() => {
   align-items: baseline;
   gap: 6px;
   padding: 3px 0;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   border-bottom: 1px dashed var(--td-component-stroke);
   &.is-clickable {
     cursor: pointer;
@@ -3708,7 +3708,7 @@ onUnmounted(() => {
 .graph-explorer__analysis-more {
   margin-top: 6px;
   summary {
-    font-size: 11px;
+    font-size: var(--app-text-xs);
     color: var(--td-text-color-placeholder);
     cursor: pointer;
   }
@@ -3717,7 +3717,7 @@ onUnmounted(() => {
   display: flex;
   gap: 4px;
   padding: 2px 0;
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   line-height: 1.5;
   color: var(--td-text-color-placeholder);
   border-bottom: 1px dashed var(--td-component-stroke);
@@ -3827,7 +3827,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   padding: 0 6px;
   border-radius: 3px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   font-weight: 500;
 }
 .graph-explorer__score-finding-title {
@@ -4025,7 +4025,7 @@ onUnmounted(() => {
   .graph-explorer__detail-label::after {
     content: '·AI';
     margin-left: 4px;
-    font-size: 10px;
+    font-size: var(--app-text-2xs);
     color: var(--td-brand-color);
   }
 }
@@ -4118,7 +4118,7 @@ onUnmounted(() => {
   border-radius: 50%;
 }
 .graph-explorer__palette-label {
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   color: var(--td-text-color-secondary);
   max-width: 56px;
   overflow: hidden;
@@ -4238,7 +4238,7 @@ onUnmounted(() => {
       bottom: 0;
       background: var(--td-bg-color-container);
       color: var(--td-brand-color);
-      font-size: 11px;
+      font-size: var(--app-text-xs);
       padding-left: 12px;
     }
   }
@@ -4279,6 +4279,14 @@ onUnmounted(() => {
   letter-spacing: 0.04em;
   color: var(--td-text-color-secondary);
 }
+/* 面板内全部输入控件字号统一（TDesign small=12px 基准，与字段 label 同级） */
+aside :deep(.t-input__inner),
+aside :deep(.t-textarea__inner) {
+  font-size: var(--app-text-sm);
+}
+aside :deep(.t-select) {
+  font-size: var(--app-text-sm);
+}
 /* 分组标题行右侧「AI辅助审核」按钮（graph-builder BulbOutlined 同款交互） */
 .graph-explorer__group-ai-btn {
   margin-left: auto;
@@ -4286,7 +4294,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 3px;
   padding: 2px 7px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 18px;
   color: var(--td-brand-color);
   background: var(--td-brand-color-light, rgba(0, 82, 217, 0.06));
@@ -4299,7 +4307,7 @@ onUnmounted(() => {
   &:disabled { cursor: default; opacity: 0.65; }
 }
 .graph-explorer__group-ai-icon {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1;
 }
 .graph-explorer__group-ai-spinner {
@@ -4329,7 +4337,7 @@ onUnmounted(() => {
   border: 0;
   background: transparent;
   color: var(--td-text-color-placeholder);
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   line-height: 1;
   cursor: pointer;
   padding: 1px;
@@ -4342,7 +4350,7 @@ onUnmounted(() => {
   border: 0;
   border-bottom: 1px dashed var(--td-component-stroke);
   background: transparent;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 20px;
   padding: 1px 2px;
   color: var(--td-text-color-primary);
@@ -4385,7 +4393,7 @@ onUnmounted(() => {
 }
 .graph-explorer__field-block-label {
   margin: 0 0 2px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 18px;
   color: var(--td-text-color-primary);
   display: flex;
@@ -4401,7 +4409,7 @@ onUnmounted(() => {
   display: inline-block;
   margin-left: 4px;
   padding: 0 4px;
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   line-height: 16px;
   color: var(--td-brand-color);
   background: var(--td-brand-color-light, rgba(0, 82, 217, 0.06));
@@ -4409,7 +4417,7 @@ onUnmounted(() => {
   font-weight: 400;
 }
 .graph-explorer__field-value {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.6;
   color: var(--td-text-color-primary);
   overflow-wrap: anywhere;
@@ -4431,7 +4439,7 @@ onUnmounted(() => {
 .graph-explorer__field-block--updated .graph-explorer__field-block-label::after {
   content: '· AI';
   margin-left: 2px;
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   color: var(--td-brand-color);
   font-weight: 400;
 }
@@ -4445,7 +4453,7 @@ onUnmounted(() => {
   display: inline-block;
   max-width: 100%;
   padding: 1px 7px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 20px;
   color: var(--td-text-color-primary);
   background: var(--td-bg-color-secondarycontainer, rgba(0, 0, 0, 0.03));
@@ -4497,7 +4505,7 @@ onUnmounted(() => {
 }
 .graph-explorer__detail-meta {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
 }
 
@@ -4534,7 +4542,7 @@ onUnmounted(() => {
 }
 
 .graph-explorer__empty {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
 }
 
@@ -4556,14 +4564,14 @@ onUnmounted(() => {
 }
 
 .graph-explorer__template-desc {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
   line-height: 1.4;
 }
 
 .graph-explorer__template-locked {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.5;
   color: var(--td-warning-color);
 }
@@ -4584,7 +4592,7 @@ onUnmounted(() => {
 
 .graph-explorer__progress-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
 }
 
@@ -4613,7 +4621,7 @@ onUnmounted(() => {
 }
 
 .graph-explorer__result-label {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 }
 
@@ -4631,7 +4639,7 @@ onUnmounted(() => {
 }
 
 .graph-explorer__group-tag {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
 }
 
 .graph-explorer__publish-note {
@@ -4639,7 +4647,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   margin: 0 0 16px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 }
 </style>

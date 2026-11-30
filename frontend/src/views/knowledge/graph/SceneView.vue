@@ -315,7 +315,7 @@ const addScene = () => {
   background: transparent;
   cursor: pointer;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-primary);
   &:hover { background: var(--td-bg-color-secondarycontainer); }
 }
@@ -347,7 +347,7 @@ const addScene = () => {
   margin: 0;
 }
 .scene-view__fl {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 18px;
   color: var(--td-text-color-primary);
   em { color: var(--td-error-color, #f53f3f); font-style: normal; margin-left: 1px; }
@@ -369,7 +369,7 @@ const addScene = () => {
   align-items: center;
   gap: 3px;
   padding: 1px 7px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 20px;
   background: var(--td-bg-color-secondarycontainer, rgba(0, 0, 0, 0.03));
   border: 1px solid var(--td-component-stroke);
@@ -380,7 +380,7 @@ const addScene = () => {
   border: 0;
   background: transparent;
   color: var(--td-text-color-placeholder);
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   cursor: pointer;
   padding: 0;
   &:hover { color: var(--td-error-color); }
@@ -391,7 +391,7 @@ const addScene = () => {
   border: 0;
   border-bottom: 1px dashed var(--td-component-stroke);
   background: transparent;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 20px;
   padding: 1px 2px;
   color: var(--td-text-color-primary);
@@ -408,7 +408,7 @@ const addScene = () => {
 }
 .scene-view__empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
   text-align: center;
   padding: 8px 0;
