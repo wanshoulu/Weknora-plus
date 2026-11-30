@@ -7,6 +7,11 @@
         <t-option value="hierarchical-lr" :label="t('knowledgeEditor.graphExplorer.layoutHierarchicalLR')" />
         <t-option value="radial" :label="t('knowledgeEditor.graphExplorer.layoutRadial')" />
         <t-option value="clustered" :label="t('knowledgeEditor.graphExplorer.layoutClustered')" />
+        <t-option value="fruchterman" :label="t('knowledgeEditor.graphExplorer.layoutFruchterman')" />
+        <t-option value="concentric" :label="t('knowledgeEditor.graphExplorer.layoutConcentric')" />
+        <t-option value="columns" :label="t('knowledgeEditor.graphExplorer.layoutColumns')" />
+        <t-option value="grid" :label="t('knowledgeEditor.graphExplorer.layoutGrid')" />
+        <t-option value="geo" :label="t('knowledgeEditor.graphExplorer.layoutGeo')" />
       </t-select>
       <t-input
         v-model="searchText"
@@ -964,6 +969,15 @@ import {
   kCoreDecomposition,
   computeDegreeDistribution,
 } from './graphAnalysis';
+import {
+  layoutFruchterman,
+  layoutConcentric,
+  layoutColumns,
+  layoutGrid,
+  layoutGeo,
+  type LayoutNode,
+  type LayoutEdge,
+} from './graphLayout';
 import DomainTreePanel from './DomainTreePanel.vue';
 import SceneListEditor from './SceneListEditor.vue';
 import AiReviewCard from './AiReviewCard.vue';
@@ -984,7 +998,12 @@ const graphDoc = ref<GraphDocument | null>(null);
 const graphMeta = ref<GraphMeta>({});
 // 加载失败占位：fetch 失败且演示数据也渲染失败、或画布渲染报错时置位
 const loadError = ref('');
-const layoutMode = ref<'force' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'clustered'>('hierarchical');
+/** 布局模式（对齐 graph-builder LAYOUT_OPTIONS 的 10 种；tree/dagre 由 vis hierarchical 承载） */
+type LayoutMode = 'force' | 'hierarchical' | 'hierarchical-lr' | 'radial' | 'clustered'
+  | 'fruchterman' | 'concentric' | 'columns' | 'grid' | 'geo';
+/** 父页算好坐标后经 applyLayout 下发的布局（画布侧同步在 COORD_LAYOUT_MODES） */
+const COORD_LAYOUTS = new Set<LayoutMode>(['radial', 'clustered', 'fruchterman', 'concentric', 'columns', 'grid', 'geo']);
+const layoutMode = ref<LayoutMode>('hierarchical');
 const searchText = ref('');
 const selectedNode = ref<{ id: string; name: string; type: string; description?: string; props?: Record<string, unknown> } | null>(null);
 const selectedEdge = ref<{ id: string; type: string; source: string; target: string; props?: Record<string, unknown> } | null>(null);
@@ -1967,19 +1986,41 @@ const loadGraph = async () => {
   }
 };
 
+/** 从 GraphDocument 构造布局算法所需的节点/边（data 带 name/type/props，兼容地理字段） */
+const computeLayoutPositions = (mode: LayoutMode): Array<{ id: string; x: number; y: number }> => {
+  if (mode === 'radial') return computeRadialPositions();
+  if (mode === 'clustered') return computeClusteredPositions();
+  const doc = graphDoc.value;
+  if (!doc || !doc.nodes.length) return [];
+  const ln: LayoutNode[] = doc.nodes.map(n => ({
+    id: n.id,
+    data: { name: n.name, nodeType: n.type, ...(n.props || {}) },
+    position: { x: Number((n as { x?: number }).x) || 0, y: Number((n as { y?: number }).y) || 0 },
+  }));
+  const le: LayoutEdge[] = doc.edges.map(e => ({ id: e.id, source: e.source, target: e.target, label: e.type }));
+  let positioned: LayoutNode[];
+  if (mode === 'fruchterman') positioned = layoutFruchterman(ln, le);
+  else if (mode === 'concentric') positioned = layoutConcentric(ln, le);
+  else if (mode === 'columns') positioned = layoutColumns(ln);
+  else if (mode === 'grid') positioned = layoutGrid(ln);
+  else if (mode === 'geo') positioned = layoutGeo(ln);
+  else positioned = ln;
+  return positioned.map(n => ({ id: n.id, x: Math.round(n.position.x), y: Math.round(n.position.y) }));
+};
+
 const applyLayout = () => {
-  if (layoutMode.value === 'radial' || layoutMode.value === 'clustered') {
-    // 这两种布局的坐标由父页计算：先关物理（防拉回），再下发 applyLayout 批量坐标
-    post({ type: 'setLayout', mode: layoutMode.value });
-    const positions = layoutMode.value === 'radial'
-      ? computeRadialPositions()
-      : computeClusteredPositions();
+  const mode = layoutMode.value;
+  // 坐标型布局：先让画布切到"无层级+关物理"模式，再批量下发父页算好的坐标
+  if (COORD_LAYOUTS.has(mode)) {
+    post({ type: 'setLayout', mode });
+    const positions = computeLayoutPositions(mode);
     if (positions.length > 0) {
       post({ type: 'applyLayout', positions });
     }
     return;
   }
-  post({ type: 'setLayout', mode: layoutMode.value });
+  // force / hierarchical / hierarchical-lr：由 vis 自身布局+物理引擎承载
+  post({ type: 'setLayout', mode });
 };
 
 /* 径向布局：按到 ROOT 的最短边距分环，同环节点均匀分布到圆上 */

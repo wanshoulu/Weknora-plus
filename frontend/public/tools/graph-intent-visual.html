@@ -256,7 +256,7 @@ function handleMessage(e) {
        applyLayout 批量坐标；切回 force/hierarchical 时 physicsOverride 复位，
        物理回归 UI 开关状态。 */
     var mode = String(msg.mode);
-    if (mode === 'radial' || mode === 'clustered') {
+    if (COORD_LAYOUT_MODES.indexOf(mode) >= 0) {
       physicsOverride = false;
     } else {
       physicsOverride = null;
@@ -722,6 +722,9 @@ function physicsOptions(){
   };
 }
 
+/* 坐标型布局：父页算好坐标后经 applyLayout 下发；这里必须关物理防拉回。
+   对齐 graph-builder LAYOUT_OPTIONS（fruchterman/radial/concentric/columns/grid/geo）。 */
+var COORD_LAYOUT_MODES = ['radial', 'clustered', 'fruchterman', 'concentric', 'columns', 'grid', 'geo'];
 /* 布局切换（embed 模式由父级下发）：force=力导向，hierarchical=层级（自上而下按边方向分层） */
 function layoutOptions(mode){
   if (mode === 'hierarchical') {
@@ -746,8 +749,9 @@ function layoutOptions(mode){
       }
     };
   }
-  if (mode === 'radial' || mode === 'clustered') {
-    /* 父页计算好坐标后经 applyLayout 下发；这里关闭物理引擎防坐标被拉回 */
+  /* 坐标型布局：父页算好坐标后经 applyLayout 批量下发；关物理防拉回。
+     其余（force/hierarchical/hierarchical-lr）保留 vis 自身布局+物理。 */
+  if (COORD_LAYOUT_MODES.indexOf(mode) >= 0) {
     return {
       layout: { hierarchical: { enabled: false } },
       physics: { enabled: false }
