@@ -133,6 +133,7 @@ function handleMessage(e) {
     if (readyTimer) { clearInterval(readyTimer); readyTimer = null; }
     graphData = msg.payload;
     undoStack.length = 0; redoStack.length = 0; /* 新文档，重置撤销历史 */
+    entrancePlayed = false; currentLod = null; currentLabelAll = null; /* 新文档重置渲染状态 */
     try {
       mount();
       sendParent({ type: 'graphLoaded', nodeCount: (graphData.graph && graphData.graph.nodes ? graphData.graph.nodes.length : 0) });
@@ -285,6 +286,24 @@ function handleMessage(e) {
         st.zoomView = network.interactionHandler.options.zoomView;
       }
     } catch (e) { st.err = String(e.message || e).slice(0, 120); }
+    /* 节点坐标离散度自检：全部相同 = 图会叠成一个点（线上事故的判据） */
+    try {
+      if (network) {
+        var posAll = network.getPositions();
+        var keys = Object.keys(posAll);
+        var uniq = {};
+        var xs = [], ys = [];
+        keys.forEach(function (k) {
+          xs.push(posAll[k].x); ys.push(posAll[k].y);
+          uniq[Math.round(posAll[k].x) + ',' + Math.round(posAll[k].y)] = 1;
+        });
+        st.uniquePositions = Object.keys(uniq).length;
+        st.xRange = xs.length ? [Math.round(Math.min.apply(null, xs)), Math.round(Math.max.apply(null, xs))] : null;
+        st.yRange = ys.length ? [Math.round(Math.min.apply(null, ys)), Math.round(Math.max.apply(null, ys))] : null;
+        st.scale = Math.round(network.getScale() * 100) / 100;
+        st.viewPos = (function(){ var v = network.getViewPosition(); return { x: Math.round(v.x), y: Math.round(v.y) }; })();
+      }
+    } catch (e3) { st.posErr = String(e3.message || e3).slice(0, 100); }
     sendParent({ type: 'debugStateResult', state: st });
   } else if (msg.type === 'debugLod') {
     /* 自检：给定缩放级别，回传 LOD 分级与节点样式变化（联调验证用） */
@@ -436,7 +455,13 @@ function graphItems(){
        概览显示 structuralLabel，放大/全显模式显示 fullLabel。 */
     structuralLabel: n.label || '',
     baseBorder: (n.borderWidth === undefined ? 2 : n.borderWidth),
-    label: showAll ? (n.fullLabel || n.label || '') : (n.label || '')
+    label: showAll ? (n.fullLabel || n.label || '') : (n.label || ''),
+    /* 父页保存的手动布局坐标必须传到画布：缺了这一步，所有节点都以 vis
+       默认的 (0,0) 起步，一旦物理被关闭就会全部叠在原点上（整图变成一坨），
+       而用户手动摆好的位置在刷新后也会丢失。0,0 视为"没有坐标"。 */
+    ...((typeof n.x === 'number' && typeof n.y === 'number' && (n.x !== 0 || n.y !== 0))
+      ? { x: n.x, y: n.y }
+      : {})
   }));
 
   const nodeIdSet = new Set(ns.map(n => n.id));
@@ -571,8 +596,10 @@ function applyLod(){
     var upd = nodes.get().map(function(n){
       var level = (n.level === undefined) ? 0 : n.level;
       var isLeaf = level >= 3;
-      var base = (n.baseSize === undefined ? n.size : n.baseSize);
-      if (n.baseSize === undefined) n.baseSize = n.size;
+      /* 基准值只在第一次记录：多次 LOD 切换不会累积缩放漂移 */
+      if (n.baseSize === undefined) { n.baseSize = n.size; }
+      if (n.baseBorder === undefined) { n.baseBorder = (n.borderWidth === undefined ? 2 : n.borderWidth); }
+      var base = n.baseSize;
       return {
         id: n.id,
         borderWidth: lod >= 1 ? (n.baseBorder === undefined ? 2 : n.baseBorder) : 0,
@@ -606,6 +633,11 @@ function smoothFocus(nodeId){
   var t0 = performance.now();
   var DUR = 480;
   if (focusRaf) cancelAnimationFrame(focusRaf);
+  /* 兜底：无论 rAF 是否被节流/取消，定时器到点强制落到终点，
+     避免相机停在半路（rAF 在后台/不可见页面会被浏览器冻结）。 */
+  var settleTimer = setTimeout(function(){
+    try { network.moveTo({ position: { x: pos.x, y: pos.y }, scale: toScale, animation: false }); } catch(_) {}
+  }, DUR + 120);
   var step = function(){
     var p = Math.min(1, (performance.now() - t0) / DUR);
     /* easeInOutCubic */
@@ -620,8 +652,8 @@ function smoothFocus(nodeId){
         animation: false
       });
     } catch(_) {}
-    if (p < 1) focusRaf = requestAnimationFrame(step);
-    else focusRaf = null;
+    if (p < 1) { focusRaf = requestAnimationFrame(step); }
+    else { focusRaf = null; clearTimeout(settleTimer); }
   };
   focusRaf = requestAnimationFrame(step);
   /* 邻域高亮：被聚焦节点及一跳邻居加深描边，其余淡化——视线立刻收拢 */
@@ -662,48 +694,17 @@ function clearFocusHighlight(){
    注意只做一次，且 durations 要短（400ms 内），否则用户会觉得卡。 */
 var entrancePlayed = false;
 function playEntrance(){
-  if (!network || !nodes || entrancePlayed) return;
+  /* 零风险进场：只做相机从远景推近，绝不修改节点坐标。
+     （先前版本把节点全部收拢到重心再靠 rAF 展开——一旦 rAF 被浏览器节流
+      或动画中途出错，节点会永远堆在中心一个点上，整个图看起来是空白。
+      这是严重事故，改为纯相机动画，节点数据一个字都不碰。） */
+  if (!network || entrancePlayed) return;
   entrancePlayed = true;
   try {
-    var t0 = performance.now();
-    var DUR = 420;
-    var list = nodes.get();
-    if (!list.length) return;
-    /* 记录目标坐标（稳定后的位置即目标） */
-    var target = {};
-    list.forEach(function(n){ target[n.id] = { x: n.x, y: n.y }; });
-    /* 中心点：整图重心 */
-    var cx = 0, cy = 0;
-    list.forEach(function(n){ cx += (n.x||0); cy += (n.y||0); });
-    cx /= list.length; cy /= list.length;
-    /* 起始态：全部收拢到重心 */
-    nodes.update(list.map(function(n){
-      return { id: n.id, x: cx, y: cy, opacity: 0.15 };
-    }));
-    var tick = function(){
-      var p = Math.min(1, (performance.now() - t0) / DUR);
-      /* easeOutCubic */
-      var e = 1 - Math.pow(1 - p, 3);
-      nodes.update(list.map(function(n, i){
-        var t = target[n.id];
-        /* 按层级错峰：结构节点先到位，叶子稍后（最多 120ms 延迟） */
-        var delay = Math.min(0.35, (n.level || 0) * 0.12);
-        var ep = Math.max(0, (e - delay) / (1 - delay));
-        return {
-          id: n.id,
-          x: cx + (t.x - cx) * ep,
-          y: cy + (t.y - cy) * ep,
-          opacity: 0.15 + 0.85 * ep
-        };
-      }));
-      if (p < 1) requestAnimationFrame(tick);
-      else {
-        /* 收尾：恢复不透明 */
-        nodes.update(list.map(function(n){ return { id: n.id, opacity: undefined }; }));
-      }
-    };
-    requestAnimationFrame(tick);
-  } catch(_) {}
+    network.fit({ animation: { duration: 420, easingFunction: 'easeInOutQuad' } });
+  } catch(_) {
+    try { network.fit(); } catch(__) {}
+  }
 }
 
 /* 渐进呈现（AntV G6 设计指引：先概览，再放大看细节）。
@@ -844,12 +845,33 @@ function mount(){
     network = new vis.Network(document.getElementById('mynetwork'), {nodes, edges}, opts);
     /* 稳定结束后强制整图取景：fit:true 在窄高画布上可能取景过早，导致节点挤成一条横带 */
     network.once('stabilizationIterationsDone', function() {
+      /* 顺序很重要：先把物理算出来的坐标固化进 DataSet，再关物理。
+         如果先关物理再取坐标，某些 vis 版本会拿到全 0 的初始坐标，
+         结果所有节点叠在原点，整图看起来是空白（线上事故根因）。 */
+      try {
+        var posFix = network.getPositions();
+        var fixList = Object.keys(posFix).map(function (id) {
+          return { id: id, x: posFix[id].x, y: posFix[id].y };
+        });
+        var degenerate = fixList.length > 1 && fixList.every(function (f) {
+          return Math.abs(f.x - fixList[0].x) < 0.5 && Math.abs(f.y - fixList[0].y) < 0.5;
+        });
+        if (degenerate) {
+          /* 坐标退化（全部同点）：说明布局没算出来，重新 stabilize 一次 */
+          try { network.stabilize(180); } catch(_) {}
+        } else if (fixList.length && nodes) {
+          nodes.update(fixList);
+        }
+      } catch (_) {}
       try { network.fit({ animation: false }); } catch(_) {}
-      applyLabelVisibility();
-      applyLod();
-      playEntrance();
-      /* 层级布局稳定后自动关闭物理：否则用户拖动节点，物理约束会把它拉回原位，
-         表现就是"节点拖不动"。坐标型布局（radial/clustered）本就关物理，不受影响。 */
+      /* 标签/LOD 的批量 update 放到下一帧：紧贴 fit 同步执行会与 vis 的
+         取景事务抢时序，偶发把节点坐标重置为 0。 */
+      requestAnimationFrame(function () {
+        applyLabelVisibility();
+        applyLod();
+        playEntrance();
+      });
+      /* 坐标固化后再关物理：否则用户拖动节点会被物理约束拉回原位。 */
       try {
         var lay = network.physics && network.physics.options;
         if (lay && lay.enabled !== false) network.setOptions({ physics: { enabled: false } });
