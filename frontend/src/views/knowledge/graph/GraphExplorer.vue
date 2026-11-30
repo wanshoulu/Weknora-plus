@@ -360,11 +360,17 @@
         <div class="graph-explorer__detail-head">
           <span class="graph-explorer__detail-dot" :style="{ background: nodeColor(selectedNode.type) }" />
           <span class="graph-explorer__detail-name">{{ selectedNode.name }}</span>
-          <t-tag size="small" variant="light">{{ nodeTypeLabel(selectedNode.type) }}</t-tag>
+          <t-tag size="small" variant="light">{{ nodeTypeDisplay(selectedNode.type) }}</t-tag>
           <button type="button" class="graph-explorer__detail-close" @click="selectedNode = null">
             <t-icon name="close" size="14px" />
           </button>
         </div>
+        <!-- 头部元信息：ID + 类型描述（对齐 graph-builder PropertyPanel 的 ID/来源行） -->
+        <div class="graph-explorer__detail-id">
+          ID：{{ selectedNode.id }}
+          <span v-if="nodeRoleOf(selectedNode)">{{ ' · ' + nodeRoleOf(selectedNode) }}</span>
+        </div>
+        <p v-if="nodeTypeDesc(selectedNode.type)" class="graph-explorer__detail-typedesc">{{ nodeTypeDesc(selectedNode.type) }}</p>
         <template v-if="editMode && editingNode">
           <!-- schema 驱动表单：按模板 node_types[].fields 渲染（enum 下拉 / tags 逗号输入 / multiline 多行）
                graph-builder PropertyPanel 同款：AI 审核建议内联到对应字段下方 -->
@@ -469,29 +475,47 @@
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailScenes') }}</p>
             <SceneView :model-value="browseScenes" />
           </div>
-          <div v-if="browseFieldRows.length" class="graph-explorer__detail-props">
+          <!-- 阶段分组详情（对齐 graph-builder property_sections：结构/绑定/语义分组折叠） -->
+          <details
+            v-for="group in browseFieldGroups"
+            :key="group.title"
+            class="graph-explorer__detail-group"
+            open
+          >
+            <summary class="graph-explorer__detail-group-title">{{ group.title }}<span class="graph-explorer__detail-group-count">{{ group.rows.length }}</span></summary>
+            <div class="graph-explorer__detail-props">
+              <template v-for="row in group.rows" :key="row.key">
+                <div class="graph-explorer__detail-row" :class="{ 'graph-explorer__detail-row--updated': aiUpdatedFields.has(row.key), 'is-empty': row.empty }">
+                  <span class="graph-explorer__detail-label">{{ row.label }}</span>
+                  <span class="graph-explorer__detail-value">{{ row.value }}</span>
+                </div>
+                <!-- tags 类型渲染成标签片（graph-builder TagsInput 同款） -->
+                <div
+                  v-if="row.type === 'tags' && !row.empty"
+                  class="graph-explorer__detail-tags"
+                >
+                  <t-tag v-for="tg in tagListOf(row.key)" :key="tg" size="small" variant="light">{{ tg }}</t-tag>
+                </div>
+                <!-- 该字段的 AI 审核建议内联卡片 -->
+                <AiReviewCard
+                  v-for="(item, i) in aiReviewItems.filter(it => (it.payload?.field || it.payload?.fieldLabel) === row.key)"
+                  :key="row.key + '-' + i"
+                  :item="item"
+                  :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+                  @apply="applyAiSuggestionThenSave(item)"
+                  @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+                />
+              </template>
+            </div>
+          </details>
+          <!-- 无分组模板时兜底平铺 -->
+          <div v-if="!browseFieldGroups.length && browseFieldRows.length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
             <template v-for="row in browseFieldRows" :key="row.key">
-              <div class="graph-explorer__detail-row" :class="{ 'graph-explorer__detail-row--updated': aiUpdatedFields.has(row.key) }">
+              <div class="graph-explorer__detail-row" :class="{ 'graph-explorer__detail-row--updated': aiUpdatedFields.has(row.key), 'is-empty': row.empty }">
                 <span class="graph-explorer__detail-label">{{ row.label }}</span>
                 <span class="graph-explorer__detail-value">{{ row.value }}</span>
               </div>
-              <!-- tags 类型渲染成标签片（graph-builder TagsInput 同款） -->
-              <div
-                v-if="fieldTypeOf(row.key) === 'tags'"
-                class="graph-explorer__detail-tags"
-              >
-                <t-tag v-for="tg in tagListOf(row.key)" :key="tg" size="small" variant="light">{{ tg }}</t-tag>
-              </div>
-              <!-- 该字段的 AI 审核建议内联卡片 -->
-              <AiReviewCard
-                v-for="(item, i) in aiReviewItems.filter(it => (it.payload?.field || it.payload?.fieldLabel) === row.key)"
-                :key="row.key + '-' + i"
-                :item="item"
-                :decision="aiDecisions[aiReviewItems.indexOf(item)]"
-                @apply="applyAiSuggestionThenSave(item)"
-                @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
-              />
             </template>
           </div>
           <p class="graph-explorer__detail-meta">
@@ -548,6 +572,11 @@
               </template>
             </dl>
           </div>
+          <!-- 原始数据（对齐 graph-builder 📦 raw 折叠块）：底层字段完整可查证 -->
+          <details class="graph-explorer__detail-group graph-explorer__raw">
+            <summary class="graph-explorer__detail-group-title">{{ t('knowledgeEditor.graphExplorer.detailRaw') }}</summary>
+            <pre class="graph-explorer__raw-pre">{{ rawNodeJson(selectedNode) }}</pre>
+          </details>
         </template>
       </div>
 
@@ -555,12 +584,14 @@
       <div v-else-if="selectedEdge" class="graph-explorer__panel">
         <div class="graph-explorer__detail-head">
           <t-icon name="link" size="14px" class="graph-explorer__detail-dot-icon" />
-          <span class="graph-explorer__detail-name">{{ selectedEdge.type }}</span>
+          <span class="graph-explorer__detail-name">{{ edgeTypeDisplay(selectedEdge.type) }}</span>
           <t-tag size="small" variant="light">{{ t('knowledgeEditor.graphExplorer.detailEdge') }}</t-tag>
           <button type="button" class="graph-explorer__detail-close" @click="selectedEdge = null">
             <t-icon name="close" size="14px" />
           </button>
         </div>
+        <div class="graph-explorer__detail-id">ID：{{ selectedEdge.id }} · {{ selectedEdge.type }}</div>
+        <p v-if="edgeTypeDesc(selectedEdge.type)" class="graph-explorer__detail-typedesc">{{ edgeTypeDesc(selectedEdge.type) }}</p>
         <div class="graph-explorer__detail-endpoints">
           <span class="graph-explorer__endpoint" :title="selectedEdge.source">{{ nodeName(selectedEdge.source) }}</span>
           <t-icon name="arrow-right" size="14px" class="graph-explorer__endpoint-arrow" />
@@ -624,14 +655,22 @@
           </div>
         </template>
         <template v-else>
-          <!-- 浏览模式：边 schema 字段展示 -->
+          <!-- 浏览模式：边 schema 字段展示（空值也列出） -->
           <div v-if="browseEdgeRows.length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
-            <div v-for="row in browseEdgeRows" :key="row.key" class="graph-explorer__detail-row">
+            <div v-for="row in browseEdgeRows" :key="row.key" class="graph-explorer__detail-row" :class="{ 'is-empty': row.empty }">
               <span class="graph-explorer__detail-label">{{ row.label }}</span>
               <span class="graph-explorer__detail-value">{{ row.value }}</span>
+              <div v-if="row.type === 'tags' && !row.empty" class="graph-explorer__detail-tags">
+                <t-tag v-for="tg in tagListOf(row.key)" :key="tg" size="small" variant="light">{{ tg }}</t-tag>
+              </div>
             </div>
           </div>
+          <!-- 边的原始数据折叠块 -->
+          <details class="graph-explorer__detail-group graph-explorer__raw">
+            <summary class="graph-explorer__detail-group-title">{{ t('knowledgeEditor.graphExplorer.detailRaw') }}</summary>
+            <pre class="graph-explorer__raw-pre">{{ rawEdgeJson(selectedEdge) }}</pre>
+          </details>
         </template>
       </div>
 
@@ -1318,6 +1357,20 @@ const formatPropValue = (v: unknown): string => {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
   try { return JSON.stringify(v); } catch { return String(v); }
+};
+/** 层级角色（node_role）：头部元信息展示，对齐 graph-builder 的类型角色标识 */
+const nodeRoleOf = (node: { props?: Record<string, unknown> }): string => {
+  const v = node.props?.node_role;
+  return v == null || v === '' ? '' : String(v);
+};
+/** 原始数据 JSON（对齐 graph-builder 📦 raw 折叠块）：从 graphDoc 取完整原始对象 */
+const rawNodeJson = (node: { id: string; props?: Record<string, unknown> }): string => {
+  const origin = graphDoc.value?.nodes.find(n => n.id === node.id) ?? node;
+  try { return JSON.stringify(origin, null, 2); } catch { return String(origin); }
+};
+const rawEdgeJson = (edge: { id: string; props?: Record<string, unknown> }): string => {
+  const origin = graphDoc.value?.edges.find(e => e.id === edge.id) ?? edge;
+  try { return JSON.stringify(origin, null, 2); } catch { return String(origin); }
 };
 const edgeCount = computed(() => graphDoc.value?.edges.length || 0);
 
@@ -2183,17 +2236,17 @@ const setEdgeFieldValue = (field: SchemaField, raw: string) => {
   if (local) (local as any).props = props;
   dirty.value = true;
 };
-/** 浏览模式边字段表 */
-const browseEdgeRows = computed<Array<{ key: string; label: string; value: string }>>(() => {
+/** 浏览模式边字段表（空值也列出，便于发现未填字段） */
+const browseEdgeRows = computed<Array<{ key: string; label: string; value: string; empty: boolean; type: string }>>(() => {
   const se = selectedEdge.value;
   if (!se) return [];
   const fields = edgeSchemaFields.value[se.type] ?? [];
-  const out: Array<{ key: string; label: string; value: string }> = [];
+  const out: Array<{ key: string; label: string; value: string; empty: boolean; type: string }> = [];
   for (const f of fields) {
     const v = (se.props || {})[f.key];
-    if (v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
-    const text = Array.isArray(v) ? v.join('\u3001') : (typeof v === 'object' ? JSON.stringify(v) : String(v));
-    out.push({ key: f.key, label: f.label || f.key, value: text });
+    const empty = v == null || v === '' || (Array.isArray(v) && !v.length);
+    const text = empty ? EMPTY_VALUE : (Array.isArray(v) ? v.join('\u3001') : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
+    out.push({ key: f.key, label: f.label || f.key, value: text, empty, type: f.type });
   }
   return out;
 });
@@ -2202,20 +2255,41 @@ const browseEdgeRows = computed<Array<{ key: string; label: string; value: strin
 /** 浏览态字段行。展示原则（对齐 graph-builder：schema 驱动、一字段一展示、无重复）：
  *  - description 已在面板顶部整段展示，不再进属性表（去掉"同一内容显示两遍"）
  *  - name/title 已在头部展示，跳过
- *  - scenes 用 SceneView 结构化卡片渲染，不进文本行 */
-const browseFieldRows = computed<Array<{ key: string; label: string; value: string }>>(() => {
+ *  - scenes 用 SceneView 结构化卡片渲染，不进文本行
+ *  - 空值也列出（标"—"），让"模板要求但尚未填写"的字段可见——这正是信息完整性缺口 */
+const EMPTY_VALUE = '—';
+const browseFieldRows = computed<Array<{ key: string; label: string; value: string; empty: boolean; type: string }>>(() => {
   const se = selectedNode.value;
   if (!se) return [];
   const fields = nodeSchemaFields.value[se.type || ''] ?? [];
-  const out: Array<{ key: string; label: string; value: string }> = [];
+  const out: Array<{ key: string; label: string; value: string; empty: boolean; type: string }> = [];
   for (const f of fields) {
     if (f.key === 'description' || f.key === 'name' || f.key === 'title' || f.key === 'scenes') continue;
     const v = (se.props || {})[f.key];
-    if (v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
-    const text = Array.isArray(v) ? v.join('、') : (typeof v === 'object' ? JSON.stringify(v) : String(v));
-    out.push({ key: f.key, label: f.label || f.key, value: text });
+    const empty = v == null || v === '' || (Array.isArray(v) && !v.length);
+    const text = empty ? EMPTY_VALUE : (Array.isArray(v) ? v.join('、') : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
+    out.push({ key: f.key, label: f.label || f.key, value: text, empty, type: f.type });
   }
   return out;
+});
+/** 按模板 property_sections 把字段分组（结构/绑定/语义），其余未声明字段归入"其它"。
+ *  每节只含该节点类型适用的字段；对齐 graph-builder templateToEditorSchema 的分组逻辑。 */
+interface FieldGroup { title: string; rows: Array<{ key: string; label: string; value: string; empty: boolean; type: string }> }
+const browseFieldGroups = computed<FieldGroup[]>(() => {
+  const all = browseFieldRows.value;
+  const type = selectedNode.value?.type || '';
+  const consumed = new Set<string>();
+  const groups: FieldGroup[] = [];
+  for (const sec of propertySections.value) {
+    const keys = new Set(sec.fields?.[type] ?? []);
+    if (!keys.size) continue;
+    const rows = all.filter(r => keys.has(r.key));
+    rows.forEach(r => consumed.add(r.key));
+    if (rows.length) groups.push({ title: sec.label, rows });
+  }
+  const rest = all.filter(r => !consumed.has(r.key));
+  if (rest.length) groups.push({ title: t('knowledgeEditor.graphExplorer.detailGroupOther'), rows: rest });
+  return groups;
 });
 /** 浏览态 scenes 原始值（SceneView 结构化渲染） */
 const browseScenes = computed(() => {
@@ -2417,6 +2491,12 @@ interface SchemaField {
 }
 const nodeSchemaFields = ref<Record<string, SchemaField[]>>({});
 const edgeSchemaFields = ref<Record<string, SchemaField[]>>({});
+/** 对齐 graph-builder templateSchema：类型定义（中文 label + 描述）与阶段分组 */
+interface TypeDef { type: string; label: string; description?: string; color?: string }
+const nodeTypeDefs = ref<TypeDef[]>([]);
+const edgeTypeDefs = ref<TypeDef[]>([]);
+interface PropertySection { key: string; label: string; fields: Record<string, string[]> }
+const propertySections = ref<PropertySection[]>([]);
 /** 加载模板全量 schema（与 layout 同一个请求，一并缓存） */
 const loadTemplateSchemas = async () => {
   if (!props.knowledgeBaseId) return;
@@ -2424,25 +2504,45 @@ const loadTemplateSchemas = async () => {
     const res = await httpGet<{
       success?: boolean;
       data?: {
-        node_types?: Array<{ type?: string; fields?: SchemaField[] }>;
-        edge_types?: Array<{ type?: string; fields?: SchemaField[] }>;
+        node_types?: Array<{ type?: string; label?: string; description?: string; fields?: SchemaField[]; style?: { color?: string } }>;
+        edge_types?: Array<{ type?: string; label?: string; description?: string; fields?: SchemaField[]; style?: { color?: string } }>;
+        metadata?: { property_sections?: PropertySection[] };
       };
     }>(`/api/v1/graph-builder/template?asset=kb-${encodeURIComponent(props.knowledgeBaseId.toLowerCase())}`);
     const ns: Record<string, SchemaField[]> = {};
+    const nDefs: TypeDef[] = [];
     for (const nt of res?.data?.node_types ?? []) {
-      if (nt.type) ns[nt.type] = (nt.fields ?? []).filter(f => f && f.key);
+      if (nt.type) {
+        ns[nt.type] = (nt.fields ?? []).filter(f => f && f.key);
+        nDefs.push({ type: nt.type, label: nt.label || nt.type, description: nt.description, color: nt.style?.color });
+      }
     }
     nodeSchemaFields.value = ns;
+    nodeTypeDefs.value = nDefs;
     const es: Record<string, SchemaField[]> = {};
+    const eDefs: TypeDef[] = [];
     for (const et of res?.data?.edge_types ?? []) {
-      if (et.type) es[et.type] = (et.fields ?? []).filter(f => f && f.key);
+      if (et.type) {
+        es[et.type] = (et.fields ?? []).filter(f => f && f.key);
+        eDefs.push({ type: et.type, label: et.label || et.type, description: et.description, color: et.style?.color });
+      }
     }
     edgeSchemaFields.value = es;
+    edgeTypeDefs.value = eDefs;
+    propertySections.value = res?.data?.metadata?.property_sections ?? [];
   } catch {
     nodeSchemaFields.value = {};
     edgeSchemaFields.value = {};
+    nodeTypeDefs.value = [];
+    edgeTypeDefs.value = [];
+    propertySections.value = [];
   }
 };
+/** 类型中文 label（对齐 graph-builder typeTag 展示中文而非裸枚举） */
+const nodeTypeDisplay = (type?: string) => nodeTypeDefs.value.find(d => d.type === type)?.label || nodeTypeLabel(type);
+const edgeTypeDisplay = (type?: string) => edgeTypeDefs.value.find(d => d.type === type)?.label || String(type ?? '');
+const nodeTypeDesc = (type?: string) => nodeTypeDefs.value.find(d => d.type === type)?.description || '';
+const edgeTypeDesc = (type?: string) => edgeTypeDefs.value.find(d => d.type === type)?.description || '';
 /** 当前编辑节点的 schema 字段（无模板时回落 name/description） */
 const currentFields = computed<SchemaField[]>(() => {
   const e = editingNode.value;
@@ -3180,6 +3280,81 @@ onUnmounted(() => {
   color: var(--td-text-color-primary);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+/* 对齐 graph-builder：ID/来源行、类型描述、阶段分组折叠、空值占位、raw 原始块 */
+.graph-explorer__detail-id {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  line-height: 1.5;
+  margin: -2px 0 6px;
+  overflow-wrap: anywhere;
+}
+.graph-explorer__detail-typedesc {
+  margin: 0 0 8px;
+  font-size: var(--app-text-xs);
+  line-height: 1.55;
+  color: var(--td-text-color-secondary);
+  padding: 6px 8px;
+  background: var(--td-bg-color-container-hover);
+  border-radius: var(--app-radius-xs);
+}
+.graph-explorer__detail-row.is-empty .graph-explorer__detail-value {
+  color: var(--td-text-color-placeholder);
+  font-style: italic;
+}
+.graph-explorer__detail-group {
+  margin-bottom: 8px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm, 6px);
+  overflow: hidden;
+}
+.graph-explorer__detail-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+  background: var(--td-bg-color-container-hover);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  &::before {
+    content: '';
+    width: 5px; height: 5px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+  }
+}
+.graph-explorer__detail-group[open] > .graph-explorer__detail-group-title::before {
+  transform: rotate(-135deg);
+}
+.graph-explorer__detail-group-count {
+  margin-left: auto;
+  font-size: var(--app-text-xs);
+  font-weight: 400;
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__detail-group .graph-explorer__detail-props {
+  padding: 4px 9px 7px;
+}
+.graph-explorer__raw {
+  margin-top: 10px;
+}
+.graph-explorer__raw-pre {
+  margin: 0;
+  padding: 8px 9px;
+  max-height: 260px;
+  overflow: auto;
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-page);
 }
 .graph-explorer__neighbors {
   margin-top: 8px;

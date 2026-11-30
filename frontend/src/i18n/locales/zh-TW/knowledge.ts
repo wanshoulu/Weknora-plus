@@ -335,6 +335,8 @@ export default {
       statNodes: '{n} nodes',
       statEdges: '{n} relations',
       detailScenes: '意圖場景',
+      detailRaw: '原始資料',
+      detailGroupOther: '其它欄位',
       descExpand: '點擊展開全文',
       descCollapse: '點擊收起',
       detailProps: '屬性',

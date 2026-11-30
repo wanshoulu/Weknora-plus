@@ -1888,6 +1888,8 @@ export default {
       buildDoneMsg: 'Generated {version}; canvas switched to the new version',
       detailRelations: '{n} relations',
       detailScenes: 'Intent scenes',
+      detailRaw: 'Raw data',
+      detailGroupOther: 'Other fields',
       descExpand: 'Click to expand',
       descCollapse: 'Click to collapse',
       detailProps: 'Properties',

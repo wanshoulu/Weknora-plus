@@ -1272,6 +1272,8 @@ export default {
       buildDoneMsg: '已生成 {version}，画布已切换到新版本',
       detailRelations: '关联 {n} 条关系',
       detailScenes: '意图场景',
+      detailRaw: '原始数据',
+      detailGroupOther: '其它字段',
       descExpand: '点击展开全文',
       descCollapse: '点击收起',
       detailProps: '属性',

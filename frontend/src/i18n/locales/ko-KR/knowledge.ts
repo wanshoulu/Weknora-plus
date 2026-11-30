@@ -335,6 +335,8 @@ export default {
       statNodes: '{n} nodes',
       statEdges: '{n} relations',
       detailScenes: 'Intent scenes',
+      detailRaw: 'Raw data',
+      detailGroupOther: 'Other fields',
       descExpand: 'Click to expand',
       descCollapse: 'Click to collapse',
       detailProps: '속성',
