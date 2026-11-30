@@ -457,6 +457,8 @@ export default {
       aiDismiss: '확인',
       sceneAdd: '장면 추가',
       sceneEmpty: '장면이 없습니다. 위 버튼으로 추가',
+      layerShowAll: 'All',
+      layerStructureOnly: 'Structure',
       layerNodeTypes: '노드 유형',
       layerEdgeTypes: '관계 유형',
       tagsPlaceholder: '쉼표로 구분하여 입력',

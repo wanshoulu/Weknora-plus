@@ -19,53 +19,7 @@
       >
         <template #prefixIcon><t-icon name="search" /></template>
       </t-input>
-      <!-- 显示内容开关：节点类型 / 边类型显隐（graph-builder 同款） -->
-      <t-popover trigger="click" placement="bottom-right">
-        <t-button variant="text" size="small">
-          <template #icon><t-icon name="setting-1" /></template>
-        </t-button>
-        <template #content>
-          <div class="graph-explorer__layer-panel">
-            <label class="graph-explorer__layer-row graph-explorer__layer-row--switch">
-              <input
-                type="checkbox"
-                :checked="showAllLabels"
-                @change="setShowAllLabels(($event.target as HTMLInputElement).checked)"
-              />
-              <span class="graph-explorer__layer-name">{{ t('knowledgeEditor.graphExplorer.layerShowAllLabels') }}</span>
-            </label>
-            <p class="graph-explorer__layer-title">{{ t('knowledgeEditor.graphExplorer.layerNodeTypes') }}</p>
-            <label
-              v-for="(cnt, type) in nodeTypeCounts"
-              :key="'nt-' + type"
-              class="graph-explorer__layer-row"
-            >
-              <input
-                type="checkbox"
-                :checked="!hiddenNodeTypes[type]"
-                @change="toggleNodeType(String(type))"
-              />
-              <span class="graph-explorer__layer-dot" :style="{ background: nodeColor(String(type)) }" />
-              <span class="graph-explorer__layer-name">{{ nodeTypeLabel(String(type)) }}</span>
-              <span class="graph-explorer__layer-count">{{ cnt }}</span>
-            </label>
-            <p class="graph-explorer__layer-title">{{ t('knowledgeEditor.graphExplorer.layerEdgeTypes') }}</p>
-            <label
-              v-for="(cnt, type) in edgeTypeCounts"
-              :key="'et-' + type"
-              class="graph-explorer__layer-row"
-            >
-              <input
-                type="checkbox"
-                :checked="!hiddenEdgeTypes[type]"
-                @change="toggleEdgeType(String(type))"
-              />
-              <span class="graph-explorer__layer-name">{{ type }}</span>
-              <span class="graph-explorer__layer-count">{{ cnt }}</span>
-            </label>
-          </div>
-        </template>
-      </t-popover>
+      <!-- 显示内容开关移到右侧统计面板（graph-builder 同款：统计与过滤一体化） -->
       <t-tooltip :content="t('knowledgeEditor.graphExplorer.fitView')">
         <t-button variant="text" size="small" @click="fit">
           <template #icon><t-icon name="fullscreen-2" /></template>
@@ -218,16 +172,38 @@
 
     <!-- 右侧常驻信息栏：统计 / 打分 / 选中详情（含 AI 辅助审核） -->
     <aside class="graph-explorer__sidebar">
-      <!-- 统计 -->
+      <!-- 统计 + 类型过滤一体化（graph-builder 同款）：
+           每种节点/边类型一行（复选框 + 色点 + 名称 + 数量），取消勾选即从画布折叠该类型 -->
       <div class="graph-explorer__panel">
-        <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.statsTitle') }}</p>
+        <div class="graph-explorer__panel-head">
+          <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.statsTitle') }}</p>
+          <!-- 快捷操作：全部显示 / 仅结构（隐藏叶子） -->
+          <div class="graph-explorer__panel-actions">
+            <button
+              type="button"
+              class="graph-explorer__panel-action"
+              :class="{ 'is-active': !hasHiddenTypes }"
+              @click="showAllTypes"
+            >
+              {{ t('knowledgeEditor.graphExplorer.layerShowAll') }}
+            </button>
+            <button
+              type="button"
+              class="graph-explorer__panel-action"
+              :class="{ 'is-active': structureOnly }"
+              @click="toggleStructureOnly"
+            >
+              {{ t('knowledgeEditor.graphExplorer.layerStructureOnly') }}
+            </button>
+          </div>
+        </div>
         <div class="graph-explorer__stats">
           <div class="graph-explorer__stat-item">
-            <span class="graph-explorer__stat-value">{{ nodeCount }}</span>
+            <span class="graph-explorer__stat-value">{{ visibleNodeCount }}</span>
             <span class="graph-explorer__stat-label">{{ t('knowledgeEditor.graphExplorer.panelStatNodes') }}</span>
           </div>
           <div class="graph-explorer__stat-item">
-            <span class="graph-explorer__stat-value">{{ edgeCount }}</span>
+            <span class="graph-explorer__stat-value">{{ visibleEdgeCount }}</span>
             <span class="graph-explorer__stat-label">{{ t('knowledgeEditor.graphExplorer.panelStatEdges') }}</span>
           </div>
           <div class="graph-explorer__stat-item">
@@ -235,22 +211,53 @@
             <span class="graph-explorer__stat-label">{{ t('knowledgeEditor.graphExplorer.panelStatTypes') }}</span>
           </div>
         </div>
-        <!-- 类型分布 -->
+        <!-- 节点类型：统计 + 显示开关 -->
         <div v-if="typeDistribution.length" class="graph-explorer__type-dist">
-          <div v-for="d in typeDistribution" :key="d.type" class="graph-explorer__type-row">
+          <p class="graph-explorer__type-dist-title">{{ t('knowledgeEditor.graphExplorer.layerNodeTypes') }}</p>
+          <label
+            v-for="d in typeDistribution"
+            :key="d.type"
+            class="graph-explorer__type-row graph-explorer__type-row--toggle"
+            :title="nodeTypeLabel(d.type) + ' · ' + d.count"
+          >
+            <input
+              type="checkbox"
+              :checked="!hiddenNodeTypes[d.type]"
+              @change="toggleNodeType(d.type)"
+            />
             <span class="graph-explorer__type-dot" :style="{ background: nodeColor(d.type) }" />
-            <span class="graph-explorer__type-name">{{ nodeTypeLabel(d.type) }}</span>
+            <span class="graph-explorer__type-name" :class="{ 'is-hidden': !!hiddenNodeTypes[d.type] }">{{ nodeTypeLabel(d.type) }}</span>
             <span class="graph-explorer__type-count">{{ d.count }}</span>
-          </div>
+          </label>
         </div>
-        <!-- 边类型分布 -->
+        <!-- 边类型：统计 + 显示开关 -->
         <div v-if="edgeTypeDistribution.length" class="graph-explorer__type-dist graph-explorer__type-dist--edges">
-          <div v-for="d in edgeTypeDistribution" :key="d.type" class="graph-explorer__type-row">
+          <p class="graph-explorer__type-dist-title">{{ t('knowledgeEditor.graphExplorer.layerEdgeTypes') }}</p>
+          <label
+            v-for="d in edgeTypeDistribution"
+            :key="d.type"
+            class="graph-explorer__type-row graph-explorer__type-row--toggle"
+            :title="d.type + ' · ' + d.count"
+          >
+            <input
+              type="checkbox"
+              :checked="!hiddenEdgeTypes[d.type]"
+              @change="toggleEdgeType(d.type)"
+            />
             <t-icon name="link" size="12px" class="graph-explorer__type-edge-icon" />
-            <span class="graph-explorer__type-name">{{ d.type }}</span>
+            <span class="graph-explorer__type-name" :class="{ 'is-hidden': !!hiddenEdgeTypes[d.type] }">{{ d.type }}</span>
             <span class="graph-explorer__type-count">{{ d.count }}</span>
-          </div>
+          </label>
         </div>
+        <!-- 标签密度开关 -->
+        <label class="graph-explorer__type-row graph-explorer__type-row--toggle graph-explorer__labels-switch">
+          <input
+            type="checkbox"
+            :checked="showAllLabels"
+            @change="setShowAllLabels(($event.target as HTMLInputElement).checked)"
+          />
+          <span class="graph-explorer__type-name">{{ t('knowledgeEditor.graphExplorer.layerShowAllLabels') }}</span>
+        </label>
       </div>
 
       <!-- 打分（质检快照） -->
@@ -917,8 +924,7 @@ const typeDistribution = computed(() => {
   }
   return [...counts.entries()]
     .map(([type, count]) => ({ type, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
+    .sort((a, b) => b.count - a.count);
 });
 
 const edgeTypeDistribution = computed(() => {
@@ -929,8 +935,7 @@ const edgeTypeDistribution = computed(() => {
   }
   return [...counts.entries()]
     .map(([type, count]) => ({ type, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 6);
+    .sort((a, b) => b.count - a.count);
 });
 
 const sidebarScore = ref<{ score?: number; grade?: string } | null>(null);
@@ -1626,9 +1631,46 @@ const computeClusteredPositions = (): Array<{ id: string; x: number; y: number }
 
 const fit = () => post({ type: 'fitView' });
 
-/* ---------- 显示内容开关（graph-builder 同款：节点类型/边类型显隐） ---------- */
+/* ---------- 显示内容开关（graph-builder 同款：右侧统计面板一体化过滤） ---------- */
 const hiddenNodeTypes = ref<Record<string, boolean>>({});
 const hiddenEdgeTypes = ref<Record<string, boolean>>({});
+/** 画布当前可见节点/边数（按类型过滤后），统计面板展示过滤后的真实规模 */
+const visibleNodeCount = computed(() =>
+  (graphDoc.value?.nodes ?? []).filter(n => !hiddenNodeTypes.value[n.type || 'other']).length);
+const visibleEdgeCount = computed(() =>
+  (graphDoc.value?.edges ?? []).filter(e => !hiddenEdgeTypes.value[e.type || 'related_to']).length);
+/** 是否有被隐藏的类型（"全部显示"按钮高亮态） */
+const hasHiddenTypes = computed(() =>
+  Object.values(hiddenNodeTypes.value).some(Boolean) || Object.values(hiddenEdgeTypes.value).some(Boolean));
+/** 仅结构模式：图中所有 L3 叶子类型是否全部隐藏（保留根/领域/类目骨架） */
+const structureOnly = computed(() => {
+  const leafKeys = new Set<string>();
+  for (const n of graphDoc.value?.nodes ?? []) {
+    if (levelOfType(n.type) === 3) leafKeys.add(n.type || 'other');
+  }
+  if (!leafKeys.size) return false;
+  return [...leafKeys].every(t => hiddenNodeTypes.value[t]);
+});
+const showAllTypes = () => {
+  hiddenNodeTypes.value = {};
+  hiddenEdgeTypes.value = {};
+  pushFilter();
+};
+const toggleStructureOnly = () => {
+  if (structureOnly.value) {
+    showAllTypes();
+    return;
+  }
+  // 隐藏全部叶子节点类型（层级图谱是 LEAF；实体图谱按类型名兜底）
+  const next: Record<string, boolean> = {};
+  for (const n of graphDoc.value?.nodes ?? []) {
+    const t = n.type || 'other';
+    const k = String(t).toUpperCase();
+    if (k === 'LEAF' || (levelOfType(t) === 3 && k !== 'LEAF')) next[t] = true;
+  }
+  hiddenNodeTypes.value = next;
+  pushFilter();
+};
 /** 标签密度：auto=概览时只显示结构节点、放大后自动补齐叶子；all=强制全显 */
 const showAllLabels = ref(false);
 const setShowAllLabels = (v: boolean) => {
@@ -1636,11 +1678,6 @@ const setShowAllLabels = (v: boolean) => {
   post({ type: 'setShowLabels', mode: v ? 'all' : 'auto' });
 };
 /** 按类型计数（画布数据） */
-const nodeTypeCounts = computed(() => {
-  const m: Record<string, number> = {};
-  for (const n of graphDoc.value?.nodes ?? []) m[n.type || 'other'] = (m[n.type || 'other'] || 0) + 1;
-  return m;
-});
 const edgeTypeCounts = computed(() => {
   const m: Record<string, number> = {};
   for (const e of graphDoc.value?.edges ?? []) m[e.type || 'related_to'] = (m[e.type || 'related_to'] || 0) + 1;
@@ -2659,17 +2696,78 @@ onUnmounted(() => {
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
 }
+.graph-explorer__panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.graph-explorer__panel-head .graph-explorer__panel-title {
+  margin: 0;
+}
+.graph-explorer__panel-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.graph-explorer__panel-action {
+  border: 1px solid var(--td-component-stroke);
+  background: transparent;
+  border-radius: var(--app-radius-sm);
+  padding: 2px 8px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  &:hover { color: var(--td-brand-color); border-color: var(--td-brand-color); }
+  &.is-active {
+    color: var(--td-brand-color);
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-light);
+  }
+}
 .graph-explorer__type-dist {
   margin-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+}
+.graph-explorer__type-dist-title {
+  margin: 0 0 4px;
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
 }
 .graph-explorer__type-row {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: var(--app-text-xs);
+}
+/* 可点击的过滤行：复选框 + 色点 + 名称 + 数量（graph-builder 图层行同款） */
+.graph-explorer__type-row--toggle {
+  padding: 3px 4px;
+  border-radius: var(--app-radius-sm);
+  cursor: pointer;
+  user-select: none;
+  &:hover { background: var(--td-bg-color-secondarycontainer); }
+  input[type='checkbox'] {
+    width: 14px;
+    height: 14px;
+    accent-color: var(--td-brand-color);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+}
+.graph-explorer__type-name.is-hidden {
+  color: var(--td-text-color-placeholder);
+  text-decoration: line-through;
+}
+.graph-explorer__labels-switch {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--td-component-stroke);
 }
 .graph-explorer__type-dot {
   width: 8px;
@@ -2731,49 +2829,6 @@ onUnmounted(() => {
   color: var(--td-text-color-primary);
   word-break: break-all;
   white-space: pre-wrap;
-}
-.graph-explorer__layer-panel {
-  min-width: 180px;
-  max-height: 320px;
-  overflow-y: auto;
-}
-.graph-explorer__layer-title {
-  margin: 8px 0 4px;
-  font-size: var(--app-text-xs);
-  font-weight: 500;
-  color: var(--td-text-color-secondary);
-  &:first-child { margin-top: 0; }
-}
-.graph-explorer__layer-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
-  font-size: var(--app-text-xs);
-  cursor: pointer;
-  color: var(--td-text-color-primary);
-}
-.graph-explorer__layer-row--switch {
-  padding: 4px 0;
-  font-weight: 500;
-  border-bottom: 1px dashed var(--td-component-stroke);
-  margin-bottom: 2px;
-}
-.graph-explorer__layer-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.graph-explorer__layer-name {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.graph-explorer__layer-count {
-  color: var(--td-text-color-placeholder);
-  font-size: 10px;
 }
 .graph-explorer__neighbors {
   margin-top: 8px;

@@ -1281,6 +1281,8 @@ export default {
       sceneAdd: '添加场景',
       sceneEmpty: '暂无场景，点击上方按钮添加',
       layerShowAllLabels: '显示全部节点标签（默认放大时自动显示）',
+      layerShowAll: '全部',
+      layerStructureOnly: '仅结构',
       layerNodeTypes: '节点类型',
       layerEdgeTypes: '关系类型',
       tagsPlaceholder: '多个值用逗号分隔',

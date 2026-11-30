@@ -457,6 +457,8 @@ export default {
       aiDismiss: '確認済み',
       sceneAdd: 'シーンを追加',
       sceneEmpty: 'シーンがありません。上のボタンで追加',
+      layerShowAll: 'All',
+      layerStructureOnly: 'Structure',
       layerNodeTypes: 'ノードタイプ',
       layerEdgeTypes: 'リレーションタイプ',
       tagsPlaceholder: 'カンマ区切りで入力',

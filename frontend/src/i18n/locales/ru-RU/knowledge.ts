@@ -457,6 +457,8 @@ export default {
       aiDismiss: 'Принято к сведению',
       sceneAdd: 'Добавить сценарий',
       sceneEmpty: 'Нет сценариев — добавьте кнопкой выше',
+      layerShowAll: 'All',
+      layerStructureOnly: 'Structure',
       layerNodeTypes: 'Типы узлов',
       layerEdgeTypes: 'Типы связей',
       tagsPlaceholder: 'Разделяйте запятыми',

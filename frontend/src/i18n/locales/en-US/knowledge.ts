@@ -1896,6 +1896,8 @@ export default {
       sceneAdd: 'Add scene',
       sceneEmpty: 'No scenes yet - click above to add one',
       layerShowAllLabels: 'Show all node labels (auto-shown on zoom)',
+      layerShowAll: 'All',
+      layerStructureOnly: 'Structure',
       layerNodeTypes: 'Node types',
       layerEdgeTypes: 'Relation types',
       tagsPlaceholder: 'Separate with commas',
