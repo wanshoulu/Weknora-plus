@@ -11,6 +11,7 @@ import { useUIStore } from '@/stores/ui';
 import BrowserIcon from '@/components/icons/BrowserIcon.vue';
 import { useMenuStore } from '@/stores/menu';
 import { listKnowledgeBases, searchKnowledge, batchQueryKnowledge, listKnowledgeTags } from '@/api/knowledge-base';
+import { fetchGraphVersions } from '@/api/graph-builder';
 import { listMCPServices, type MCPService } from '@/api/mcp-service';
 import { stopSession, transcribeVoice } from '@/api/chat';
 import type { SteerQueueItem } from '@/api/chat/steer';
@@ -601,6 +602,28 @@ const isModelLockedByAgent = computed(() => {
 });
 
 // Mention related state
+// 图谱节点数缓存：图谱实体存于 graph-builder，不走文档表，knowledge_count 恒为文档数（多为 0）。
+// @ 提及面板用版本列表补一次真实节点数；缓存避免每次输入都请求。
+const graphNodeCountCache = new Map<string, number>();
+const graphNodeCountInflight = new Map<string, Promise<number>>();
+const loadGraphNodeCount = (kbId: string): Promise<number> => {
+  if (graphNodeCountCache.has(kbId)) return Promise.resolve(graphNodeCountCache.get(kbId)!);
+  let p = graphNodeCountInflight.get(kbId);
+  if (p) return p;
+  p = fetchGraphVersions(kbId).then((rows: any[]) => {
+    const drafts = (rows || []).filter((r: any) => r && r.status === 'draft');
+    const latest = drafts.length ? drafts[drafts.length - 1] : rows && rows[0];
+    const n = latest && typeof latest.node_count === 'number' ? latest.node_count : 0;
+    graphNodeCountCache.set(kbId, n);
+    return n;
+  }).catch(() => {
+    graphNodeCountCache.set(kbId, 0);
+    return 0;
+  }).finally(() => { graphNodeCountInflight.delete(kbId); });
+  graphNodeCountInflight.set(kbId, p);
+  return p;
+};
+
 const showMention = ref(false);
 const mentionQuery = ref("");
 const mentionItems = ref<MentionItem[]>([]);
@@ -1608,6 +1631,17 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
     );
     kbItems = await Promise.all(kbs.map(async (kb: any) => {
       const kbType = kb.type || 'document';
+      // 图谱库的实体在 graph-builder，knowledge_count 数的是文档条目（多为 0），改显真实节点数。
+      if (kbType === 'graph') {
+        return {
+          id: kb.id,
+          name: kb.name,
+          type: 'kb' as const,
+          kbType: 'document' as const,
+          count: await loadGraphNodeCount(kb.id),
+          orgName: kb.org_name || sharedAgentOrgName.value || undefined
+        };
+      }
       let count = kbType === 'faq' ? Number(kb.chunk_count || 0) : Number(kb.knowledge_count || 0);
       if (!count) {
         const detail = await chatResources.fetchKnowledgeBaseById(kb.id);
