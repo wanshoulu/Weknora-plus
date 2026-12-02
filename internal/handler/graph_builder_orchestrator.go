@@ -766,7 +766,12 @@ func (t *gbBuildTask) snapshot() gbBuildTask {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	cp := *t
-	cp.Result = nil
+	// Only hide the payload while the task is still running. Once done, the
+	// frontend needs the result (node/edge counts, version hint) from this
+	// same polling response to render the completion screen.
+	if t.Status != "done" {
+		cp.Result = nil
+	}
 	return cp
 }
 
