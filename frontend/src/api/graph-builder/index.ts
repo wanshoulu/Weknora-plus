@@ -324,3 +324,42 @@ export async function rollbackGraphVersion(
   }
   return result;
 }
+
+// ── 图谱意图试问（消费引擎）────────────────────────────────────────────
+// 通过 nginx 的 /api/intent-trial/ location 代理到 intent-engine sidecar。
+// 图谱由调用方先用 fetchGraphDocument 拉取并传入；sidecar 只读、无副作用。
+
+export interface IntentTrialSegment {
+  text: string;
+  inferredAction: string;
+  status: matched | clarify | no_match;
+  candidates: Array<{ id: string; name: string; score: number; intentType?: string; fulfillmentKind?: string }>;
+  reason?: string;
+}
+
+export interface IntentTrialResult {
+  status: matched | clarify | no_match;
+  intentCount: number;
+  source_node_count?: number;
+  intent_node_count?: number;
+  segments: IntentTrialSegment[];
+  reason?: string;
+  stages?: Record<string, string>;
+}
+
+/** 用图谱消费引擎识别用户问题的意图。规则模式离线可用，无需 LLM key。 */
+export async function trialGraphIntent(
+  graph: Pick<GraphDocument, "nodes" | "edges">,
+  query: string,
+): Promise<IntentTrialResult> {
+  const res = await post<{ success?: boolean; data?: IntentTrialResult }>(
+    "/api/intent-trial/trial",
+    { graph: { nodes: graph.nodes, edges: graph.edges }, query, policy: { strategy: "rules", topK: 5 } },
+    { timeout: 30000 },
+  );
+  const data = res?.data;
+  if (!data || !Array.isArray(data.segments)) {
+    throw new Error("invalid intent-trial result payload");
+  }
+  return data;
+}

@@ -135,6 +135,16 @@
         <template #icon><t-icon name="download" /></template>
         {{ t('knowledgeEditor.graphExplorer.exportSource') }}
       </t-button>
+      <t-button
+        v-if="nodeCount > 0"
+        size="small"
+        variant="outline"
+        class="graph-explorer__trial-btn"
+        @click="openTrialDrawer"
+      >
+        <template #icon><t-icon name="chat" /></template>
+        {{ t('knowledgeEditor.graphExplorer.trialButton') }}
+      </t-button>
       <t-button theme="primary" size="small" class="graph-explorer__build" @click="openBuildDrawer">
         <template #icon><t-icon name="add" /></template>
         {{ t('knowledgeEditor.graphExplorer.buildButton') }}
@@ -1251,6 +1261,42 @@
         </div>
       </template>
     </t-drawer>
+
+
+    <!-- 意图试问：用 graph-builder 消费引擎（规则模式）识别用户问题对应的图谱意图 -->
+    <t-drawer
+      v-model:visible="trialDrawerVisible"
+      :header="t('knowledgeEditor.graphExplorer.trialTitle')"
+      size="480px"
+      :footer="false"
+    >
+      <div class="graph-explorer__trial">
+        <p class="graph-explorer__trial-hint">{{ t('knowledgeEditor.graphExplorer.trialHint') }}</p>
+        <t-input v-model="trialQuery" :placeholder="t('knowledgeEditor.graphExplorer.trialPlaceholder')" @enter="runTrial" />
+        <div class="graph-explorer__trial-run">
+          <t-button theme="primary" size="small" block :loading="trialLoading" :disabled="!trialQuery.trim()" @click="runTrial">
+            {{ t('knowledgeEditor.graphExplorer.trialRun') }}
+          </t-button>
+        </div>
+        <div v-if="trialError" class="graph-explorer__trial-error">{{ trialError }}</div>
+        <template v-if="trialResult">
+          <div class="graph-explorer__trial-summary">
+            <t-tag size="small" :theme="trialResult.status === 'matched' ? 'success' : trialResult.status === 'clarify' ? 'warning' : 'default'" variant="light">
+              {{ trialStatusLabel(trialResult.status) }}
+            </t-tag>
+            <span>{{ t('knowledgeEditor.graphExplorer.trialIntentCount', { n: trialResult.intentCount }) }}</span>
+          </div>
+          <div v-for="(seg, si) in trialResult.segments" :key="si" class="graph-explorer__trial-seg">
+            <p class="graph-explorer__trial-seg-q">{{ seg.text }}</p>
+            <div v-for="cand in seg.candidates" :key="cand.id" class="graph-explorer__trial-cand">
+              <span class="graph-explorer__trial-cand-name">{{ cand.name }}</span>
+              <span class="graph-explorer__trial-cand-score">{{ cand.score }}</span>
+            </div>
+            <p v-if="!seg.candidates.length" class="graph-explorer__trial-none">{{ t('knowledgeEditor.graphExplorer.trialNoMatch') }}</p>
+          </div>
+        </template>
+      </div>
+    </t-drawer>
   </div>
 </template>
 
@@ -1274,6 +1320,8 @@ import {
   pollDeployStatus,
   publishGraphVersion,
   saveGraphDraft,
+  trialGraphIntent,
+  type IntentTrialResult,
   type GraphDocument,
   type GraphMeta,
   type GraphTemplate,
@@ -1323,6 +1371,41 @@ const { frameReady, post, onCanvasMessage } = useGraphCanvas(canvasFrame);
 // 回退。生产构建里任何上游失败都必须显示为错误，而不是一张假图。
 const demoEnabled = isGraphDemoEnabled(import.meta.env.VITE_GRAPH_DEMO_MODE);
 const demoMode = ref(false);
+// ── 意图试问（图谱消费引擎）──
+const trialDrawerVisible = ref(false);
+const trialQuery = ref('');
+const trialLoading = ref(false);
+const trialResult = ref<IntentTrialResult | null>(null);
+const trialError = ref('');
+
+const openTrialDrawer = () => {
+  trialQuery.value = '';
+  trialResult.value = null;
+  trialError.value = '';
+  trialDrawerVisible.value = true;
+};
+const trialStatusLabel = (status: string) =>
+  status === 'matched' ? t('knowledgeEditor.graphExplorer.trialMatched')
+  : status === 'clarify' ? t('knowledgeEditor.graphExplorer.trialClarify')
+  : t('knowledgeEditor.graphExplorer.trialNoMatch');
+const runTrial = async () => {
+  const q = trialQuery.value.trim();
+  if (!q || !graphDoc.value || trialLoading.value) return;
+  trialLoading.value = true;
+  trialError.value = '';
+  trialResult.value = null;
+  try {
+    trialResult.value = await trialGraphIntent(
+      { nodes: graphDoc.value.nodes, edges: graphDoc.value.edges },
+      q,
+    );
+  } catch (e: any) {
+    trialError.value = e?.message || t('knowledgeEditor.graphExplorer.trialFailed');
+  } finally {
+    trialLoading.value = false;
+  }
+};
+
 const graphDoc = ref<GraphDocument | null>(null);
 const graphMeta = ref<GraphMeta>({});
 // 加载失败占位：fetch 失败且演示数据也渲染失败、或画布渲染报错时置位
@@ -5920,4 +6003,15 @@ aside :deep(.t-select) {
   margin: 8px 0 2px; color: var(--td-success-color);
   font-size: 12px; line-height: 1.5;
 }
+
+.graph-explorer__trial { display: flex; flex-direction: column; gap: 12px; }
+.graph-explorer__trial-hint { margin: 0; color: var(--td-text-color-secondary); font-size: 12px; }
+.graph-explorer__trial-run { margin-top: 4px; }
+.graph-explorer__trial-error { color: var(--td-error-color); font-size: 12px; }
+.graph-explorer__trial-summary { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--td-text-color-secondary); }
+.graph-explorer__trial-seg { border-top: 1px solid var(--td-border-level-1-color); padding-top: 10px; }
+.graph-explorer__trial-seg-q { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.graph-explorer__trial-cand { display: flex; justify-content: space-between; padding: 5px 0; font-size: 12px; }
+.graph-explorer__trial-cand-score { color: var(--td-brand-color); font-variant-numeric: tabular-nums; }
+.graph-explorer__trial-none { margin: 0; font-size: 12px; color: var(--td-text-color-placeholder); }
 </style>
