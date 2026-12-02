@@ -211,6 +211,10 @@ type PipelineState struct {
 	Entity           []string        `json:"-"`
 	EntityKBIDs      []string        `json:"-"`
 	GraphResult      *GraphData      `json:"-"`
+	// GraphIntentHits carries intents recognized by the org-graph intent
+	// engine over this turn's graph-type KBs. Rendered as a dedicated
+	// context block; never enters SearchResult.
+	GraphIntentHits  []GraphIntentHit `json:"-"`
 	UserContent      string          `json:"-"`
 	RenderedContexts string          `json:"-"`
 	// ContextImages are retrieved images, as data URIs, shown to a vision
@@ -256,6 +260,17 @@ type ChatManage struct {
 	PipelineState
 	PipelineContext
 }
+
+// GraphIntentHit is one intent recognized by the graph intent engine.
+type GraphIntentHit struct {
+	KBID     string `json:"kb_id"`
+	KBName   string `json:"kb_name"`
+	Intent   string `json:"intent"`
+	Score    int    `json:"score"`
+	Status   string `json:"status"`
+	Evidence string `json:"evidence"`
+}
+
 
 // NeedsRetrieval returns true when the current pipeline execution should
 // run the retrieval stages (search, rerank, merge, etc.).
@@ -325,6 +340,13 @@ func (c *ChatManage) Clone() *ChatManage {
 	entityKBIDs := make([]string, len(c.EntityKBIDs))
 	copy(entityKBIDs, c.EntityKBIDs)
 
+	var graphIntentHits []GraphIntentHit
+	if len(c.GraphIntentHits) > 0 {
+		graphIntentHits = make([]GraphIntentHit, len(c.GraphIntentHits))
+		copy(graphIntentHits, c.GraphIntentHits)
+	}
+
+
 	return &ChatManage{
 		PipelineRequest: PipelineRequest{
 			Query:                    c.Query,
@@ -386,6 +408,7 @@ func (c *ChatManage) Clone() *ChatManage {
 			ContextImageChunkIDs: slices.Clone(c.ContextImageChunkIDs),
 			Entity:               entity,
 			EntityKBIDs:          entityKBIDs,
+			GraphIntentHits:      graphIntentHits,
 		},
 	}
 }
@@ -400,6 +423,7 @@ const (
 	CHUNK_SEARCH           EventType = "chunk_search"
 	CHUNK_SEARCH_PARALLEL  EventType = "chunk_search_parallel"
 	ENTITY_SEARCH          EventType = "entity_search"
+	GRAPH_INTENT           EventType = "graph_intent"
 	CHUNK_RERANK           EventType = "chunk_rerank"
 	WEB_FETCH              EventType = "web_fetch"
 	CHUNK_MERGE            EventType = "chunk_merge"
@@ -458,6 +482,7 @@ var Pipeline = map[string][]EventType{
 		CHUNK_SEARCH,
 		CHUNK_RERANK,
 		CHUNK_MERGE,
+		GRAPH_INTENT,
 		INTO_CHAT_MESSAGE,
 		CHAT_COMPLETION,
 	},
@@ -467,6 +492,7 @@ var Pipeline = map[string][]EventType{
 		CHUNK_SEARCH_PARALLEL,
 		CHUNK_RERANK,
 		CHUNK_MERGE,
+		GRAPH_INTENT,
 		FILTER_TOP_K,
 		DATA_ANALYSIS,
 		INTO_CHAT_MESSAGE,

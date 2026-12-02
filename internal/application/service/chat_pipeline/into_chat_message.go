@@ -138,6 +138,18 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 	// assigned later, in prepareMessagesWithModelContext.
 	var contextOrder []*types.SearchResult
 
+	// Graph intent hits render before retrieved contexts: they are the
+	// structured answer of the org-graph engine for graph-type KBs, and the
+	// model should treat them as authoritative routing info, not raw text.
+	if len(chatManage.GraphIntentHits) > 0 {
+		contextsBuilder.WriteString("<source type=\"graph_intent\" priority=\"high\">\n")
+		for _, hit := range chatManage.GraphIntentHits {
+			fmt.Fprintf(&contextsBuilder,
+				"<graph_intent kb=\"%s\" intent=\"%s\" score=\"%d\" status=\"%s\">%s</graph_intent>\n",
+				strings.ReplaceAll(hit.KBName, "\"", ""), hit.Intent, hit.Score, hit.Status, hit.Evidence)
+		}
+		contextsBuilder.WriteString("</source>\n")
+	}
 	// Collect unique document metadata (title + description), once per knowledge
 	allResults := chatManage.MergeResult
 	if chatManage.FAQPriorityEnabled && len(faqResults) > 0 {

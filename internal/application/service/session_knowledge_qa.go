@@ -232,6 +232,7 @@ func (s *sessionService) KnowledgeQA(
 			Add(types.CHUNK_RERANK).
 			AddIf(webSearchEnabled, types.WEB_FETCH).
 			Add(types.CHUNK_MERGE).
+			Add(types.GRAPH_INTENT).
 			Add(types.FILTER_TOP_K).
 			AddIf(chatManage.DataAnalysisEnabled, types.DATA_ANALYSIS).
 			Add(types.INTO_CHAT_MESSAGE).
