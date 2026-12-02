@@ -1046,9 +1046,10 @@ export default {
     },
     graphTemplate: {
       title: 'Domain template',
-      description: 'Choose the domain schema (node types and field structure) for this graph. The template is fixed once created; you can also pick it later in the Graph tab.',
+      description: 'Pick a domain template; you can also choose one later in the Graph tab.',
+      selectPlaceholder: 'Select a domain template',
       loadFailed: 'Failed to load templates (graph-builder not reachable). You can create the KB now and pick a template later on the graph page.',
-      lockedTip: 'The template is fixed at first build and cannot be changed afterwards.',
+      lockedTip: 'Switch the template of an existing graph from this dropdown.',
     },
 
     wiki: {

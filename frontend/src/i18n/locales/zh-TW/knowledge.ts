@@ -1314,9 +1314,10 @@ export default {
     },
     graphTemplate: {
       title: '領域模板',
-      description: '選擇該圖譜使用的領域 schema（節點類型與欄位結構）。模板隨圖譜固化，創建後不可更換；未選時可在圖譜頁「構建圖譜」時再選。',
+      description: '選擇圖譜的領域模板；未選可稍後在圖譜頁選。',
+      selectPlaceholder: '請選擇領域模板',
       loadFailed: '模板列表載入失敗（graph-builder 未接入），可先創建，稍後在圖譜頁選擇模板。',
-      lockedTip: '範本在首次建圖時決定，已建圖的圖譜不可更換範本。',
+      lockedTip: '已建圖的模板從此下拉框切換。',
     },
 
     basic: {

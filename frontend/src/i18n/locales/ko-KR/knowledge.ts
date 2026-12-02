@@ -1307,9 +1307,10 @@ export default {
     },
     graphTemplate: {
       title: 'Domain template',
-      description: 'Choose the domain schema (node types and field structure) for this graph. The template is fixed once created; you can also pick it later in the Graph tab.',
+      description: '도메인 템플릿을 선택하세요. 선택하지 않으면 그래프 페이지에서 나중에 선택할 수 있습니다.',
+      selectPlaceholder: '도메인 템플릿 선택',
       loadFailed: 'Failed to load templates (graph-builder not reachable). You can create the KB now and pick a template later on the graph page.',
-      lockedTip: '템플릿은 첫 빌드 시 확정되며 이후 변경할 수 없습니다.',
+      lockedTip: '빌드된 그래프의 템플릿은 이 드롭다운에서 전환합니다.',
     },
 
     basic: {

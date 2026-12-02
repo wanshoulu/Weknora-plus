@@ -913,9 +913,10 @@ export default {
     },
     graphTemplate: {
       title: '领域模板',
-      description: '选择该图谱使用的领域 schema（节点类型与字段结构）。模板随图谱固化，创建后不可更换；未选时可在图谱页「构建图谱」时再选。',
+      description: '选择图谱的领域模板；未选可稍后在图谱页选。',
+      selectPlaceholder: '请选择领域模板',
       loadFailed: '模板列表加载失败（graph-builder 未接入），可先创建，稍后在图谱页选择模板。',
-      lockedTip: '模板在首次建图时确定，已建图的图谱不可更换模板。',
+      lockedTip: '已建图的模板由此下拉框切换。',
     },
 
     errors: {

@@ -1307,9 +1307,10 @@ export default {
     },
     graphTemplate: {
       title: 'Domain template',
-      description: 'Choose the domain schema (node types and field structure) for this graph. The template is fixed once created; you can also pick it later in the Graph tab.',
+      description: 'Выберите шаблон предметной области; его можно выбрать позже на странице графа.',
+      selectPlaceholder: 'Выберите шаблон предметной области',
       loadFailed: 'Failed to load templates (graph-builder not reachable). You can create the KB now and pick a template later on the graph page.',
-      lockedTip: 'Шаблон устанавливается при первой сборке и не может быть изменён позже.',
+      lockedTip: 'Шаблон собранного графа меняется в этом списке.',
     },
 
     basic: {

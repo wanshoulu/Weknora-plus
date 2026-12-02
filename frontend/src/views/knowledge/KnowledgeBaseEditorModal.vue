@@ -59,19 +59,23 @@
               <div v-if="formData.graphBuildMode === 'schema'" class="form-item kb-graph-template">
                 <label class="form-label">{{ $t('knowledgeEditor.graphTemplate.title') }}</label>
                 <p class="form-tip">{{ $t('knowledgeEditor.graphTemplate.description') }}</p>
-                <t-radio-group v-model="formData.graphTemplateKey" class="kb-graph-template__list" :disabled="editorMode === 'edit'">
-                  <t-radio
+                <t-select
+                  v-model="formData.graphTemplateKey"
+                  class="kb-graph-template__select"
+                  :disabled="editorMode === 'edit'"
+                  clearable
+                  :placeholder="$t('knowledgeEditor.graphTemplate.selectPlaceholder')"
+                >
+                  <t-option
                     v-for="tpl in graphTemplates"
                     :key="tpl.key"
                     :value="tpl.key"
-                    class="kb-graph-template__item"
-                  >
-                    <div class="kb-graph-template__body">
-                      <span class="kb-graph-template__name">{{ tpl.name }}</span>
-                      <span class="kb-graph-template__desc">{{ tpl.description }}</span>
-                    </div>
-                  </t-radio>
-                </t-radio-group>
+                    :label="tpl.name"
+                  />
+                </t-select>
+                <p v-if="selectedTemplateDescription" class="kb-graph-template__desc">
+                  {{ selectedTemplateDescription }}
+                </p>
                 <p v-if="editorMode === 'edit'" class="form-tip">{{ $t('knowledgeEditor.graphTemplate.lockedTip') }}</p>
                 <p v-if="!graphTemplates.length" class="form-tip">{{ $t('knowledgeEditor.graphTemplate.loadFailed') }}</p>
               </div>
@@ -958,11 +962,17 @@ const advancedSettingsRef = ref<InstanceType<typeof KBAdvancedSettings>>()
 const formData = ref<any>(null)
 /** 领域 schema 模板列表（graph+schema 建图模式选择用）；graph-builder 不可达时留空给提示 */
 const graphTemplates = ref<Array<{ key: string; name: string; description: string }>>([])
+const selectedTemplateDescription = computed(() =>
+  graphTemplates.value.find(t => t.key === formData.value.graphTemplateKey)?.description || '')
 const loadGraphTemplates = async () => {
   if (graphTemplates.value.length) return
   try {
     const tpls = await fetchGraphTemplates()
-    graphTemplates.value = tpls.map(t => ({ key: t.key, name: t.name, description: (t.description || '').slice(0, 80) }))
+    graphTemplates.value = tpls.map(t => ({
+    key: t.key,
+    name: (t.name || t.key).replace(/[（(][^）)]*[）)]\s*$/, '').trim(),
+    description: (t.description || '').slice(0, 80),
+  }))
   } catch { /* graph-builder 不可达：模板区显示加载失败提示 */ }
 }
 // 图片向量只在向量模型能处理图片时生效；模型列表里查不到（未加载、跨租户共享）时
@@ -2529,29 +2539,15 @@ watch(() => chatResources.allModels, (list) => {
 }
 
 /* 领域模板选择（创建 graph KB 时一步选定 schema） */
-.kb-graph-template__list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-}
-.kb-graph-template__item {
-  padding: 6px 8px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--td-radius-medium);
-}
-.kb-graph-template__body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.kb-graph-template__name {
-  font-size: 13px;
-  color: var(--td-text-color-primary);
+.kb-graph-template__select {
+  width: 100%;
+  margin-top: 4px;
 }
 .kb-graph-template__desc {
+  margin: 6px 0 0;
   font-size: 11px;
   color: var(--td-text-color-placeholder);
+  line-height: 1.5;
 }
 .locked-tip {
   display: flex;
