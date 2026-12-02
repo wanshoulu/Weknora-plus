@@ -176,14 +176,16 @@ export interface GraphPublishResult {
   asset?: string;
   deploy_id?: string;
   deploy_status?: string;
+  deploy_pending?: boolean;
+  deploy_error?: string;
   neo4j_target?: string;
 }
 
 /**
  * 发起一次真实图谱构建：WeKnora 后端拉 chunks → graph-builder 解析 + LLM 抽取
- * → 保存草稿。templateKey 选 schema 模板（仅首次建图资产未注册时生效，后端会
- * 校验并落库绑定）。同步接口（LLM 抽取耗时与文档体量成正比，上限 120s），失败
- * 时抛出带 graph-builder 错误原文的异常，由调用方决定是否回退本地模拟。
+ * → 保存草稿。templateKey 选 schema 模板（已有资产时会切换资产模板快照）。
+ * 默认走同步接口；UI 使用 startBuildAsync + pollBuildTask 走异步链路以避免
+ * 大文档把请求卡住。失败时抛出带 graph-builder 错误原文的异常。
  */
 export async function realBuildGraph(
   kbId: string,
@@ -200,6 +202,69 @@ export async function realBuildGraph(
     throw new Error('invalid graph build result payload');
   }
   return result;
+}
+
+export interface GraphBuildTaskStart {
+  task_id: string;
+  status: string;
+}
+
+export interface GraphBuildTaskState {
+  task_id: string;
+  kb_id: string;
+  status: 'running' | 'done' | 'failed';
+  stage: string;
+  progress: number;
+  message: string;
+  result?: GraphBuildResult;
+  error?: string;
+}
+
+/** 提交异步构建：后端立即返回 task_id，LLM 抽取在后台执行。 */
+export async function startBuildAsync(
+  kbId: string,
+  documentIds: string[],
+  templateKey?: string,
+): Promise<GraphBuildTaskStart> {
+  const res = await post<{ success?: boolean; data?: GraphBuildTaskStart }>(
+    `${BASE}/kbs/${kbId}/build`,
+    {
+      document_ids: documentIds,
+      ...(templateKey ? { template_key: templateKey } : {}),
+      async: true,
+    },
+    { timeout: 30000 },
+  );
+  if (!res?.data?.task_id) throw new Error('invalid build task start payload');
+  return res.data;
+}
+
+/** 查询异步构建任务的真实阶段进度与最终结果。 */
+export async function pollBuildTask(
+  kbId: string,
+  taskId: string,
+): Promise<GraphBuildTaskState> {
+  const res = await get<{ success?: boolean; data?: GraphBuildTaskState }>(
+    `${BASE}/kbs/${kbId}/build-task/${encodeURIComponent(taskId)}`,
+    { timeout: 20000 },
+  );
+  if (!res?.data || typeof res.data.progress !== 'number') {
+    throw new Error('invalid build task state payload');
+  }
+  return res.data;
+}
+
+/** 查询部署进度（发布返回 202 后继续轮询）。 */
+export async function pollDeployStatus(
+  kbId: string,
+  deployId: string,
+): Promise<{ status: string; steps?: Record<string, unknown> }> {
+  const res = await get<{ success?: boolean; data?: { status: string; steps?: Record<string, unknown> } }>(
+    `${BASE}/kbs/${kbId}/deploy-status?deploy_id=${encodeURIComponent(deployId)}`,
+    { timeout: 20000 },
+  );
+  if (!res?.data?.status) throw new Error('invalid deploy status payload');
+  return res.data;
 }
 
 /** 发布当前草稿并部署到 Neo4j（graph-builder publish + deploy-graph）。 */

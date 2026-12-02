@@ -86,13 +86,18 @@
             {{ t('knowledgeEditor.graphExplorer.connectToggle') }}
           </t-button>
         </t-tooltip>
+        <t-tooltip :content="t('knowledgeEditor.graphExplorer.ctxTemplateLibrary')">
+          <t-button variant="text" size="small" @click="templateLibraryVisible = true">
+            <template #icon><t-icon name="folder-open" /></template>
+          </t-button>
+        </t-tooltip>
         <t-tooltip :content="t('knowledgeEditor.graphExplorer.undoTip')">
-          <t-button variant="text" size="small" :disabled="!editMode" @click="undoEdit">
+          <t-button variant="text" size="small" :disabled="!canEditCanvas" @click="undoEdit">
             <template #icon><t-icon name="swap-left" /></template>
           </t-button>
         </t-tooltip>
         <t-tooltip :content="t('knowledgeEditor.graphExplorer.redoTip')">
-          <t-button variant="text" size="small" :disabled="!editMode" @click="redoEdit">
+          <t-button variant="text" size="small" :disabled="!canEditCanvas" @click="redoEdit">
             <template #icon><t-icon name="swap-right" /></template>
           </t-button>
         </t-tooltip>
@@ -456,8 +461,8 @@
               :placeholder="field.label"
               @change="(v: unknown) => setFieldValue(field, String(v ?? ''))"
             />
-            <!-- scenes 字段专用：结构化场景卡片编辑器（JSON 双向序列化） -->
-            <SceneListEditor
+            <!-- scenes 字段专用：结构化场景卡片编辑器（与浏览态同一组件，schema 全字段配置驱动） -->
+            <SceneView
               v-else-if="field.key === 'scenes'"
               :model-value="fieldValueOf(field)"
               @change="(v: string) => setFieldValue(field, v)"
@@ -483,24 +488,24 @@
             </p>
             <!-- 该字段的 AI 审核建议内联卡片 -->
             <AiReviewCard
-              v-for="(item, i) in aiReviewItems.filter(it => (it.payload?.field || it.payload?.fieldLabel) === field.key)"
+              v-for="(item, i) in aiReviewItems.filter(it => reviewFieldKeyOf(it) === field.key)"
               :key="field.key + '-' + i"
               :item="item"
-              :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+              :decision="aiDecisions[decisionKey(item)]"
               @apply="applyAiSuggestion(item)"
-              @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+              @dismiss="dismissAiItem(item)"
             />
           </div>
           <!-- 不属于任何已知字段的建议收在「其他建议」里 -->
-          <div v-if="aiReviewItems.some(it => !currentFields.some(f => f.key === (it.payload?.field || it.payload?.fieldLabel)))" class="graph-explorer__ai-review">
+          <div v-if="aiReviewItems.some(it => !currentFields.some(f => f.key === reviewFieldKeyOf(it)))" class="graph-explorer__ai-review">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.aiOtherSuggestions') }}</p>
             <AiReviewCard
-              v-for="(item, i) in aiReviewItems.filter(it => !currentFields.some(f => f.key === (it.payload?.field || it.payload?.fieldLabel)))"
+              v-for="(item, i) in aiReviewItems.filter(it => !currentFields.some(f => f.key === reviewFieldKeyOf(it)))"
               :key="'other-' + i"
               :item="item"
-              :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+              :decision="aiDecisions[decisionKey(item)]"
               @apply="applyAiSuggestion(item)"
-              @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+              @dismiss="dismissAiItem(item)"
             />
           </div>
           <!-- 审核入口 + 全部无问题横幅 -->
@@ -534,20 +539,14 @@
           </div>
         </template>
         <template v-else>
-          <p v-if="selectedNode.description" class="graph-explorer__detail-desc" :class="{ 'is-clamped': descClamped && !descExpanded }" @click="descExpanded = !descExpanded" :title="descExpanded ? t('knowledgeEditor.graphExplorer.descCollapse') : t('knowledgeEditor.graphExplorer.descExpand')">{{ selectedNode.description }}</p>
-          <!-- schema 字段全量展示（label 化，tags 数组逐条；AI 建议内联到字段下） -->
-          <div v-if="browseScenes !== null" class="graph-explorer__detail-props graph-explorer__detail-props--scenes">
-            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailScenes') }}</p>
-            <SceneView :model-value="browseScenes" @change="(v: string) => onScenesEdit(v)" />
-          </div>
-          <!-- 阶段分组详情（对齐 graph-builder PropertyPanel：antd Collapse 分组 +
-               表单式字段垂直堆叠——label 在上、值/标签块在下，逐字段间隔分明；
-               每组标题行右侧有「AI辅助审核」按钮，只审该组字段） -->
+          <!-- schema 字段全量展示（对齐 graph-builder templateToEditorSchema：
+               阶段分组 property_sections + 未声明字段进「✨ 类型专属分组」，不排除任何字段；
+               scenes 在所属分组内渲染 SceneView 卡片 = BlockField case 'scenes' 同款） -->
           <details
             v-for="group in browseFieldGroups"
             :key="group.title"
             class="graph-explorer__detail-group"
-            :open="aiGroupRan.has(group.title) || undefined"
+            open
           >
             <summary class="graph-explorer__detail-group-title">
               {{ group.title }}<span class="graph-explorer__detail-group-count">{{ group.rows.length }}</span>
@@ -556,7 +555,7 @@
                 class="graph-explorer__group-ai-btn"
                 :class="{ 'is-running': aiGroupRunning.has(group.title) }"
                 :disabled="aiGroupRunning.has(group.title)"
-                @click.stop.prevent="runGroupReview(group.title, group.rows.filter(r => r.key !== '__scenes_ref').map(r => r.key))"
+                @click.stop.prevent="runGroupReview(group.title, group.rows.filter(r => r.type !== 'scenes').map(r => r.key))"
               >
                 <span class="graph-explorer__group-ai-icon">💡</span>
                 <span v-if="aiGroupRunning.has(group.title)" class="graph-explorer__group-ai-spinner"></span>
@@ -569,11 +568,17 @@
                 {{ t('knowledgeEditor.graphExplorer.aiGroupNoIssues') }}
               </div>
               <template v-for="row in group.rows" :key="row.key">
-                <!-- 可编辑字段块（graph-builder BlockField 同款：每个字段就是输入控件，直接改） -->
-                <div class="graph-explorer__field-block" :class="{ 'is-empty': row.empty, 'graph-explorer__field-block--updated': aiUpdatedFields.has(row.key) }">
+                <!-- scenes 字段：结构化场景卡编辑器（graph-builder BlockField case 'scenes' 同款，就地渲染在所属分组内） -->
+                <div v-if="row.type === 'scenes'" class="graph-explorer__field-block">
                   <p class="graph-explorer__field-block-label">
                     {{ row.label }}<em v-if="row.required" class="graph-explorer__field-required">*</em>
-                    <span v-if="row.type === 'reference'" class="graph-explorer__field-ref-badge">卡片</span>
+                  </p>
+                  <SceneView :model-value="rawSceneValue" @change="(v: string) => onScenesEdit(v)" />
+                </div>
+                <!-- 可编辑字段块（graph-builder BlockField 同款：每个字段就是输入控件，直接改） -->
+                <div v-else class="graph-explorer__field-block" :class="{ 'is-empty': row.empty, 'graph-explorer__field-block--updated': aiUpdatedFields.has(row.key) }">
+                  <p class="graph-explorer__field-block-label">
+                    {{ row.label }}<em v-if="row.required" class="graph-explorer__field-required">*</em>
                   </p>
                   <!-- tags：可增删标签编辑器（graph-builder TagsInput 同款：×删除、输入回车添加） -->
                   <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
@@ -621,20 +626,20 @@
                   v-for="(item, i) in groupReviewItemsFor(group.title, row.key)"
                   :key="row.key + '-' + i"
                   :item="item"
-                  :decision="aiDecisions[aiIndexOf(item)]"
-                  @apply="applyAiSuggestionThenSave(item)"
-                  @dismiss="dismissAiItem(aiIndexOf(item))"
+                  :decision="aiDecisions[decisionKey(item)]"
+                  @apply="applyAiSuggestionThenSave(item, group.title)"
+                  @dismiss="dismissAiItem(item)"
                 />
               </template>
               <!-- 本组审核中不属于任何已展示字段的建议（AI 返回 field 与组字段不对齐时的兜底，不丢内容） -->
-              <template v-if="(aiGroupItems[group.title] ?? []).some(it => !group.rows.some(r => r.key === (it.payload?.field || it.payload?.fieldLabel)))">
+              <template v-if="(aiGroupItems[group.title] ?? []).some(it => !group.rows.some(r => r.key === reviewFieldKeyOf(it)))">
                 <AiReviewCard
-                  v-for="(item, i) in (aiGroupItems[group.title] ?? []).filter(it => !group.rows.some(r => r.key === (it.payload?.field || it.payload?.fieldLabel)))"
+                  v-for="(item, i) in (aiGroupItems[group.title] ?? []).filter(it => !group.rows.some(r => r.key === reviewFieldKeyOf(it)))"
                   :key="'grp-other-' + group.title + '-' + i"
                   :item="item"
-                  :decision="aiDecisions[aiIndexOf(item)]"
-                  @apply="applyAiSuggestionThenSave(item)"
-                  @dismiss="dismissAiItem(aiIndexOf(item))"
+                  :decision="aiDecisions[decisionKey(item)]"
+                  @apply="applyAiSuggestionThenSave(item, group.title)"
+                  @dismiss="dismissAiItem(item)"
                 />
               </template>
             </div>
@@ -693,12 +698,12 @@
             <!-- 不属于任何已展示字段的建议（如 description 未在字段表出现时） -->
             <template v-if="aiReviewItems.length">
               <AiReviewCard
-                v-for="(item, i) in aiReviewItems.filter(it => !browseFieldRows.some(r => r.key === (it.payload?.field || it.payload?.fieldLabel)))"
+                v-for="(item, i) in aiReviewItems.filter(it => !browseFieldRows.some(r => r.key === reviewFieldKeyOf(it)))"
                 :key="'browse-other-' + i"
                 :item="item"
-                :decision="aiDecisions[aiReviewItems.indexOf(item)]"
+                :decision="aiDecisions[decisionKey(item)]"
                 @apply="applyAiSuggestionThenSave(item)"
-                @dismiss="dismissAiItem(aiReviewItems.indexOf(item))"
+                @dismiss="dismissAiItem(item)"
               />
             </template>
           </div>
@@ -810,13 +815,31 @@
           </div>
         </template>
         <template v-else>
-          <!-- 浏览模式：边 schema 字段（可编辑控件，graph-builder 同款） -->
+          <!-- 浏览模式：边 schema 字段（graph-builder BlockField 同款类型分派：enum 下拉 / number 数字 / tags 标签编辑器 / multiline 多行） -->
           <div v-if="browseEdgeRows.length" class="graph-explorer__detail-props">
             <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
             <div v-for="row in browseEdgeRows" :key="row.key" class="graph-explorer__field-block" :class="{ 'is-empty': row.empty }">
-              <p class="graph-explorer__field-block-label">{{ row.label }}</p>
+              <p class="graph-explorer__field-block-label">
+                {{ row.label }}<em v-if="row.required" class="graph-explorer__field-required">*</em>
+              </p>
+              <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
+                <span v-for="tg in edgeTagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
+                  {{ tg }}
+                  <button type="button" class="graph-explorer__tag-remove" @click="removeEdgeTag(row.key, tg)">✕</button>
+                </span>
+                <input class="graph-explorer__tag-input" :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')" @keydown.enter.prevent="onEdgeTagAdd(row.key, $event)" />
+              </div>
+              <t-select
+                v-else-if="row.type === 'enum' && row.options.length"
+                :value="rawEdgeFieldValue(row.key) || undefined"
+                :options="row.options.map(o => ({ label: o, value: o }))"
+                size="small"
+                clearable
+                :placeholder="row.label"
+                @change="(v: unknown) => onEdgeFieldEdit(row.key, String(v ?? ''), { defer: true })"
+              />
               <t-textarea
-                v-if="row.type === 'multiline'"
+                v-else-if="row.type === 'multiline'"
                 :value="rawEdgeFieldValue(row.key)"
                 size="small"
                 :autosize="{ minRows: 2, maxRows: 6 }"
@@ -825,13 +848,51 @@
               />
               <t-input
                 v-else
+                :type="row.type === 'number' ? 'number' : 'text'"
                 :value="rawEdgeFieldValue(row.key)"
                 size="small"
                 :placeholder="row.empty ? row.label : ''"
                 @change="(v: string) => onEdgeFieldEdit(row.key, v, { defer: true })"
                 @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
               />
+              <!-- 该字段的 AI 审核建议内联卡片 -->
+              <AiReviewCard
+                v-for="(item, i) in edgeReviewItems.filter(it => reviewFieldKeyOf(it) === row.key)"
+                :key="'edge-' + row.key + '-' + i"
+                :item="item"
+                :decision="aiDecisions[decisionKey(item)]"
+                @apply="applyEdgeReviewSuggestion(item)"
+                @dismiss="dismissAiItem(item)"
+              />
             </div>
+          </div>
+          <!-- 边的 AI 辅助审核（后端 node-review 原生支持 kind:edge）：
+               按当前边类型的全部模板字段发起审核，建议卡内联到对应字段下方 -->
+          <div class="graph-explorer__ai-review">
+            <t-button
+              size="small"
+              variant="dashed"
+              :loading="edgeReviewRunning"
+              :disabled="!canEditCanvas"
+              @click="runEdgeReview"
+            >
+              <template #icon><t-icon name="robot" /></template>
+              {{ edgeReviewItems.length ? t('knowledgeEditor.graphExplorer.aiReReview') : t('knowledgeEditor.graphExplorer.aiReview') }}
+            </t-button>
+            <div v-if="edgeReviewRan && !edgeReviewRunning && !edgeReviewItems.length" class="graph-explorer__ai-clean">
+              {{ t('knowledgeEditor.graphExplorer.aiAllClean') }}
+            </div>
+            <!-- 不属于任何已展示字段的建议（兜底，不丢内容） -->
+            <template v-if="edgeReviewItems.length">
+              <AiReviewCard
+                v-for="(item, i) in edgeReviewItems.filter(it => !browseEdgeRows.some(r => r.key === reviewFieldKeyOf(it)))"
+                :key="'edge-other-' + i"
+                :item="item"
+                :decision="aiDecisions[decisionKey(item)]"
+                @apply="applyEdgeReviewSuggestion(item)"
+                @dismiss="dismissAiItem(item)"
+              />
+            </template>
           </div>
           <!-- 边的原始数据折叠块 -->
           <details class="graph-explorer__detail-group graph-explorer__raw">
@@ -847,6 +908,150 @@
       </div>
     </aside>
     </div>
+
+    <!-- 新建节点弹窗（对齐 graph-builder AddNodeModal：类型选择+必填字段动态表单，
+         事前拦截必填缺失，不再落"新建XX"空节点靠事后校验兜底） -->
+    <t-dialog
+      v-model:visible="addNodeVisible"
+      :header="t('knowledgeEditor.graphExplorer.addNodeTitle')"
+      width="460px"
+      :confirm-btn="{ content: t('knowledgeEditor.graphExplorer.addNodeCreate'), theme: 'primary', disabled: addNodeMissing, onClick: () => confirmAddNode() }"
+      :cancel-btn="t('common.cancel')"
+    >
+      <div class="graph-explorer__addnode">
+        <label class="graph-explorer__addnode-row">
+          <span class="graph-explorer__addnode-label">{{ t('knowledgeEditor.graphExplorer.addNodeType') }}</span>
+          <t-select
+            :value="addNodeType"
+            :options="nodeTypeDefs.map(d => ({ label: d.type + ' · ' + d.label, value: d.type }))"
+            size="small"
+            @change="(v: unknown) => { addNodeType = String(v); addNodeValues = {}; }"
+          />
+        </label>
+        <label
+          v-for="f in addNodeRequiredFields"
+          :key="f.key"
+          class="graph-explorer__addnode-row"
+        >
+          <span class="graph-explorer__addnode-label">
+            {{ f.label }}<em class="graph-explorer__field-required">*</em>
+          </span>
+          <t-input
+            v-if="f.type === 'string' || f.type === 'multiline'"
+            :value="addNodeValues[f.key] ?? ''"
+            size="small"
+            :placeholder="f.label"
+            @change="(v: string) => addNodeValues[f.key] = v"
+          />
+          <t-select
+            v-else-if="f.type === 'enum'"
+            :value="addNodeValues[f.key] ?? f.options?.[0]"
+            :options="(f.options || []).map(o => ({ label: o, value: o }))"
+            size="small"
+            @change="(v: unknown) => addNodeValues[f.key] = String(v)"
+          />
+        </label>
+        <p class="graph-explorer__addnode-hint">{{ t('knowledgeEditor.graphExplorer.addNodeHint') }}</p>
+      </div>
+    </t-dialog>
+
+    <!-- 画布右键菜单（对齐 graph-builder：存为节点/子图模板、复制/粘贴、模板库） -->
+    <div
+      v-if="ctxMenu?.visible"
+      class="graph-explorer__ctx-menu"
+      :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
+      @click.stop
+    >
+      <template v-if="ctxMenu.kind === 'node' && ctxMenu.nodeId">
+        <button type="button" class="graph-explorer__ctx-item" @click="saveNodeAsTemplate(ctxMenu.nodeId!); closeCtxMenu()">
+          📌 {{ t('knowledgeEditor.graphExplorer.ctxSaveNodeTpl') }}
+        </button>
+      </template>
+      <template v-if="multiSelectedIds.length > 1">
+        <button type="button" class="graph-explorer__ctx-item" @click="saveSubgraphAsTemplate(); closeCtxMenu()">
+          🧩 {{ t('knowledgeEditor.graphExplorer.ctxSaveSubgraphTpl') }}
+        </button>
+      </template>
+      <button type="button" class="graph-explorer__ctx-item" :disabled="!canEditCanvas" @click="handleCopy(); closeCtxMenu()">
+        ⧉ {{ t('knowledgeEditor.graphExplorer.ctxCopy') }}
+      </button>
+      <button type="button" class="graph-explorer__ctx-item" :disabled="!canEditCanvas || !clipboard" @click="handlePaste(); closeCtxMenu()">
+        📋 {{ t('knowledgeEditor.graphExplorer.ctxPaste') }}
+      </button>
+      <button type="button" class="graph-explorer__ctx-item" @click="templateLibraryVisible = true; closeCtxMenu()">
+        📚 {{ t('knowledgeEditor.graphExplorer.ctxTemplateLibrary') }}
+      </button>
+    </div>
+
+    <!-- 模板库抽屉（对齐 graph-builder TemplateLibraryDrawer：节点模板/子图模板/边规则） -->
+    <t-drawer
+      v-model:visible="templateLibraryVisible"
+      :header="t('knowledgeEditor.graphExplorer.templateLibraryTitle')"
+      size="480px"
+      placement="right"
+      :footer="false"
+    >
+      <t-tabs defaultValue="node">
+        <t-tab-panel value="node" :label="t('knowledgeEditor.graphExplorer.tplTabNode', { n: nodeTemplates.length })">
+          <div class="graph-explorer__tpl-list">
+            <p v-if="!nodeTemplates.length" class="graph-explorer__tpl-empty">
+              {{ t('knowledgeEditor.graphExplorer.tplEmptyNode') }}
+            </p>
+            <div v-for="tpl in nodeTemplates" :key="tpl.id" class="graph-explorer__tpl-card">
+              <div class="graph-explorer__tpl-info">
+                <span class="graph-explorer__tpl-name">{{ tpl.name }}</span>
+                <span class="graph-explorer__tpl-meta">
+                  <t-tag size="small" variant="outline">{{ tpl.nodeType }}</t-tag>
+                  {{ Object.keys(tpl.properties).filter(k => tpl.properties[k]).length }} {{ t('knowledgeEditor.graphExplorer.tplProps') }}
+                </span>
+              </div>
+              <t-button size="small" theme="primary" variant="outline" :disabled="!canEditCanvas" @click="insertFromNodeTemplate(tpl)">
+                {{ t('knowledgeEditor.graphExplorer.tplInsert') }}
+              </t-button>
+              <t-popconfirm :content="t('knowledgeEditor.graphExplorer.tplDeleteConfirm')" @confirm="nodeTemplates = nodeTemplates.filter(x => x.id !== tpl.id); localStorage.setItem('weknora_graph_node_templates', JSON.stringify(nodeTemplates))">
+                <t-button size="small" theme="danger" variant="text">
+                  <template #icon><t-icon name="delete" /></template>
+                </t-button>
+              </t-popconfirm>
+            </div>
+          </div>
+        </t-tab-panel>
+        <t-tab-panel value="subgraph" :label="t('knowledgeEditor.graphExplorer.tplTabSubgraph', { n: subgraphTemplates.length })">
+          <div class="graph-explorer__tpl-list">
+            <p v-if="!subgraphTemplates.length" class="graph-explorer__tpl-empty">
+              {{ t('knowledgeEditor.graphExplorer.tplEmptySubgraph') }}
+            </p>
+            <div v-for="tpl in subgraphTemplates" :key="tpl.id" class="graph-explorer__tpl-card">
+              <div class="graph-explorer__tpl-info">
+                <span class="graph-explorer__tpl-name">{{ tpl.name }}</span>
+                <span class="graph-explorer__tpl-meta">{{ tpl.nodes.length }} {{ t('knowledgeEditor.graphExplorer.tplNodes') }} · {{ tpl.edges.length }} {{ t('knowledgeEditor.graphExplorer.tplEdges') }}</span>
+              </div>
+              <t-button size="small" theme="primary" variant="outline" :disabled="!canEditCanvas" @click="insertFromSubgraphTemplate(tpl)">
+                {{ t('knowledgeEditor.graphExplorer.tplInsert') }}
+              </t-button>
+              <t-popconfirm :content="t('knowledgeEditor.graphExplorer.tplDeleteConfirm')" @confirm="subgraphTemplates = subgraphTemplates.filter(x => x.id !== tpl.id); localStorage.setItem('weknora_graph_subgraph_templates', JSON.stringify(subgraphTemplates))">
+                <t-button size="small" theme="danger" variant="text">
+                  <template #icon><t-icon name="delete" /></template>
+                </t-button>
+              </t-popconfirm>
+            </div>
+          </div>
+        </t-tab-panel>
+        <t-tab-panel value="edgeRules" :label="t('knowledgeEditor.graphExplorer.tplTabEdgeRules', { n: edgeTypeDefs.length })">
+          <div class="graph-explorer__tpl-list">
+            <div v-for="et in edgeTypeDefs" :key="et.type" class="graph-explorer__tpl-card graph-explorer__tpl-card--rule">
+              <div class="graph-explorer__tpl-info">
+                <span class="graph-explorer__tpl-name">{{ et.label }} <t-tag size="small" variant="outline">{{ et.type }}</t-tag></span>
+                <span class="graph-explorer__tpl-meta">
+                  {{ t('knowledgeEditor.graphExplorer.tplSource') }}: {{ edgeRuleTypes(et.type).source.join(' / ') || '—' }}
+                  → {{ t('knowledgeEditor.graphExplorer.tplTarget') }}: {{ edgeRuleTypes(et.type).target.join(' / ') || '—' }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </t-tab-panel>
+      </t-tabs>
+    </t-drawer>
 
     <!-- 连线关系类型选择 -->
     <t-dialog
@@ -913,74 +1118,75 @@
       size="520px"
       :footer="null"
       :close-btn="true"
+      class="graph-explorer__build-drawer"
     >
-      <t-steps :current="buildStage" readonly class="graph-explorer__steps">
-        <t-step-item :title="t('knowledgeEditor.graphExplorer.stepSetup')" />
-        <t-step-item :title="t('knowledgeEditor.graphExplorer.stepBuild')" />
-        <t-step-item :title="t('knowledgeEditor.graphExplorer.stepDone')" />
-      </t-steps>
-
       <template v-if="buildStage === 0">
+        <div class="graph-explorer__build-content">
         <div class="graph-explorer__section">
-          <p class="graph-explorer__section-title">
-            {{ t('knowledgeEditor.graphExplorer.docsHint') }}
-            <t-tag
-              v-if="gbConnected"
-              size="small"
-              theme="success"
-              variant="light-outline"
-              class="graph-explorer__connected-badge"
+          <div class="graph-explorer__section-head">
+            <p class="graph-explorer__section-title">{{ t('knowledgeEditor.graphExplorer.docsHint') }}</p>
+            <t-button
+              variant="text" size="small" theme="primary" :loading="uploading" @click="pickUploadFiles"
+              class="graph-explorer__upload-btn"
             >
-              {{ t('knowledgeEditor.graphExplorer.connectedBadge') }}
-            </t-tag>
-          </p>
+              <t-icon name="upload" />
+              {{ t('knowledgeEditor.graphExplorer.docsEmptyGo') }}
+            </t-button>
+          </div>
+          <input
+            ref="buildFileInputRef"
+            type="file"
+            multiple
+            class="graph-explorer__file-input"
+            accept=".txt,.md,.pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.json,.html,.htm"
+            @change="onBuildFilesPicked"
+          />
           <t-checkbox-group v-model="selectedDocIds" class="graph-explorer__docs">
             <t-loading :loading="docsLoading" size="small" class="graph-explorer__docs-loading">
               <t-checkbox v-for="doc in kbDocuments" :key="doc.id" :value="doc.id" :label="doc.name" />
             </t-loading>
           </t-checkbox-group>
-          <p v-if="!docsLoading && kbDocuments.length === 0" class="graph-explorer__empty">
-            {{ t('knowledgeEditor.graphExplorer.docsEmpty') }}
-          </p>
+          <div v-if="!docsLoading && kbDocuments.length === 0" class="graph-explorer__empty-block">
+            <t-icon name="folder-open" class="graph-explorer__empty-icon" />
+            <p class="graph-explorer__empty">{{ t('knowledgeEditor.graphExplorer.docsEmpty') }}</p>
+          </div>
         </div>
         <div class="graph-explorer__section">
           <p class="graph-explorer__section-title">{{ t('knowledgeEditor.graphExplorer.templateHint') }}</p>
+          <!-- 模板每次都由用户选择；已建图时后端会按选择更新资产模板快照 -->
           <t-radio-group v-model="selectedTemplateId" class="graph-explorer__templates">
             <t-radio
               v-for="tpl in templates"
               :key="tpl.key"
               :value="tpl.key"
-              :disabled="templateLocked"
               class="graph-explorer__template"
-              :title="templateLocked
-                ? t('knowledgeEditor.graphExplorer.templateLockedTip')
-                : templateDesc(tpl)"
             >
-              <div class="graph-explorer__template-body">
-                <span class="graph-explorer__template-name">{{ templateLabel(tpl) }}</span>
-                <span class="graph-explorer__template-desc">{{ templateDesc(tpl) }}</span>
-              </div>
+              <span class="graph-explorer__template-name">{{ shortTemplateName(tpl) }}</span>
             </t-radio>
           </t-radio-group>
-          <p v-if="templateLocked" class="graph-explorer__template-locked">
-            {{ t('knowledgeEditor.graphExplorer.templateLockedTip') }}
-          </p>
         </div>
-        <t-alert
-          v-if="buildError"
-          theme="error"
-          class="graph-explorer__build-error"
-          :message="buildError"
-        />
-        <t-button
-          theme="primary"
-          size="medium"
-          class="graph-explorer__start"
-          :disabled="selectedDocIds.length === 0 || !selectedTemplateId || (!gbConnected && !demoEnabled)"
-          @click="startBuild"
-        >
-          {{ t('knowledgeEditor.graphExplorer.startBuild') }}
-        </t-button>
+          <t-alert
+            v-if="buildError"
+            theme="error"
+            class="graph-explorer__build-error"
+            :message="buildError"
+          />
+        </div>
+        <p class="graph-explorer__rebuild-hint">
+          <t-icon name="info-circle" size="13px" />
+          {{ t('knowledgeEditor.graphExplorer.rebuildHint') }}
+        </p>
+        <div class="graph-explorer__build-footer">
+          <t-button
+            theme="primary"
+            size="medium"
+            class="graph-explorer__start"
+            :disabled="selectedDocIds.length === 0 || docsParsing || !selectedTemplateId || (!gbConnected && !demoEnabled)"
+            @click="startBuild"
+          >
+            {{ docsParsing ? t('knowledgeEditor.graphExplorer.docsParsing') : t('knowledgeEditor.graphExplorer.startBuild') }}
+          </t-button>
+        </div>
       </template>
 
       <template v-else-if="buildStage === 1">
@@ -1009,8 +1215,8 @@
           <p v-if="buildVersion" class="graph-explorer__result-version">
             {{ t('knowledgeEditor.graphExplorer.resultVersionLine', { version: buildVersion.version }) }}
           </p>
-          <p class="graph-explorer__section-title">{{ t('knowledgeEditor.graphExplorer.resultGroups') }}</p>
-          <div class="graph-explorer__result-groups">
+          <p v-if="(buildReport?.groups || []).length > 0" class="graph-explorer__section-title">{{ t('knowledgeEditor.graphExplorer.resultGroups') }}</p>
+          <div v-if="(buildReport?.groups || []).length > 0" class="graph-explorer__result-groups">
             <t-tag
               v-for="group in buildReport?.groups || []"
               :key="group.name"
@@ -1025,7 +1231,21 @@
             <t-icon name="info-circle" size="14px" />
             {{ t(realBuildOk ? 'knowledgeEditor.graphExplorer.publishNoteReal' : 'knowledgeEditor.graphExplorer.publishNote') }}
           </p>
-          <t-button theme="primary" size="medium" block @click="refreshAfterBuild">
+          <template v-if="realBuildOk">
+            <t-button
+              theme="primary"
+              size="medium"
+              block
+              :loading="publishingFromDrawer"
+              :disabled="publishedFromDrawer"
+              class="graph-explorer__publish-btn"
+              @click="publishFromDrawer"
+            >
+              {{ publishedFromDrawer ? t('knowledgeEditor.graphExplorer.publishedBtn') : t('knowledgeEditor.graphExplorer.publishToGraph') }}
+            </t-button>
+            <p v-if="publishDrawerMsg" class="graph-explorer__publish-state">{{ publishDrawerMsg }}</p>
+          </template>
+          <t-button variant="outline" size="medium" block @click="refreshAfterBuild">
             {{ t('knowledgeEditor.graphExplorer.refreshGraph') }}
           </t-button>
         </div>
@@ -1036,9 +1256,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { listKnowledgeFiles } from '@/api/knowledge-base';
+import { useUploadTasksStore } from '@/stores/uploadTasks';
+import { ROOT_FOLDER_PATH, buildUploadFileName } from '@/views/knowledge/folderTree';
 import { post as httpPost, get as httpGet } from '@/utils/request';
 import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 import {
@@ -1046,6 +1269,10 @@ import {
   fetchGraphTemplates,
   fetchAssetTemplate,
   realBuildGraph,
+  startBuildAsync,
+  pollBuildTask,
+  pollDeployStatus,
+  publishGraphVersion,
   saveGraphDraft,
   type GraphDocument,
   type GraphMeta,
@@ -1081,11 +1308,11 @@ import {
   type LayoutEdge,
 } from './graphLayout';
 import DomainTreePanel from './DomainTreePanel.vue';
-import SceneListEditor from './SceneListEditor.vue';
 import AiReviewCard from './AiReviewCard.vue';
 import SceneView from './SceneView.vue';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
+const router = useRouter();
 const { t, te } = useI18n();
 
 const canvasUrl = `${import.meta.env.BASE_URL}tools/graph-intent-visual.html?embed=1`;
@@ -1461,11 +1688,90 @@ const aiReviewing = ref(false);
 const aiReviewItems = ref<AiReviewItem[]>([]);
 /** 决策状态留存（graph-builder InlineReviewCard 同款）：采纳/忽略后不消失，显示状态徽标 */
 type AiDecision = 'accepted' | 'ignored';
-const aiDecisions = ref<Record<number, AiDecision>>({});
+/** 决策键：用 item 的稳定标识（id 优先，否则 分组无关的 field+issue 指纹）。
+ *  不用数组下标——分组审核重跑会替换数组元素、下标漂移，导致决策状态错配、"采纳没反应"。 */
+const decisionKey = (it: AiReviewItem): string => {
+  if (it.id) return 'id:' + it.id;
+  const p = it.payload || {};
+  return 'fp:' + (p.field || p.fieldLabel || '') + '|' + (p.issue || '').slice(0, 40) + '|' + (p.newValue || '').slice(0, 40);
+};
+const aiDecisions = ref<Record<string, AiDecision>>({});
 /** 本轮是否已经跑过审核（用于"全部无问题"横幅） */
 const aiRanOnce = ref(false);
 /** 采纳后已更新的字段 key（浏览态详情行高亮"刚被 AI 更新"） */
 const aiUpdatedFields = ref<Set<string>>(new Set());
+/** ===== 边的 AI 审核（后端 node-review 原生支持 kind:edge，此前前端没接）===== */
+const edgeReviewRunning = ref(false);
+const edgeReviewItems = ref<AiReviewItem[]>([]);
+const edgeReviewRan = ref(false);
+/** 边审核入口：按当前边类型的全部模板字段发起（graph-builder kind:edge 同款请求） */
+const runEdgeReview = async () => {
+  const se = selectedEdge.value;
+  if (!se || edgeReviewRunning.value) return;
+  edgeReviewRunning.value = true;
+  try {
+    const fields = (edgeSchemaFields.value[se.type] ?? []).map(f => f.key);
+    const res = await httpPost<{ success?: boolean; data?: { items?: AiReviewItem[] } }>(
+      `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/node-review`,
+      {
+        element: {
+          kind: 'edge',
+          id: se.id,
+          data: { type: se.type, ...(se.props ?? {}) },
+        },
+        groupKey: 'edge',
+        fields,
+      },
+      { timeout: 190000 },
+    );
+    edgeReviewItems.value = (res?.data?.items ?? []).map((raw: AiReviewItem) => ({ id: raw.id, payload: raw.payload ?? {} }));
+    edgeReviewRan.value = true;
+    if (!edgeReviewItems.value.length) MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiGroupClean'));
+    else MessagePlugin.info(t('knowledgeEditor.graphExplorer.aiGroupFound', { n: edgeReviewItems.value.length }));
+  } catch (err) {
+    MessagePlugin.error((err as { message?: string })?.message || t('knowledgeEditor.graphExplorer.aiReviewFailed'));
+  } finally {
+    edgeReviewRunning.value = false;
+  }
+};
+/** 边建议采纳：写边 props + 本地 graphDoc + 静默保存（与节点采纳同一持久化口径） */
+const applyEdgeReviewSuggestion = async (item: AiReviewItem) => {
+  const se = selectedEdge.value;
+  const pl = item.payload || {};
+  const field = pl.field || pl.fieldLabel || '';
+  const val = pl.newValue || '';
+  if (!se || !field || !val) {
+    if (!val) markDecision(item, 'accepted'); // 已知悉类：仅标记
+    return;
+  }
+  // 按边模板字段类型归一（tags/number），与 onEdgeFieldEdit 同口径
+  const f = (edgeSchemaFields.value[se.type] ?? []).find(x => x.key === field);
+  let stored: unknown = val;
+  if (f?.type === 'tags') {
+    stored = val.split(/[,\uff0c、;；]/).map(s => s.trim()).filter(Boolean);
+  } else if (f?.type === 'number') {
+    const n = Number(val);
+    stored = Number.isFinite(n) ? n : val;
+  }
+  const merged = { ...(se.props || {}), [field]: stored };
+  se.props = merged;
+  const local = graphDoc.value?.edges.find(e => e.id === se.id);
+  if (local) (local as { props?: Record<string, unknown> }).props = { ...(local as { props?: Record<string, unknown> }).props, ...merged };
+  markDecision(item, 'accepted');
+  let persisted = false;
+  try {
+    if (graphDoc.value && graphDoc.value.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, {
+        nodes: toPlain(graphDoc.value.nodes),
+        edges: toPlain(graphDoc.value.edges),
+      });
+      persisted = true;
+    }
+  } catch (e) {
+    console.error('[GraphExplorer] edge review accept silent save failed:', e);
+  }
+  MessagePlugin.success(t(persisted ? 'knowledgeEditor.graphExplorer.aiAppliedSaved' : 'knowledgeEditor.graphExplorer.aiApplied'));
+};
 /** ===== 分组级 AI 审核（graph-builder PropertyPanel「AI辅助审核编辑」同款）===== */
 /** 正在审核的分组 key 集合（按钮 loading 态） */
 const aiGroupRunning = ref<Set<string>>(new Set());
@@ -1503,7 +1809,7 @@ const runGroupReview = async (groupKey: string, fieldKeys: string[]) => {
     const prevItems = aiGroupItems.value[groupKey] ?? [];
     const decidedByField = new Map<string, AiReviewItem>();
     prevItems.forEach((it) => {
-      if (aiDecisions.value[aiIndexOf(it)] !== undefined) decidedByField.set(it.payload?.field || '', it);
+      if (aiDecisions.value[decisionKey(it)] !== undefined) decidedByField.set(it.payload?.field || '', it);
     });
     const merged = items.map((n) => {
       const d = decidedByField.get(n.payload?.field || '');
@@ -1521,15 +1827,16 @@ const runGroupReview = async (groupKey: string, fieldKeys: string[]) => {
     aiGroupRunning.value = s;
   }
 };
-/** 全局条目索引（决策 map 的 key 用数组下标，跨列表保持一致） */
-const aiIndexOf = (it: AiReviewItem) => {
-  const all = [...aiReviewItems.value, ...Object.values(aiGroupItems.value).flat()];
-  return all.indexOf(it);
-};
 /** 某分组某字段的内联建议：分组审核结果优先，全局审核结果补充（按 id 去重） */
+/** 建议卡归属字段：场景内部路径（scenes[0].retrieval_profile.aliases）归属 scenes 行，
+ *  否则卡片匹配不到任何字段行、既不内联展示也无"其他建议"兜底位。 */
+const reviewFieldKeyOf = (it: AiReviewItem): string => {
+  const raw = it.payload?.field || it.payload?.fieldLabel || '';
+  return /^scenes\[/.test(raw) ? 'scenes' : raw;
+};
 const groupReviewItemsFor = (groupKey: string, fieldKey: string): AiReviewItem[] => {
-  const grp = (aiGroupItems.value[groupKey] ?? []).filter(it => (it.payload?.field || it.payload?.fieldLabel) === fieldKey);
-  const global = aiReviewItems.value.filter(it => (it.payload?.field || it.payload?.fieldLabel) === fieldKey && !grp.some(g => g.id === it.id));
+  const grp = (aiGroupItems.value[groupKey] ?? []).filter(it => reviewFieldKeyOf(it) === fieldKey);
+  const global = aiReviewItems.value.filter(it => reviewFieldKeyOf(it) === fieldKey && !grp.some(g => g.id === it.id));
   return [...grp, ...global];
 };
 /** ===== 浏览态内联编辑（graph-builder BlockField：每个字段就是输入控件，直接改）===== */
@@ -1549,18 +1856,39 @@ const fieldOptionsOf = (key: string): string[] => {
   return f?.options ?? [];
 };
 /** 字段编辑落库：写本地 graphDoc + 推画布 + 静默保存草稿（不弹窗，不打断） */
+/** 静默保存后的轻量必填提醒（不阻断——保持静默快速，但空必填要让用户知道）：
+ *  只查当前选中节点的模板必填字段，缺项时 info 提示（手动保存前的双校验仍是权威拦截）。 */
+const notifyMissingRequiredQuietly = () => {
+  const se = selectedNode.value;
+  if (!se) return;
+  const fields = nodeSchemaFields.value[se.type || ''] ?? [];
+  const missing = fields.filter(f => f.required && (() => {
+    const v = (se.props || {})[f.key];
+    return v == null || v === '' || (Array.isArray(v) && !v.length);
+  })());
+  if (missing.length) {
+    MessagePlugin.info(t('knowledgeEditor.graphExplorer.missingRequiredQuiet', { fields: missing.map(f => f.label || f.key).join('、') }));
+  }
+};
+
 const onFieldEdit = async (key: string, value: string, opts?: { defer?: boolean }) => {
   const se = selectedNode.value;
   if (!se) return;
   const old = rawFieldValue(key);
   if (old === value) return; // 无变化不触发保存
-  // 字段类型归一：tags/数组字段存回数组，对象字段尝试 JSON
+  // 字段类型归一：tags/数组字段存回数组，对象字段尝试 JSON。
+  // 双保险：schema 声明优先；schema 未声明（未归类字段/模板滞后）时按旧值类型兜底——
+  // 旧值是数组就绝不能存回字符串，否则下游（场景卡/校验器）读到的类型会被写坏。
   const f = (nodeSchemaFields.value[se.type || ''] ?? []).find(x => x.key === key);
+  const oldValue = (graphDoc.value?.nodes.find(n => n.id === se.id)?.props || {})[key];
   let stored: unknown = value;
-  if (f?.type === 'tags') {
+  if (f?.type === 'tags' || (Array.isArray(oldValue) && f?.type !== 'json')) {
     stored = value.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
   } else if (value.startsWith('{') || value.startsWith('[')) {
     try { stored = JSON.parse(value); } catch { /* 保持字符串 */ }
+  } else if (typeof oldValue === 'object' && oldValue !== null && !Array.isArray(oldValue)) {
+    // 旧值是对象但新值不是 JSON 字面量：保持字符串不写坏结构，但留痕
+    console.warn('[GraphExplorer] field edit type mismatch', { key, oldType: 'object', kept: 'string' });
   }
   const source = graphDoc.value?.nodes.find(n => n.id === se.id);
   if (!source) return;
@@ -1580,6 +1908,7 @@ const onFieldEdit = async (key: string, value: string, opts?: { defer?: boolean 
     console.error('[GraphExplorer] field edit silent save failed:', e);
   }
   if (!opts?.defer) MessagePlugin.success(t('knowledgeEditor.graphExplorer.fieldEditSaved'));
+  notifyMissingRequiredQuietly();
 };
 /** tags 增删（graph-builder TagsInput 同款） */
 const removeTag = (key: string, tag: string) => {
@@ -1606,6 +1935,7 @@ const onScenesEdit = async (v: string) => {
   } catch (e) {
     console.error('[GraphExplorer] scenes edit silent save failed:', e);
   }
+  notifyMissingRequiredQuietly();
 };
 const onTagAdd = (key: string, ev: Event) => {
   const inp = ev.target as HTMLInputElement;
@@ -1633,15 +1963,7 @@ const tagListOf = (key: string): string[] => {
 
 const runAiReview = async () => {
   // 浏览模式可直接审: 无编辑态时从选中节点构造临时编辑对象（不切换编辑模式）
-  if (!editingNode.value && selectedNode.value) {
-    editingNode.value = {
-      id: selectedNode.value.id,
-      name: selectedNode.value.name,
-      description: selectedNode.value.description || '',
-      props: { ...(selectedNode.value.props || {}) },
-    };
-  }
-  const e = editingNode.value;
+  const e = ensureEditingNode();
   if (!e || aiReviewing.value) return;
   aiReviewing.value = true;
   aiReviewItems.value = [];
@@ -1683,22 +2005,101 @@ const runAiReview = async () => {
 };
 
 /** 把字段写入编辑对象；返回实际生效的修改，供画布更新 */
+/** 确保存在可写的 editingNode：浏览态（含分组审核）从选中节点构造临时编辑对象。
+ *  分组 AI 审核 runGroupReview 不走编辑模式，若此处不兜底，采纳时 editingNode 为 null
+ *  → applyPayloadToEditing 返回 null → 采纳静默无反应（本次修复的核心 bug）。 */
+const ensureEditingNode = () => {
+  const se = selectedNode.value;
+  if (!se) return null;
+  // 一致性校验：editingNode 必须对应当前选中节点。
+  // selectedNode 在画布点击/树面板 focusNode/边切换等多处被赋值，但 editingNode
+  // 只在编辑开关处管理——若残留上一个节点的编辑对象，采纳会把 AI 建议写进错误节点（数据损坏）。
+  if (editingNode.value && editingNode.value.id === se.id) return editingNode.value;
+  const source = graphDoc.value?.nodes.find(n => n.id === se.id);
+  editingNode.value = {
+    id: se.id,
+    name: se.name,
+    description: se.description || source?.description || '',
+    props: { ...(se.props || source?.props || {}) },
+  };
+  return editingNode.value;
+};
+
+/** 把 payload 应用到编辑对象。
+ *  返回 { patch } —— patch 为 null 表示"已知悉"类建议（无 newValue），只标记决策不改字段；
+ *  不再因为无 newValue 就当作失败静默返回。
+ *  ⚠ field 可能是场景内部路径（后端返回 "scenes[0].retrieval_profile.aliases"）：
+ *    必须解析进 props.scenes JSON 内部对应位置，而不是写到 props 的字面量键上——
+ *    否则场景卡（读 scenes JSON 内部）永远看不到采纳结果（本次修复的核心 bug）。 */
 const applyPayloadToEditing = (pl: AiReviewItem['payload']) => {
-  const e = editingNode.value;
+  const e = ensureEditingNode();
+  if (!e) return null;
   const field = pl.field || pl.fieldLabel || '';
   const val = pl.newValue || '';
-  if (!e || !val) return null;
+  if (!val) return { patch: null }; // 无新值：仅标记决策（已知悉类）
   if (field === 'name' || field === 'title') {
     e.name = val;
-    return { name: val } as const;
+    return { patch: { name: val } as const };
   }
   if (field === 'description') {
     e.description = val;
-    return { description: val } as const;
+    return { patch: { description: val } as const };
   }
-  const props = { ...(e.props || {}), [field]: val };
-  e.props = props;
-  return { props } as const;
+
+  // 按模板字段类型归一（与手动编辑 onFieldEdit 同口径）：
+  // AI 建议值一律是字符串，tags 字段必须存回数组、JSON 形态存回对象，否则数据结构被写坏。
+  const nodeType = graphDoc.value?.nodes.find(n => n.id === e.id)?.type || selectedNode.value?.type || '';
+  const f = (nodeSchemaFields.value[nodeType] ?? []).find(x => x.key === field);
+  let stored: unknown = val;
+  if (f?.type === 'tags') {
+    stored = val.split(/[,\uff0c、;；]/).map(s => s.trim()).filter(Boolean);
+  } else if (f?.type === 'number') {
+    const n = Number(val);
+    stored = Number.isFinite(n) ? n : val;
+  } else if (val.startsWith('{') || val.startsWith('[')) {
+    try { stored = JSON.parse(val); } catch { stored = val; }
+  }
+
+  /* 场景内部路径：scenes[N].a.b.c → 解析进 props.scenes JSON 的第 N 个场景内部 */
+  const sm = /^scenes\[(\d+)\]\.(.+)$/.exec(field);
+  if (sm) {
+    const idx = Number(sm[1]);
+    const innerPath = sm[2];
+    let arr: unknown[] = [];
+    try {
+      const raw = (e.props || {}).scenes;
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (Array.isArray(parsed)) arr = parsed;
+    } catch { /* scenes 损坏时保底为空数组重建 */ }
+    while (arr.length <= idx) arr.push({});
+    arr[idx] = setScenePath(arr[idx] as Record<string, unknown>, innerPath, stored);
+    const merged = { ...(e.props || {}), scenes: JSON.stringify(arr) };
+    e.props = merged;
+    return { patch: { props: merged } as const };
+  }
+
+  const merged = { ...(e.props || {}), [field]: stored };
+  e.props = merged;
+  return { patch: { props: merged } as const };
+};
+
+/** 场景对象内部点号路径写入（通用，不针对具体字段名）：
+ *  setScenePath(scene, 'retrieval_profile.aliases', ['a','b'])
+ *  → { ...scene, retrieval_profile: { ...rp, aliases: ['a','b'] } } */
+const setScenePath = (scene: Record<string, unknown> | undefined, path: string, value: unknown): Record<string, unknown> => {
+  const keys = path.split('.');
+  const base: Record<string, unknown> = { ...(scene || {}) };
+  let cur = base;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    const k = keys[i];
+    const nxt = cur[k];
+    cur[k] = (nxt && typeof nxt === 'object' && !Array.isArray(nxt)) ? { ...(nxt as Record<string, unknown>) } : {};
+    cur = cur[k] as Record<string, unknown>;
+  }
+  const last = keys[keys.length - 1];
+  if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) delete cur[last];
+  else cur[last] = value;
+  return base;
 };
 
 /** 把节点修改推到画布 iframe + 同步本地 graphDoc（采纳必须立即可见） */
@@ -1732,31 +2133,62 @@ const pushNodeToCanvas = (nodeId: string, patch: { name?: string; description?: 
   }
 };
 
+/** 标记决策：用稳定键 decisionKey（不依赖数组下标），
+ *  分组审核重跑后元素被替换也能正确保留已采纳/已忽略状态。 */
+const markDecision = (item: AiReviewItem, decision: 'accepted' | 'ignored') => {
+  const key = decisionKey(item);
+  aiDecisions.value = { ...aiDecisions.value, [key]: decision };
+};
+
 /** 编辑模式采纳：写编辑对象 + 立即推画布 + 标脏（与手动改字段同一生效路径） */
 const applyAiSuggestion = (item: AiReviewItem) => {
-  const e = editingNode.value;
   const pl = item.payload || {};
-  const idx = aiReviewItems.value.indexOf(item);
-  const patch = applyPayloadToEditing(pl);
-  if (!e || !patch) return;
-  pushNodeToCanvas(e.id, patch);
-  dirty.value = true;
-  if (idx >= 0) aiDecisions.value = { ...aiDecisions.value, [idx]: 'accepted' };
-  if (pl.field || pl.fieldLabel) aiUpdatedFields.value = new Set([...aiUpdatedFields.value, String(pl.field || pl.fieldLabel)]);
+  const applied = applyPayloadToEditing(pl);
+  if (!applied) {
+    console.warn('[GraphExplorer] ai-accept(edit) skipped: no editing node', { nodeId: selectedNode.value?.id });
+    MessagePlugin.warning(t('knowledgeEditor.graphExplorer.aiApplyNoTarget'));
+    return;
+  } // 无编辑对象（理论上 ensureEditingNode 已兜底）
+  const e = editingNode.value;
+  if (applied.patch && e) pushNodeToCanvas(e.id, applied.patch);
+  dirty.value = !!applied.patch ? true : dirty.value;
+  markDecision(item, 'accepted');
+  const updatedKey = /^scenes\[/.test(String(pl.field || pl.fieldLabel || '')) ? 'scenes' : String(pl.field || pl.fieldLabel || '');
+  if (updatedKey) aiUpdatedFields.value = new Set([...aiUpdatedFields.value, updatedKey]);
   MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiApplied'));
 };
 
-/** 浏览模式采纳：立即写画布与本地文档，并静默保存草稿（所见即所得，不等手动保存） */
-const applyAiSuggestionThenSave = async (item: AiReviewItem) => {
-  const e = editingNode.value;
+/** 浏览模式采纳：立即写画布与本地文档，并静默保存草稿（所见即所得，不等手动保存）。
+ *  groupKey：建议卡所在分组标题（浏览态模板传入）。来自「意图场景」分组的顶层字段
+ *  建议（field=description 等与场景内部语义重名的），按用户视角应写进场景 JSON 内部
+ *  对应位置（semantic_definition.description），而不是节点顶层——否则用户在场景卡里
+ *  看不到更新（"采纳了但内容没变"的根因之一）。 */
+const SCENE_GROUP_RE = /场景|scenes|意图/i;
+const applyAiSuggestionThenSave = async (item: AiReviewItem, groupKey?: string) => {
   const pl = item.payload || {};
-  const idx = aiReviewItems.value.indexOf(item);
-  const patch = applyPayloadToEditing(pl);
-  if (!e || !patch) return;
-  pushNodeToCanvas(e.id, patch);
-  dirty.value = true;
-  if (idx >= 0) aiDecisions.value = { ...aiDecisions.value, [idx]: 'accepted' };
-  if (pl.field || pl.fieldLabel) aiUpdatedFields.value = new Set([...aiUpdatedFields.value, String(pl.field || pl.fieldLabel)]);
+  const fromSceneGroup = !!groupKey && SCENE_GROUP_RE.test(groupKey);
+  const rawField = String(pl.field || pl.fieldLabel || '');
+  // 场景分组 + 顶层字段名（非 scenes[N] 路径）→ 路由进场景内部语义位置
+  const routedPl = fromSceneGroup && rawField && !/^scenes\[/.test(rawField)
+    ? { ...pl, field: `scenes[0].semantic_definition.${rawField}` }
+    : pl;
+  const applied = applyPayloadToEditing(routedPl);
+  if (!applied) {
+    // 绝不静默失败：采纳无反应曾让用户以为按钮坏了，必须给出可见原因
+    console.warn('[GraphExplorer] ai-accept skipped: no editing node', { nodeId: selectedNode.value?.id });
+    MessagePlugin.warning(t('knowledgeEditor.graphExplorer.aiApplyNoTarget'));
+    return;
+  }
+  const e = editingNode.value;
+  // 有字段新值才推画布+保存；"已知悉"类（patch=null）仅标记决策
+  if (applied.patch && e) {
+    pushNodeToCanvas(e.id, applied.patch);
+    dirty.value = true;
+  }
+  markDecision(item, 'accepted');
+  const updatedKey = /^scenes\[/.test(String(routedPl.field || routedPl.fieldLabel || '')) ? 'scenes' : String(pl.field || pl.fieldLabel || '');
+  if (updatedKey) aiUpdatedFields.value = new Set([...aiUpdatedFields.value, updatedKey]);
+  if (!applied.patch) { MessagePlugin.success(t('knowledgeEditor.graphExplorer.aiApplied')); return; }
   // 静默保存草稿：采纳即持久化，刷新/他人打开也能看到。
   // 数据直接用本地 graphDoc（pushNodeToCanvas 已把修改同步进去）而不是回画布取数：
   // requestCanvasData 的 3s 超时依赖 setTimeout，在后台 tab/不可见页面被浏览器
@@ -1772,17 +2204,18 @@ const applyAiSuggestionThenSave = async (item: AiReviewItem) => {
       dirty.value = false;
       persisted = true;
     }
-  } catch (e) {
+  } catch (err) {
     // 静默保存失败不打断：脏标记保留，自动保存/手动保存兜底；但必须留痕可查
-    console.error('[GraphExplorer] ai-accept silent save failed:', e);
+    console.error('[GraphExplorer] ai-accept silent save failed:', err);
   }
   // 保存失败时不得假报"已保存"——画布已更新是事实，持久化另说
   MessagePlugin.success(t(persisted ? 'knowledgeEditor.graphExplorer.aiAppliedSaved' : 'knowledgeEditor.graphExplorer.aiApplied'));
+  notifyMissingRequiredQuietly();
 };
 
 /** 已知悉：标记已忽略（保留卡片与状态，graph-builder 同款），不再可操作 */
-const dismissAiItem = (idx: number) => {
-  aiDecisions.value = { ...aiDecisions.value, [idx]: 'ignored' };
+const dismissAiItem = (item: AiReviewItem) => {
+  markDecision(item, 'ignored');
 };
 
 /* 节点模板字段表（只读展示）：过滤内部字段（id/name 等已在头部展示），数组/对象转 JSON 字符串 */
@@ -1853,12 +2286,36 @@ const toggleConnect = () => {
   post({ type: 'setConnectMode', enabled: next });
 };
 
-const undoEdit = () => {
-  if (post({ type: 'undo' })) dirty.value = true;
+/* undo/redo：画布恢复后回传 graphData（父页 graphData 处理器会同步 graphDoc 并标脏），
+ * 此处再静默保存落库——undo 结果立即持久化，刷新/他人打开不丢（与内联编辑同一持久化口径） */
+const undoEdit = async () => {
+  if (!post({ type: 'undo' })) return;
+  dirty.value = true;
+  try {
+    const got = await requestCanvasData();
+    if (got && (got.nodes.length || got.edges.length)) {
+      const doc = canvasToDocument(got.nodes, got.edges);
+      await saveGraphDraft(props.knowledgeBaseId, doc);
+      dirty.value = false;
+    }
+  } catch (e) {
+    console.error('[GraphExplorer] undo silent save failed:', e);
+  }
 };
 
-const redoEdit = () => {
-  if (post({ type: 'redo' })) dirty.value = true;
+const redoEdit = async () => {
+  if (!post({ type: 'redo' })) return;
+  dirty.value = true;
+  try {
+    const got = await requestCanvasData();
+    if (got && (got.nodes.length || got.edges.length)) {
+      const doc = canvasToDocument(got.nodes, got.edges);
+      await saveGraphDraft(props.knowledgeBaseId, doc);
+      dirty.value = false;
+    }
+  } catch (e) {
+    console.error('[GraphExplorer] redo silent save failed:', e);
+  }
 };
 
 /* ---------- 层级配色（唯一色源） ----------
@@ -1874,8 +2331,8 @@ const redoEdit = () => {
  *  L1 领域 → 深蓝 #0072B2
  *  L2 类目 → 蓝绿 #009E73
  *  L3 叶子 → 天蓝 #56B4E9（数量最多，选低刺激冷色后退）
- * 画布、右侧类型图例、左侧层级树、图层开关、详情头部色点全部走 levelColor()。
- * 模板 node_types[].style.color 仅用于非层级类型，避免模板紫色与画布打架。 */
+ * 画布、右侧类型图例、左侧层级树、图层开关、详情头部色点全部走 nodeColor()
+ * （模板声明色优先，层级色仅兜底——领域模板各自声明配色，视觉随模板走）。 */
 const LEVEL_COLORS = ['#D55E00', '#0072B2', '#009E73', '#56B4E9'] as const;
 /** 边类型的低饱和语义色：与右侧图层列表同色，画布上不再全是同一种灰 */
 const EDGE_TYPE_COLORS: Record<string, string> = {
@@ -1930,11 +2387,16 @@ const TYPE_COLORS: Record<string, string> = {
 };
 // 资产模板快照派生的类型样式/标签（含中文 label），loadGraph 成功后填充
 const assetTypeStyle = reactive<Record<string, { color?: string; label?: string }>>({});
-/** 层级类型一律用层级色；只有非层级类型才允许模板色覆盖 */
+/** 配色优先级（模板驱动，graph-builder 同款）：模板声明色 > 层级色兜底。
+ *  层级色（TYPE_LEVEL/LEVEL_COLORS）是"无模板色时"的通用兜底，不是默认主色——
+ *  HR 图谱实证：意图模板与 hr-org-v1 模板各自声明了不同四色，层级色优先会把
+ *  两个领域的视觉混为一谈（左侧树圆点/画布节点全用一套橙蓝绿）。 */
 const nodeColor = (type?: string) => {
+  const styled = assetTypeStyle[type || ''];
+  if (styled?.color) return styled.color;
   const k = String(type || '').toUpperCase();
   if (TYPE_LEVEL[k] !== undefined) return levelColor(k);
-  return assetTypeStyle[type || '']?.color || TYPE_COLORS[type || ''] || '#8C96A5';
+  return TYPE_COLORS[type || ''] || '#8C96A5';
 };
 
 const nodeTypeLabel = (type?: string) => {
@@ -1976,7 +2438,9 @@ const toCanvasPayload = (doc: GraphDocument) => {
       const id = String(n.id);
       const type = String(n.type ?? '');
       const level = levelOfType(type);
-      const c = levelColor(type);
+      /* 模板色优先（左侧树/图例/画布同一来源 nodeColor），层级色仅兜底——
+         画布与树/图例的颜色必须一致，否则同一节点在不同区域显示不同色 */
+      const c = nodeColor(type);
       const name = String(n.name ?? n.id ?? '');
       const degree = degreeMap.get(id) || 0;
       /* 圆形节点 + 层级色 + 度数加权：叶子保持安静，枢纽在同色柔光里浮起。
@@ -2105,6 +2569,8 @@ onCanvasMessage(msg => {
     aiDecisions.value = {};
     aiUpdatedFields.value = new Set();
     aiRanOnce.value = false;
+    edgeReviewItems.value = []; // 切换边清空上一轮边审核建议
+    edgeReviewRan.value = false;
     // 边详情：从 GraphEdge 源数据补全类型与两端节点（画布内部只有 from/to/label）
     const data = msg.edgeData as { id?: string; from?: string; to?: string; label?: string };
     const edgeId = String(data.id || msg.edgeId || '');
@@ -2127,21 +2593,27 @@ onCanvasMessage(msg => {
       edgeTypeDialogVisible.value = true;
     }
   } else if (msg.type === 'addNodeRequest' && editMode.value) {
-    // 双击画布空白：新建节点（类型默认 other，后续在右侧编辑定型）
-    const id = `node-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
-    const name = t('knowledgeEditor.graphExplorer.newNodeName');
-    post({
-      type: 'addNode',
-      node: { id, label: name, title: name, nodeType: 'other', description: '' },
-    });
-    if (graphDoc.value) {
-      graphDoc.value.nodes.push({ id, type: 'other', name, description: '', props: {} });
-    }
-    // 选中到编辑面板（新建节点无旧建议可串台，仍统一清理保持不变式）
-    selectedEdge.value = null;
-    resetAiReviewState();
-    selectedNode.value = { id, name, type: 'other', description: '', props: {} };
-    dirty.value = true;
+    // 双击画布空白：弹新建节点表单（必填事前拦截，对齐 graph-builder AddNodeModal）
+    openAddNodeModal();
+  } else if (msg.type === 'contextMenu') {
+    // 画布右键：父页渲染菜单（存为模板/复制/粘贴/模板库/添加节点）
+    ctxMenu.value = {
+      visible: true,
+      x: (msg as { pointer?: { x?: number; y?: number } }).pointer?.x ?? 0,
+      y: (msg as { pointer?: { x?: number; y?: number } }).pointer?.y ?? 0,
+      kind: (msg as { kind?: 'node' | 'edge' | 'canvas' }).kind || 'canvas',
+      nodeId: (msg as { nodeId?: string }).nodeId || undefined,
+      edgeId: (msg as { edgeId?: string }).edgeId || undefined,
+    };
+  } else if (msg.type === 'selectionChanged') {
+    // 画布多选回传（框选/Ctrl 点选）
+    multiSelectedIds.value = (msg as { nodeIds?: string[] }).nodeIds ?? [];
+  } else if (msg.type === 'copyRequest') {
+    handleCopy();
+  } else if (msg.type === 'pasteRequest') {
+    handlePaste();
+  } else if (msg.type === 'deleteSelectionRequest') {
+    deleteSelection((msg as { nodeIds?: string[] }).nodeIds ?? []);
   } else if (msg.type === 'dragEnd') {
     // 拖拽后把坐标落到本地文档：保存草稿时随节点带出，重开图仍保持整理后的布局
     const positions = (msg.positions as Array<{ id?: string; x?: number; y?: number }> | undefined) ?? [];
@@ -2169,6 +2641,44 @@ onCanvasMessage(msg => {
         nodes: Array.isArray(msg.nodes) ? (msg.nodes as CanvasNode[]) : [],
         edges: Array.isArray(msg.edges) ? (msg.edges as CanvasEdge[]) : [],
       });
+    } else if (!pasteGuard.value) {
+      /* 主动同步（画布 undo/redo 后回传）：graphDoc 是静默保存的数据源，
+         不同步则下一次内联编辑/采纳会把 undo 掉的数据写回草稿（undo 静默失效）。
+         pasteGuard 期间跳过：粘贴回传的 canvas 结构缺 name/props 完整性，覆盖会写坏数据 */
+      const nodes = Array.isArray(msg.nodes) ? (msg.nodes as CanvasNode[]) : [];
+      const edges = Array.isArray(msg.edges) ? (msg.edges as CanvasEdge[]) : [];
+      if (graphDoc.value && (nodes.length || edges.length)) {
+        /* 画布数据是权威（undo/redo 后画布即最新状态），直接转换；
+           保留本地 meta（画布消息里可能不含）。
+           类型保护：画布回传的 props 若与本地旧值类型冲突（本地数组 vs 回传字符串），
+           以本地类型为准拆回数组——画布层曾有把数组 join 成字符串的历史 bug，此处是最后防线 */
+        const oldPropsOf = new Map(graphDoc.value.nodes.map(n => [n.id, n.props || {}]));
+        const converted = canvasToDocument(nodes, edges);
+        converted.nodes.forEach((n) => {
+          const oldP = oldPropsOf.get(n.id);
+          if (!oldP) return;
+          const np = n.props || {};
+          for (const k of Object.keys(np)) {
+            if (Array.isArray(oldP[k]) && typeof np[k] === 'string' && np[k] !== '') {
+              np[k] = np[k].split(/[,\uff0c]/).map((s: string) => s.trim()).filter(Boolean);
+            }
+          }
+        });
+        graphDoc.value = { ...graphDoc.value, nodes: converted.nodes, edges: converted.edges };
+        /* 右侧选中详情同步刷新：面板读 selectedNode，不刷新则画布已回滚但面板还是旧值 */
+        const sn = selectedNode.value;
+        if (sn) {
+          const refreshed = converted.nodes.find((n) => n.id === sn.id);
+          if (refreshed) selectedNode.value = { ...sn, name: refreshed.name, description: refreshed.description || sn.description, props: refreshed.props ?? sn.props };
+          else selectedNode.value = null; // undo 把该节点删了
+        }
+        if (selectedEdge.value) {
+          const ee = converted.edges.find((e: { id: string }) => e.id === selectedEdge.value!.id);
+          selectedEdge.value = ee ? { ...selectedEdge.value!, source: ee.source, target: ee.target, props: ee.props } : null;
+        }
+        dirty.value = true;
+        MessagePlugin.info(t('knowledgeEditor.graphExplorer.undoSynced'));
+      }
     }
   }
 });
@@ -2558,8 +3068,9 @@ const saveDraft = async () => {
 /* ---------- 自动保存（60s，仅编辑模式下的脏草稿） + 离开拦截 ---------- */
 let autoSaveTimer: ReturnType<typeof setInterval> | null = null;
 const autoSaveQuietly = async () => {
-  // 非编辑模式 / 无脏标记 / 保存中 / 画布未握手：跳过
-  if (!editMode.value || !dirty.value || savingDraft.value || !frameReady.value) return;
+  // 不可编辑（非草稿/演示）/ 无脏标记 / 保存中 / 画布未握手：跳过。
+  // 条件用 canEditCanvas 而非 editMode：浏览态的内联编辑/undo/采纳同样产生脏数据，需要兜底持久化
+  if (!canEditCanvas.value || !dirty.value || savingDraft.value || !frameReady.value) return;
   try {
     const got = await requestCanvasData();
     if (!got || (got.nodes.length === 0 && got.edges.length === 0)) return; // 空防护同 saveDraft
@@ -2588,6 +3099,16 @@ const onBeforeUnload = (e: BeforeUnloadEvent) => {
   }
 };
 onMounted(() => window.addEventListener('beforeunload', onBeforeUnload));
+/* 右键菜单：点空白/滚动即关（对齐系统菜单习惯） */
+onMounted(() => {
+  const close = () => closeCtxMenu();
+  window.addEventListener('click', close);
+  window.addEventListener('scroll', close, true);
+  onUnmounted(() => {
+    window.removeEventListener('click', close);
+    window.removeEventListener('scroll', close, true);
+  });
+});
 onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload));
 
 /* ---------- 草稿历史 ---------- */
@@ -2685,18 +3206,22 @@ const edgeFieldValueOf = (field: SchemaField): string => {
 const setEdgeFieldValue = (field: SchemaField, raw: string) => {
   const se = selectedEdge.value;
   if (!se) return;
-  const props = { ...(se.props || {}) };
-  if (field.type === 'tags') {
-    props[field.key] = raw.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
+  const merged = { ...(se.props || {}) };
+  // 旧值类型兜底（与节点 onFieldEdit 同口径）：schema 未声明的字段若旧值是数组，
+  // 按逗号拆回数组存，绝不写坏为字符串
+  const oldValue = merged[field.key];
+  const treatAsTags = field.type === 'tags' || (Array.isArray(oldValue) && field.type !== 'json');
+  if (treatAsTags) {
+    merged[field.key] = raw.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
   } else if (field.type === 'number') {
-    props[field.key] = raw === '' ? undefined : Number(raw);
+    merged[field.key] = raw === '' ? undefined : Number(raw);
   } else {
-    props[field.key] = raw;
+    merged[field.key] = raw;
   }
-  se.props = props;
+  se.props = merged;
   // 同步本地 graphDoc 的边
   const local = graphDoc.value?.edges.find(e => e.id === se.id);
-  if (local) (local as any).props = props;
+  if (local) (local as any).props = merged;
   dirty.value = true;
 };
 /** ===== 浏览态边字段内联编辑（与节点 onFieldEdit 同一条静默保存路径）===== */
@@ -2727,26 +3252,51 @@ const onEdgeFieldEdit = async (key: string, value: string, opts?: { defer?: bool
   }
   if (!opts?.defer) MessagePlugin.success(t('knowledgeEditor.graphExplorer.fieldEditSaved'));
 };
-/** 浏览模式边字段表（空值也列出，便于发现未填字段） */
-const browseEdgeRows = computed<Array<{ key: string; label: string; value: string; empty: boolean; type: string }>>(() => {
+/** 浏览模式边字段表（空值也列出，便于发现未填字段；带 enum options 供下拉渲染） */
+const browseEdgeRows = computed<Array<{ key: string; label: string; value: string; empty: boolean; type: string; required: boolean; options: string[] }>>(() => {
   const se = selectedEdge.value;
   if (!se) return [];
   const fields = edgeSchemaFields.value[se.type] ?? [];
-  const out: Array<{ key: string; label: string; value: string; empty: boolean; type: string }> = [];
+  const out: Array<{ key: string; label: string; value: string; empty: boolean; type: string; required: boolean; options: string[] }> = [];
   for (const f of fields) {
     const v = (se.props || {})[f.key];
     const empty = v == null || v === '' || (Array.isArray(v) && !v.length);
-    const text = empty ? EMPTY_VALUE : (Array.isArray(v) ? v.join('\u3001') : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
-    out.push({ key: f.key, label: f.label || f.key, value: text, empty, type: f.type });
+    const text = empty ? EMPTY_VALUE : (Array.isArray(v) ? v.join('、') : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
+    out.push({ key: f.key, label: f.label || f.key, value: text, empty, type: f.type, required: Boolean(f.required), options: f.options ?? [] });
+  }
+  // 未声明字段兜底（数据里存在但模板没有的边属性，不丢数据）
+  const declared = new Set(fields.map(f => f.key));
+  for (const [key, v] of Object.entries(se.props || {})) {
+    if (declared.has(key)) continue;
+    const empty = v == null || v === '' || (Array.isArray(v) && !v.length);
+    const text = empty ? EMPTY_VALUE : (Array.isArray(v) ? v.join('、') : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
+    out.push({ key, label: key, value: text, empty, type: typeof v === 'object' ? 'multiline' : 'string', required: false, options: [] });
   }
   return out;
 });
+/** 边 tags 字段编辑（graph-builder TagsInput 同款） */
+const edgeTagListOf = (key: string): string[] => {
+  const v = (selectedEdge.value?.props || {})[key];
+  if (Array.isArray(v)) return v.map(String);
+  if (typeof v === 'string' && v) return v.split(/[,，;；]/).map(s => s.trim()).filter(Boolean);
+  return [];
+};
+const removeEdgeTag = (key: string, tag: string) => {
+  onEdgeFieldEdit(key, edgeTagListOf(key).filter(x => x !== tag).join(','), { defer: true });
+};
+const onEdgeTagAdd = (key: string, ev: Event) => {
+  const inp = ev.target as HTMLInputElement;
+  const v = (inp.value || '').trim();
+  if (!v) return;
+  const cur = edgeTagListOf(key);
+  if (!cur.includes(v)) onEdgeFieldEdit(key, [...cur, v].join(','), { defer: true });
+  inp.value = '';
+};
 
-/** 浏览态字段行。展示原则（对齐 graph-builder：schema 驱动、一字段一展示、无重复）：
- *  - description 已在面板顶部整段展示，不再进属性表（去掉"同一内容显示两遍"）
- *  - name/title 已在头部展示，跳过
- *  - scenes 用 SceneView 结构化卡片渲染，不进文本行
- *  - 空值也列出（标"—"），让"模板要求但尚未填写"的字段可见——这正是信息完整性缺口 */
+/** 浏览态字段行。展示原则（对齐 graph-builder templateToEditorSchema：**不排除任何 schema 字段**）：
+ *  - 模板 node_types[type].fields 全部渲染；scenes 以场景卡编辑器就地渲染（BlockField case 'scenes' 同款）
+ *  - 空值也列出（标"—"），让"模板要求但尚未填写"的字段可见——这正是信息完整性缺口
+ *  - schema 未声明但数据里存在的 props 键 → 归入「✨ 类型专属分组 · 未声明字段」，不静默丢数据 */
 const EMPTY_VALUE = '—';
 const browseFieldRows = computed<Array<{ key: string; label: string; value: string; empty: boolean; type: string; required: boolean }>>(() => {
   const se = selectedNode.value;
@@ -2754,59 +3304,79 @@ const browseFieldRows = computed<Array<{ key: string; label: string; value: stri
   const fields = nodeSchemaFields.value[se.type || ''] ?? [];
   const out: Array<{ key: string; label: string; value: string; empty: boolean; type: string; required: boolean }> = [];
   for (const f of fields) {
-    if (f.key === 'description' || f.key === 'name' || f.key === 'title' || f.key === 'scenes') continue;
     const v = (se.props || {})[f.key];
     const empty = v == null || v === '' || (Array.isArray(v) && !v.length);
     const text = empty ? EMPTY_VALUE : (Array.isArray(v) ? v.join('、') : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
-    out.push({ key: f.key, label: f.label || f.key, value: text, empty, type: f.type, required: Boolean(f.required) });
+    // scenes 是 JSON 字符串字段 → 类型特判为场景卡编辑器（graph-builder fieldToBlockType 同款规则）
+    const rowType = f.key === 'scenes' ? 'scenes' : f.type;
+    out.push({ key: f.key, label: f.label || f.key, value: text, empty, type: rowType, required: Boolean(f.required) });
   }
   return out;
 });
-/** 按模板 property_sections 把字段分组（结构/绑定/语义），其余未声明字段归入"其它"。
- *  每节只含该节点类型适用的字段；对齐 graph-builder templateToEditorSchema 的分组逻辑。 */
+/** 数据里存在但模板未声明的 props 键（raw 兜底行；对齐 graph-builder 📦 原始数据块的信息完整性诉求） */
+const undeclaredPropRows = computed<Array<{ key: string; label: string; value: string; empty: boolean; type: string; required: boolean }>>(() => {
+  const se = selectedNode.value;
+  if (!se) return [];
+  const fields = nodeSchemaFields.value[se.type || ''] ?? [];
+  const declared = new Set(fields.map(f => f.key));
+  const out: Array<{ key: string; label: string; value: string; empty: boolean; type: string; required: boolean }> = [];
+  for (const [key, v] of Object.entries(se.props || {})) {
+    if (declared.has(key)) continue;
+    const empty = v == null || v === '' || (Array.isArray(v) && !v.length);
+    const text = empty ? EMPTY_VALUE : (Array.isArray(v) ? v.join('、') : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
+    const multiline = typeof v === 'object' || String(v ?? '').length > 60;
+    out.push({ key, label: key, value: text, empty, type: multiline ? 'multiline' : 'string', required: false });
+  }
+  return out;
+});
+/** 分组（对齐 graph-builder templateToEditorSchema 三段式）：
+ *  ① property_sections 阶段分组（模板 metadata 声明，按节点类型过滤字段）
+ *  ② ✨ 类型专属分组：schema 声明但阶段分组未消费的剩余字段
+ *  ③ 未声明字段兜底分组（数据里存在但模板没有的键，不丢数据） */
 interface FieldGroup { title: string; rows: Array<{ key: string; label: string; value: string; empty: boolean; type: string; required: boolean }> }
 const browseFieldGroups = computed<FieldGroup[]>(() => {
   const all = browseFieldRows.value;
   const type = selectedNode.value?.type || '';
   const consumed = new Set<string>();
   const groups: FieldGroup[] = [];
+  // ① 阶段分组：只收模板 property_sections 显式声明给该类型的字段
   for (const sec of propertySections.value) {
-    const keys = new Set(sec.fields?.[type] ?? []);
-    if (!keys.size) continue;
-    const rows = all.filter(r => keys.has(r.key));
+    const keys = sec.fields?.[type] ?? [];
+    if (!keys.length) continue;
+    const rows = all.filter(r => keys.includes(r.key));
     rows.forEach(r => consumed.add(r.key));
-    // scenes 被 browseFieldRows 剔除后走 SceneView 卡片；为避免"语义阶段"整组消失，
-    // 在该分组插入一行占位，指向下方场景卡片（字段仍与模板一一对应，不重复内容）
-    if (keys.has('scenes') && browseScenes.value !== null) {
-      rows.push({ key: '__scenes_ref', label: '意图场景（scenes）', value: sceneCountText.value, empty: false, type: 'reference', required: false });
-    }
     if (rows.length) groups.push({ title: sec.label, rows });
   }
+  // ② 类型专属分组：剩余 schema 字段（graph-builder `✨ ${nt.type} · ${nt.label}` 同款）
   const rest = all.filter(r => !consumed.has(r.key));
-  if (rest.length) groups.push({ title: t('knowledgeEditor.graphExplorer.detailGroupOther'), rows: rest });
+  if (rest.length) {
+    const def = nodeTypeDefs.value.find(d => d.type === type);
+    groups.push({ title: `✨ ${type}${def ? ' · ' + def.label : ''}`, rows: rest });
+  }
+  // ③ 未声明字段兜底
+  const undeclared = undeclaredPropRows.value;
+  if (undeclared.length) {
+    groups.push({ title: t('knowledgeEditor.graphExplorer.detailGroupUndeclared'), rows: undeclared });
+  }
   return groups;
 });
 /** 浏览态 scenes 原始值（SceneView 结构化渲染） */
-const browseScenes = computed(() => {
+const rawSceneValue = computed(() => {
   const se = selectedNode.value;
-  if (!se) return null;
-  const v = (se.props || {})['scenes'];
-  return v == null || v === '' ? null : v;
+  if (!se) return '';
+  return (se.props || {})['scenes'] ?? '';
 });
-/** 场景数量文案（供"语义阶段"分组的占位行显示，指向下方 SceneView 卡片） */
+/** 场景数量文案（供"意图场景"分组的占位行显示，指向下方 SceneView 卡片） */
 const sceneCountText = computed(() => {
-  const raw = browseScenes.value;
-  if (raw == null) return '';
+  const raw = rawSceneValue.value;
+  if (raw == null || raw === '') return '';
   try {
     const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    return `共 ${Array.isArray(arr) ? arr.length : 0} 个场景，详见下方「意图场景」卡片`;
+    return `共 ${Array.isArray(arr) ? arr.length : 0} 个场景`;
   } catch {
-    return '详见下方「意图场景」卡片';
+    return '';
   }
 });
-/** 长描述默认 4 行截断，点击展开/收起（信息完整展示，不丢内容） */
-const descExpanded = ref(false);
-const descClamped = computed(() => (selectedNode.value?.description || '').length > 160);
 
 const nodeNeighbors = (id: string): Array<{ id: string; name: string; edgeType: string; direction: 'in' | 'out' }> => {
   const out: Array<{ id: string; name: string; edgeType: string; direction: 'in' | 'out' }> = [];
@@ -2826,7 +3396,210 @@ const resetAiReviewState = () => {
   aiRanOnce.value = false;
   aiGroupItems.value = {};
   aiGroupRan.value = new Set();
+  edgeReviewItems.value = [];
+  edgeReviewRan.value = false;
 };
+
+/** ===== 剪贴板 / 右键菜单 / 模板库（对齐 graph-builder P1 编辑能力）===== */
+/** 画布多选节点 id 集（selectionChanged 回传） */
+const multiSelectedIds = ref<string[]>([]);
+/** 剪贴板：节点+边快照（graph-builder clipboardRef 同款；子图/单节点统一结构） */
+interface CanvasClipboard { nodes: Array<{ id: string; type?: string; name: string; description?: string; props?: Record<string, unknown> }>; edges: Array<{ id: string; type: string; source: string; target: string; props?: Record<string, unknown> }> }
+const clipboard = ref<CanvasClipboard | null>(null);
+/** 粘贴保护窗：addSubgraph 画布回传的 graphData 不覆盖本地（粘贴数据以本地为权威） */
+const pasteGuard = ref(false);
+/** 右键菜单状态（画布 oncontext → contextMenu 消息） */
+const ctxMenu = ref<{ visible: boolean; x: number; y: number; kind: 'node' | 'edge' | 'canvas'; nodeId?: string; edgeId?: string } | null>(null);
+/** 模板库抽屉 */
+const templateLibraryVisible = ref(false);
+/** localStorage 模板存取（graph-builder 同款 key 与上限） */
+interface SavedNodeTemplate { id: string; name: string; nodeType: string; properties: Record<string, unknown>; createdAt: number }
+interface SavedSubgraphTemplate { id: string; name: string; nodes: CanvasClipboard['nodes']; edges: CanvasClipboard['edges']; createdAt: number }
+const NODE_TPL_KEY = 'weknora_graph_node_templates';
+const SUBGRAPH_TPL_KEY = 'weknora_graph_subgraph_templates';
+const loadNodeTemplates = (): SavedNodeTemplate[] => {
+  try { return JSON.parse(localStorage.getItem(NODE_TPL_KEY) || '[]'); } catch { return []; }
+};
+const loadSubgraphTemplates = (): SavedSubgraphTemplate[] => {
+  try { return JSON.parse(localStorage.getItem(SUBGRAPH_TPL_KEY) || '[]'); } catch { return []; }
+};
+const nodeTemplates = ref<SavedNodeTemplate[]>(loadNodeTemplates());
+const subgraphTemplates = ref<SavedSubgraphTemplate[]>(loadSubgraphTemplates());
+
+/** 生成新节点 ID（graph-builder nextNodeId 同风格） */
+const nextNodeId = (nodeType: string) => `${nodeType.toLowerCase()}-${Date.now().toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`;
+
+/** 复制：优先多选子图 → 单节点 → 单边（含端点）。数据取 graphDoc（权威源）。 */
+const handleCopy = () => {
+  const ids = multiSelectedIds.value;
+  if (ids.length > 1) {
+    const idSet = new Set(ids);
+    clipboard.value = {
+      nodes: (graphDoc.value?.nodes ?? []).filter(n => idSet.has(n.id)).map(toPlain),
+      edges: (graphDoc.value?.edges ?? []).filter(e => idSet.has(e.source) && idSet.has(e.target)).map(toPlain),
+    };
+    MessagePlugin.success(t('knowledgeEditor.graphExplorer.copiedSubgraph', { n: ids.length }));
+    return;
+  }
+  const sn = selectedNode.value;
+  if (sn) {
+    const node = graphDoc.value?.nodes.find(n => n.id === sn.id);
+    if (node) {
+      clipboard.value = { nodes: [toPlain(node)], edges: [] };
+      MessagePlugin.success(t('knowledgeEditor.graphExplorer.copiedNode'));
+    }
+    return;
+  }
+  const se = selectedEdge.value;
+  if (se) {
+    // 复制边连同端点节点（graph-builder 同款）
+    const edge = graphDoc.value?.edges.find(e => e.id === se.id);
+    const src = graphDoc.value?.nodes.find(n => n.id === se.source);
+    const tgt = graphDoc.value?.nodes.find(n => n.id === se.target);
+    if (edge) {
+      clipboard.value = {
+        nodes: [src, tgt].filter(Boolean).map(toPlain),
+        edges: [toPlain(edge)],
+      };
+      MessagePlugin.success(t('knowledgeEditor.graphExplorer.copiedEdge'));
+    }
+    return;
+  }
+  MessagePlugin.warning(t('knowledgeEditor.graphExplorer.copyEmpty'));
+};
+
+/** 粘贴：ID 重映射 + 坐标偏移（graph-builder handlePaste 同款）。
+ *  注意时序：先 saveGraphDraft（用本地完整 graphDoc），画布回传的 graphData 不含
+ *  name/description 完整结构（canvasToDocument 会丢 props 之外的细节），覆盖会
+ *  写坏数据——所以粘贴路径必须以本地为权威，画布回传仅用于 undo/redo 场景。 */
+const handlePaste = async () => {
+  const clip = clipboard.value;
+  if (!clip || !clip.nodes.length) { MessagePlugin.warning(t('knowledgeEditor.graphExplorer.pasteEmpty')); return; }
+  if (!graphDoc.value) return;
+  const idMap = new Map<string, string>();
+  const newNodes = clip.nodes.map(src => {
+    const newId = nextNodeId(String(src.type || 'other'));
+    idMap.set(src.id, newId);
+    // 深拷贝完整节点（含 name/description/props），只换 id
+    const plain = toPlain(src);
+    return { ...plain, id: newId };
+  });
+  const newEdges = clip.edges.map(src => ({
+    ...toPlain(src),
+    id: `edge-${Date.now().toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`,
+    source: idMap.get(src.source) || src.source,
+    target: idMap.get(src.target) || src.target,
+  }));
+  // ① 本地文档先更新（权威数据源）
+  graphDoc.value.nodes.push(...newNodes);
+  graphDoc.value.edges.push(...newEdges);
+  dirty.value = true;
+  // ② 立即用本地完整数据保存（不等画布回传——回传的 canvas 结构会覆盖丢字段）
+  let persisted = false;
+  try {
+    if (graphDoc.value.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, { nodes: toPlain(graphDoc.value.nodes), edges: toPlain(graphDoc.value.edges) });
+      dirty.value = false;
+      persisted = true;
+    }
+  } catch (e) {
+    console.error('[GraphExplorer] paste silent save failed:', e);
+  }
+  // ③ 画布批量添加（一次 undo；回传的 graphData 会被忽略——此时 pendingCanvasData 为空
+  //    且粘贴路径以本地为权威，graphData 处理器的覆盖逻辑只在 undo/redo 场景生效，
+  //    但为防覆盖刚保存的完整数据，这里画布回传后需跳过——通过临时挂起标志）
+  pasteGuard.value = true;
+  post({ type: 'addSubgraph', nodes: newNodes.map(n => ({ id: n.id, label: n.name, title: n.name, fullLabel: n.name, nodeType: n.type || 'other', description: n.description || '', props: n.props ?? {} })), edges: newEdges.map(e => ({ id: e.id, from: e.source, to: e.target, label: e.type, edgeType: e.type, props: e.props ?? {} })) });
+  setTimeout(() => { pasteGuard.value = false; }, 2000);
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.pasted', { n: newNodes.length, m: newEdges.length }));
+};
+
+/** 存为节点模板（右键菜单入口；提取可复用属性，graph-builder extractNodeProperties 同款） */
+const saveNodeAsTemplate = (nodeId: string) => {
+  const n = graphDoc.value?.nodes.find(x => x.id === nodeId);
+  if (!n) return;
+  const tpl: SavedNodeTemplate = {
+    id: `ntpl:${Date.now().toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`,
+    name: n.name || nodeId,
+    nodeType: n.type || 'other',
+    properties: { ...(n.props || {}) },
+    createdAt: Date.now(),
+  };
+  const list = [tpl, ...loadNodeTemplates()].slice(0, 100);
+  localStorage.setItem(NODE_TPL_KEY, JSON.stringify(list));
+  nodeTemplates.value = list;
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.nodeTplSaved', { name: tpl.name }));
+};
+
+/** 存为子图模板（多选右键入口） */
+const saveSubgraphAsTemplate = () => {
+  const ids = multiSelectedIds.value;
+  if (!ids.length) return;
+  const idSet = new Set(ids);
+  const subNodes = (graphDoc.value?.nodes ?? []).filter(n => idSet.has(n.id)).map(toPlain);
+  const subEdges = (graphDoc.value?.edges ?? []).filter(e => idSet.has(e.source) && idSet.has(e.target)).map(toPlain);
+  if (!subNodes.length) return;
+  const tpl: SavedSubgraphTemplate = {
+    id: `sgtpl:${Date.now().toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`,
+    name: `子图模板 (${subNodes.length}节点·${subEdges.length}边)`,
+    nodes: subNodes,
+    edges: subEdges,
+    createdAt: Date.now(),
+  };
+  const list = [tpl, ...loadSubgraphTemplates()].slice(0, 30);
+  localStorage.setItem(SUBGRAPH_TPL_KEY, JSON.stringify(list));
+  subgraphTemplates.value = list;
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.subgraphTplSaved', { n: subNodes.length }));
+};
+
+/** 从节点模板插入（模板库点击） */
+const insertFromNodeTemplate = async (tpl: SavedNodeTemplate) => {
+  if (!graphDoc.value) return;
+  const id = nextNodeId(tpl.nodeType);
+  const name = tpl.name;
+  /* 模板属性来自 ref 数组（Vue reactive Proxy），postMessage 结构化克隆不支持 Proxy
+     ——必须先深拷贝成 plain object（DataCloneError 实证） */
+  const plainProps = toPlain(tpl.properties || {});
+  post({ type: 'addNode', node: { id, label: name, title: name, nodeType: tpl.nodeType, description: '', props: plainProps } });
+  graphDoc.value.nodes.push({ id, type: tpl.nodeType, name, description: '', props: plainProps });
+  dirty.value = true;
+  templateLibraryVisible.value = false;
+  try {
+    if (graphDoc.value.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, { nodes: toPlain(graphDoc.value.nodes), edges: toPlain(graphDoc.value.edges) });
+      dirty.value = false;
+    }
+  } catch (e) { console.error('[GraphExplorer] tpl insert save failed:', e); }
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.tplInserted'));
+};
+
+/** 从子图模板插入（ID 重映射复用粘贴路径：写入剪贴板后 handlePaste） */
+const insertFromSubgraphTemplate = (tpl: SavedSubgraphTemplate) => {
+  clipboard.value = { nodes: tpl.nodes.map(toPlain), edges: tpl.edges.map(toPlain) };
+  templateLibraryVisible.value = false;
+  handlePaste();
+};
+
+/** 删除多选（画布 Delete 键） */
+const deleteSelection = async (nodeIds: string[]) => {
+  if (!nodeIds.length || !graphDoc.value) return;
+  const idSet = new Set(nodeIds);
+  nodeIds.forEach(id => post({ type: 'removeNode', nodeId: id }));
+  graphDoc.value.nodes = graphDoc.value.nodes.filter(n => !idSet.has(n.id));
+  graphDoc.value.edges = graphDoc.value.edges.filter(e => !idSet.has(e.source) && !idSet.has(e.target));
+  if (selectedNode.value && idSet.has(selectedNode.value.id)) selectedNode.value = null;
+  dirty.value = true;
+  try {
+    if (graphDoc.value.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, { nodes: toPlain(graphDoc.value.nodes), edges: toPlain(graphDoc.value.edges) });
+      dirty.value = false;
+    }
+  } catch (e) { console.error('[GraphExplorer] delete selection save failed:', e); }
+  MessagePlugin.success(t('knowledgeEditor.graphExplorer.deletedN', { n: nodeIds.length }));
+};
+
+/** 右键菜单关闭 */
+const closeCtxMenu = () => { ctxMenu.value = null; };
 
 const focusNode = (nodeId: string) => {
   if (!nodeId) return;
@@ -2943,29 +3716,67 @@ const paletteTypes = computed<PaletteType[]>(() => {
     }));
 });
 
+/** ===== 新建节点弹窗（对齐 graph-builder AddNodeModal：必填事前拦截）===== */
+const addNodeVisible = ref(false);
+const addNodeType = ref('');
+const addNodeValues = ref<Record<string, string>>({});
+/** 必填字段（name/title 优先排最前；enum 取首项默认值） */
+const addNodeRequiredFields = computed<SchemaField[]>(() => {
+  const nt = nodeSchemaFields.value[addNodeType.value] ?? [];
+  const required = nt.filter(f => f.required);
+  return required.sort((a, b) => (a.key === 'name' || a.key === 'title' ? -1 : 0) - (b.key === 'name' || b.key === 'title' ? -1 : 0));
+});
+const addNodeMissing = computed(() =>
+  addNodeRequiredFields.value.some(f =>
+    (f.type === 'string' || f.type === 'multiline') && !(addNodeValues.value[f.key] ?? '').trim(),
+  ),
+);
+const openAddNodeModal = (initialType?: string) => {
+  addNodeType.value = initialType || nodeTypeDefs.value[0]?.type || 'other';
+  addNodeValues.value = {};
+  addNodeVisible.value = true;
+};
+/** 确认创建：必填齐才可点；可选字段取模板 default；properties 合并后建节点+静默保存 */
+const confirmAddNode = async () => {
+  const type = addNodeType.value;
+  if (!type || addNodeMissing.value) return;
+  const fields = nodeSchemaFields.value[type] ?? [];
+  const newProps: Record<string, unknown> = {};
+  // 全部字段先取模板 default
+  fields.forEach(f => {
+    if (f.default !== undefined && f.default !== null && f.default !== '') newProps[f.key] = f.default;
+  });
+  // 叠加用户输入（必填+顺带填的可选）
+  Object.entries(addNodeValues.value).forEach(([k, v]) => {
+    if (String(v).trim()) newProps[k] = String(v).trim();
+  });
+  const id = nextNodeId(type);
+  const name = String(newProps.title || newProps.name || newProps[fields.find(f => f.required)?.key || ''] || id);
+  post({ type: 'addNode', node: { id, label: name, title: name, fullLabel: name, nodeType: type, description: String(newProps.description || ''), props: newProps } });
+  if (graphDoc.value) {
+    graphDoc.value.nodes.push({ id, type, name, description: String(newProps.description || ''), props: newProps });
+  }
+  // 选中新节点到编辑面板
+  selectedEdge.value = null;
+  resetAiReviewState();
+  selectedNode.value = { id, name, type, description: String(newProps.description || ''), props: newProps };
+  addNodeVisible.value = false;
+  dirty.value = true;
+  let persisted = false;
+  try {
+    if (graphDoc.value.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, { nodes: toPlain(graphDoc.value.nodes), edges: toPlain(graphDoc.value.edges) });
+      dirty.value = false;
+      persisted = true;
+    }
+  } catch (e) { console.error('[GraphExplorer] addNode save failed:', e); }
+  MessagePlugin.success(t(persisted ? 'knowledgeEditor.graphExplorer.addNodeCreatedSaved' : 'knowledgeEditor.graphExplorer.addNodeCreated'));
+};
+
 const addNodeFromPalette = (pt: PaletteType) => {
   if (!editMode.value) return;
-  const id = `node-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
-  const name = t('knowledgeEditor.graphExplorer.paletteNewNode', { type: pt.label });
-  post({
-    type: 'addNode',
-    node: {
-      id,
-      label: name,
-      title: name,
-      nodeType: pt.type,
-      description: '',
-    },
-  });
-  // 同步本地 graphDoc（保存前操作一致）
-  if (graphDoc.value) {
-    graphDoc.value.nodes.push({
-      id, type: pt.type, name, description: '',
-      props: {},
-    });
-  }
-  dirty.value = true;
-  MessagePlugin.success(t('knowledgeEditor.graphExplorer.paletteAdded'));
+  // 弹表单填必填（对齐 graph-builder AddNodeModal），不再直接落空节点
+  openAddNodeModal(pt.type);
 };
 /* ---------- 分域层级树（浏览模式左栏） ---------- */
 const treeNodes = computed(() =>
@@ -3003,6 +3814,13 @@ const edgeSchemaFields = ref<Record<string, SchemaField[]>>({});
 interface TypeDef { type: string; label: string; description?: string; color?: string }
 const nodeTypeDefs = ref<TypeDef[]>([]);
 const edgeTypeDefs = ref<TypeDef[]>([]);
+/** 边类型端点规则（source_types/target_types，模板库边规则 Tab 用） */
+const edgeTypeRules = ref<Record<string, { source: string[]; target: string[] }>>({});
+/** 边规则（模板库 Tab3 用）：source_types/target_types 约束可视化 */
+const edgeRuleTypes = (edgeType: string): { source: string[]; target: string[] } => {
+  const raw = edgeTypeRules.value[edgeType];
+  return { source: raw?.source ?? [], target: raw?.target ?? [] };
+};
 interface PropertySection { key: string; label: string; fields: Record<string, string[]> }
 const propertySections = ref<PropertySection[]>([]);
 /** 加载模板全量 schema（与 layout 同一个请求，一并缓存） */
@@ -3013,7 +3831,7 @@ const loadTemplateSchemas = async () => {
       success?: boolean;
       data?: {
         node_types?: Array<{ type?: string; label?: string; description?: string; fields?: SchemaField[]; style?: { color?: string } }>;
-        edge_types?: Array<{ type?: string; label?: string; description?: string; fields?: SchemaField[]; style?: { color?: string } }>;
+        edge_types?: Array<{ type?: string; label?: string; description?: string; fields?: SchemaField[]; source_types?: string[]; target_types?: string[]; style?: { color?: string } }>;
         metadata?: { property_sections?: PropertySection[] };
       };
     }>(`/api/v1/graph-builder/template?asset=kb-${encodeURIComponent(props.knowledgeBaseId.toLowerCase())}`);
@@ -3029,14 +3847,17 @@ const loadTemplateSchemas = async () => {
     nodeTypeDefs.value = nDefs;
     const es: Record<string, SchemaField[]> = {};
     const eDefs: TypeDef[] = [];
+    const rules: Record<string, { source: string[]; target: string[] }> = {};
     for (const et of res?.data?.edge_types ?? []) {
       if (et.type) {
         es[et.type] = (et.fields ?? []).filter(f => f && f.key);
         eDefs.push({ type: et.type, label: et.label || et.type, description: et.description, color: et.style?.color });
+        rules[et.type] = { source: et.source_types ?? [], target: et.target_types ?? [] };
       }
     }
     edgeSchemaFields.value = es;
     edgeTypeDefs.value = eDefs;
+    edgeTypeRules.value = rules;
     propertySections.value = res?.data?.metadata?.property_sections ?? [];
   } catch {
     nodeSchemaFields.value = {};
@@ -3082,18 +3903,18 @@ const setFieldValue = (field: SchemaField, raw: string) => {
     e.name = raw;
     return;
   }
-  const props = { ...(e.props || {}) };
+  const merged = { ...(e.props || {}) };
   if (field.type === 'tags') {
-    props[field.key] = raw.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
+    merged[field.key] = raw.split(/[,\uff0c]/).map(s => s.trim()).filter(Boolean);
   } else if (field.key === 'scenes') {
     // scenes 保持 JSON 字符串存储（与模板 multiline 定义、上游校验口径一致）
-    props[field.key] = raw;
+    merged[field.key] = raw;
   } else if (field.type === 'multiline' && field.key === 'observability') {
-    try { props[field.key] = raw ? JSON.parse(raw) : undefined; } catch { props[field.key] = raw; }
+    try { merged[field.key] = raw ? JSON.parse(raw) : undefined; } catch { merged[field.key] = raw; }
   } else {
-    props[field.key] = raw;
+    merged[field.key] = raw;
   }
-  e.props = props;
+  e.props = merged;
 };
 
 /** 模板 layout（响应式：treeChildren 依赖它，异步拉取后必须触发重算） */
@@ -3158,7 +3979,7 @@ watch(matchedIds, onSearch);
 /* ---------- 构建抽屉 ---------- */
 const buildDrawerVisible = ref(false);
 const buildStage = ref(0);
-const kbDocuments = ref<Array<{ id: string; name: string }>>([]);
+const kbDocuments = ref<Array<{ id: string; name: string; parseStatus?: string }>>([]);
 const docsLoading = ref(false);
 const selectedDocIds = ref<string[]>([]);
 const templates = ref<GraphTemplate[]>([]);
@@ -3171,15 +3992,17 @@ const buildVersion = ref<GraphVersion | null>(null);
 const gbConnected = ref(false);
 // 最近一次构建是否走了真实链路（决定完成页文案与画布刷新来源）
 const realBuildOk = ref(false);
+const publishingFromDrawer = ref(false);
+const publishedFromDrawer = ref(false);
+const publishDrawerMsg = ref('');
 let buildTimer: ReturnType<typeof setInterval> | null = null;
 // 真实构建失败时的错误详情，展示在构建抽屉里（不再伪装成成功）
 const buildError = ref('');
 
-const templateLabel = (tpl: GraphTemplate) => tpl.name || tpl.key;
+const shortTemplateName = (tpl: GraphTemplate) => (tpl.name || tpl.key).replace(/[（(][^）)]*[）)]\s*$/, '').trim();
 const templateDesc = (tpl: GraphTemplate) => tpl.description || '';
 
-// 资产已注册（图谱至少构建过一次）后模板随资产固化：radio 锁定，
-// 选中项强制对齐资产模板快照对应的模板。
+// 是否已建图：仅用于首次打开抽屉时对齐画布配色，不再锁定模板选择。
 const templateLocked = computed(() => !!graphMeta.value?.asset);
 
 const alignTemplateToAsset = async () => {
@@ -3205,8 +4028,6 @@ const alignTemplateToAsset = async () => {
         gbConnected.value = false;
       }
     }
-    const bound = templates.value.find(tplx => tplx.id === tpl.template_id);
-    if (bound) selectedTemplateId.value = bound.key;
   } catch {
     // 资产模板拉取失败：保持模板列表默认选中，配色走 TYPE_COLORS 回退
   }
@@ -3216,6 +4037,7 @@ let assetTemplateAligned = false;
 
 const openBuildDrawer = async () => {
   buildDrawerVisible.value = true;
+  buildParseRetryCount = 0;
   if (buildStage.value === 0 && kbDocuments.value.length === 0) {
     docsLoading.value = true;
     try {
@@ -3224,6 +4046,7 @@ const openBuildDrawer = async () => {
       kbDocuments.value = items.map(k => ({
         id: k.id,
         name: k.file_name || k.title || k.name || k.id,
+        parseStatus: k.parse_status,
       }));
     } catch {
       MessagePlugin.error(t('knowledgeEditor.graphExplorer.docsLoadFailed'));
@@ -3241,7 +4064,6 @@ const openBuildDrawer = async () => {
       gbConnected.value = false;
       MessagePlugin.error(t('knowledgeEditor.graphExplorer.templatesLoadFailed'));
     }
-    if (!selectedTemplateId.value) selectedTemplateId.value = templates.value[0]?.key || '';
   }
   // 已建图：拉资产模板快照，锁定选中项并对齐画布配色
   if (templateLocked.value && !assetTemplateAligned) {
@@ -3259,7 +4081,10 @@ const BUILD_PHASE_KEYS = [
 
 const realBuildPending = ref(false);
 
+const buildStageMessage = ref('');
 const buildPhaseText = computed(() => {
+  // 异步链路：后端给的真实阶段文案优先，避免"假进度条 + 固定阶段"误导用户。
+  if (buildStageMessage.value) return buildStageMessage.value;
   const idx = Math.min(
     BUILD_PHASE_KEYS.length - 1,
     Math.floor((buildPercent.value / 100) * BUILD_PHASE_KEYS.length),
@@ -3292,15 +4117,105 @@ const simulateMockBuild = () => {
   }, 120);
 };
 
+// 保留文档管理入口，但 tab 必须用页面认可的 'documents'（旧值 'docs' 不生效）。
+const goUploadDocs = () => {
+  router.push({ path: `/platform/knowledge-bases/${props.knowledgeBaseId}`, query: { tab: 'documents' } });
+  buildDrawerVisible.value = false;
+};
+
+/* ---------- 抽屉内直连上传：选文件 → 全局上传队列 → 文档列表刷新 → 自动勾选 ---------- */
+const docParsingStates = new Set(['pending', 'processing', 'parsing', 'queued', 'uploading']);
+const docParsed = (d: { parseStatus?: string }) =>
+  !d.parseStatus || !docParsingStates.has(String(d.parseStatus).toLowerCase());
+const selectedDocsReady = computed(() => {
+  if (uploading.value) return false;
+  const chosen = kbDocuments.value.filter(d => selectedDocIds.value.includes(d.id));
+  return chosen.length > 0 && chosen.every(docParsed);
+});
+const docsParsing = computed(() => uploading.value || kbDocuments.value.some(d => selectedDocIds.value.includes(d.id) && !docParsed(d)));
+let buildParseRetryCount = 0;
+let buildParseRetryPending = false;
+const buildFileInputRef = ref<HTMLInputElement | null>(null);
+const uploading = ref(false);
+const uploadTasksStore = useUploadTasksStore();
+let uploadPollTimer: ReturnType<typeof setInterval> | null = null;
+
+const pickUploadFiles = () => {
+  buildFileInputRef.value?.click();
+};
+
+const refreshBuildDocs = async () => {
+  try {
+    const res: any = await listKnowledgeFiles(props.knowledgeBaseId, { page: 1, page_size: 100 });
+    const items: any[] = res?.data || [];
+    kbDocuments.value = items.map(k => ({
+      id: k.id,
+      name: k.file_name || k.title || k.name || k.id,
+      parseStatus: k.parse_status,
+    }));
+  } catch {
+    // 保留当前列表，下一轮轮询重试
+  }
+};
+
+const onBuildFilesPicked = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files || []);
+  input.value = '';
+  if (files.length === 0) return;
+  const beforeIds = new Set(kbDocuments.value.map(d => d.id));
+  uploadTasksStore.enqueue({
+    kbId: props.knowledgeBaseId,
+    kbName: '',
+    targetFolder: ROOT_FOLDER_PATH,
+    uploads: files.map(file => ({
+      file,
+      fileName: buildUploadFileName(file, ROOT_FOLDER_PATH) || file.name,
+    })),
+  });
+  uploading.value = true;
+  // 兜底轮询：上传队列的 list-refresh 事件可能因页面切换丢失，这里直接观察列表变化。
+  if (uploadPollTimer) clearInterval(uploadPollTimer);
+  let ticks = 0;
+  uploadPollTimer = setInterval(async () => {
+    ticks += 1;
+    await refreshBuildDocs();
+    const added = kbDocuments.value.filter(d => !beforeIds.has(d.id));
+    const allParsed = added.length > 0 && added.every(docParsed);
+    // 队列已结算但没有新文档：重复文件(duplicate_file)、失败或取消都会走这里。
+    // 不能傻等 48 ticks 兜底，否则同名重传会把「开始生成」锁死两分钟。
+    const q = uploadTasksStore.summary;
+    const queueSettled = q && q.stage === 'done'
+      && q.waiting === 0 && q.uploading === 0 && q.parsing === 0;
+    const noNewDocs = queueSettled && added.length === 0;
+    if (allParsed || noNewDocs || ticks >= 48) {
+      if (uploadPollTimer) clearInterval(uploadPollTimer);
+      uploadPollTimer = null;
+      uploading.value = false;
+      if (allParsed) MessagePlugin.success(t('knowledgeEditor.graphExplorer.uploadSuccess'));
+    }
+  }, 2500);
+};
+
+const onKnowledgeUploaded = (event: Event) => {
+  const detail = (event as CustomEvent).detail;
+  if (detail?.kbId && detail.kbId !== props.knowledgeBaseId) return;
+  void refreshBuildDocs();
+};
 const startBuild = () => {
   if (selectedDocIds.value.length === 0 || !selectedTemplateId.value) {
-    MessagePlugin.warning(t('knowledgeEditor.graphExplorer.needDocs'));
+    MessagePlugin.warning(t(selectedDocIds.value.length === 0 && kbDocuments.value.length === 0
+      ? 'knowledgeEditor.graphExplorer.needUploadFirst'
+      : 'knowledgeEditor.graphExplorer.needDocs'));
     return;
   }
   buildStage.value = 1;
   buildPercent.value = 0;
   realBuildOk.value = false;
   buildError.value = '';
+  publishingFromDrawer.value = false;
+  publishedFromDrawer.value = false;
+  publishDrawerMsg.value = '';
   if (!gbConnected.value) {
     if (demoEnabled) {
       simulateMockBuild();
@@ -3310,50 +4225,104 @@ const startBuild = () => {
     MessagePlugin.error(t('knowledgeEditor.graphExplorer.serviceUnavailable'));
     return;
   }
-  // 真实链路：后端同步执行解析 → LLM 抽取 → 保存草稿（耗时与文档量成正比）。
-  // 动画 12s 内推进到 92% 并停在“生成图谱”阶段，等待真实结果返回。
+  // 异步链路：提交后立即拿 task_id，后台跑 LLM 抽取；前端轮询真实阶段进度。
+  // 请求 ctx 返回后会被取消，所以后端用 detached context，这里只负责轮询展示。
   realBuildPending.value = true;
+  buildStageMessage.value = '';
   const startedAt = Date.now();
   if (buildTimer) clearInterval(buildTimer);
-  buildTimer = setInterval(() => {
-    const pct = Math.min(92, Math.round(((Date.now() - startedAt) / 12000) * 92));
-    buildPercent.value = pct;
-  }, 120);
-  // 模板 key 随构建请求带给后端：仅首次建图（资产未注册）时生效，
-  // 后端校验模板存在并落库绑定；已建图时后端会忽略该参数（模板已随资产固化）。
-  realBuildGraph(props.knowledgeBaseId, selectedDocIds.value, selectedTemplateId.value)
-    .then(result => {
-      if (buildTimer) clearInterval(buildTimer);
-      buildTimer = null;
-      realBuildPending.value = false;
-      realBuildOk.value = true;
-      buildPercent.value = 100;
-      // 用真实抽取结果填完成页摘要；过去这里塞了一个结构不全的对象并
-      // 强转类型，实体/关系数在页面上实际是 undefined。
-      buildReport.value = {
-        entities: result.entity_count,
-        relations: result.relation_count,
-        groups: [],
-        version: result.version_hint,
-      };
-      // 用真实实体/关系数与后端 version_hint 注册版本行（sessionBuildVersion 机制）
-      buildVersion.value = registerRealBuild(result.version_hint, result.entity_count, result.relation_count);
-      // 后端按字节上限截断了源文本：明确告知用户哪些文档没参与构建，
-      // 避免把「部分构建」当成全量结果。
-      if (result.truncated || (result.skipped_documents ?? 0) > 0) {
-        MessagePlugin.warning(t('knowledgeEditor.graphExplorer.buildTruncated', {
-          docs: result.skipped_documents ?? 0,
-        }));
+
+  const applyBuildResult = (result: GraphBuildResult) => {
+    if (buildTimer) clearInterval(buildTimer);
+    buildTimer = null;
+    realBuildPending.value = false;
+    buildStageMessage.value = '';
+    realBuildOk.value = true;
+    buildPercent.value = 100;
+    buildReport.value = {
+      entities: result.entity_count,
+      relations: result.relation_count,
+      groups: [],
+      version: result.version_hint,
+    };
+    buildVersion.value = registerRealBuild(result.version_hint, result.entity_count, result.relation_count);
+    // 部分构建（文档截断/跳过）要在完成页常驻提示，不能被 toast 一闪而过覆盖。
+    if (result.truncated || (result.skipped_documents ?? 0) > 0) {
+      buildError.value = t('knowledgeEditor.graphExplorer.buildTruncated', {
+        docs: result.skipped_documents ?? 0,
+      });
+      MessagePlugin.warning(buildError.value);
+    }
+    buildStage.value = 2;
+  };
+
+  void (async () => {
+    const started = await startBuildAsync(
+      props.knowledgeBaseId, selectedDocIds.value, selectedTemplateId.value,
+    );
+    const taskId = started.task_id;
+    const POLL_EVERY = 2000;
+    const MAX_WAIT_MS = 10 * 60 * 1000;
+    while (Date.now() - startedAt < MAX_WAIT_MS) {
+      await new Promise(r => setTimeout(r, POLL_EVERY));
+      const state = await pollBuildTask(props.knowledgeBaseId, taskId);
+      if (state.status === 'running') {
+        buildPercent.value = typeof state.progress === 'number' ? state.progress : buildPercent.value;
+        // 把后端英文阶段文案映射成中文短标签，避免内部黑话直接露给用户。
+        const stageMap: Record<string, string> = {
+          queued: 'knowledgeEditor.graphExplorer.buildingQueued',
+          loading: 'knowledgeEditor.graphExplorer.buildingLoading',
+          parsing: 'knowledgeEditor.graphExplorer.buildingParse',
+          extracting: 'knowledgeEditor.graphExplorer.buildingExtract',
+          saving: 'knowledgeEditor.graphExplorer.buildingPersistReal',
+        };
+        if (stageMap[state.stage]) {
+          buildStageMessage.value = t(stageMap[state.stage]);
+        } else if (state.message) {
+          buildStageMessage.value = state.message;
+        }
+        continue;
       }
-      buildStage.value = 2;
-    })
+      if (state.status === 'done') {
+        if (state.result) applyBuildResult(state.result);
+        else throw new Error('build task done without result');
+        return;
+      }
+      // failed：把后端错误原文抛出，交给下方 catch 做友好化。
+      throw new Error(state.error || 'build task failed');
+    }
+    throw new Error('build task timed out after 10 minutes');
+  })()
     .catch(error => {
       if (buildTimer) clearInterval(buildTimer);
       buildTimer = null;
       realBuildPending.value = false;
       buildPercent.value = 0;
       const detail = (error as { message?: string })?.message || String(error);
-      const message = `${t('knowledgeEditor.graphExplorer.buildFailed')}${detail ? `: ${detail}` : ''}`;
+      const noChunks = /no text chunks/i.test(detail);
+      const shrinkGuard = /DRAFT_SHRINK_GUARD|规模骤减/i.test(detail);
+      const friendly = noChunks
+        ? t('knowledgeEditor.graphExplorer.buildNoChunks')
+        : shrinkGuard ? t('knowledgeEditor.graphExplorer.buildShrinkGuard') : detail;
+      const message = `${t('knowledgeEditor.graphExplorer.buildFailed')}${friendly ? `: ${friendly}` : ''}`;
+      // 文档刚上传、分片尚未生成：等后端解析完成后自动重试一次，不把英文内部错误甩给用户。
+      if (noChunks && buildParseRetryCount < 1 && !buildParseRetryPending) {
+        buildParseRetryCount += 1;
+        buildParseRetryPending = true;
+        buildError.value = t('knowledgeEditor.graphExplorer.buildWaitingParse');
+        buildStage.value = 0;
+        void (async () => {
+          for (let i = 0; i < 24; i += 1) {
+            await new Promise(r => setTimeout(r, 3000));
+            await refreshBuildDocs(false);
+            const chosen = kbDocuments.value.filter(d => selectedDocIds.value.includes(d.id));
+            if (chosen.length > 0 && chosen.every(docParsed)) break;
+          }
+          buildParseRetryPending = false;
+          if (buildStage.value === 0 && buildDrawerVisible.value) startBuild();
+        })();
+        return;
+      }
       MessagePlugin.error(message);
       if (demoEnabled) {
         // 仅演示构建保留模拟回退，且会带「演示数据」标签。
@@ -3365,6 +4334,61 @@ const startBuild = () => {
       buildStage.value = 0;
       realBuildOk.value = false;
     });
+};
+
+const publishFromDrawer = async () => {
+  if (!realBuildOk.value || publishingFromDrawer.value || publishedFromDrawer.value) return;
+  publishingFromDrawer.value = true;
+  publishDrawerMsg.value = '';
+  try {
+    const result = await publishGraphVersion(props.knowledgeBaseId, buildVersion.value?.version);
+    const ver = result.version || buildVersion.value?.version || '';
+    let status = String(result.deploy_status || 'done');
+    const markDone = () => {
+      publishedFromDrawer.value = true;
+      publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishDoneMsg', { version: ver });
+      if (buildVersion.value) buildVersion.value.status = 'published';
+      MessagePlugin.success(publishDrawerMsg.value);
+    };
+    const markFailed = () => {
+      publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishDeployFailed');
+      MessagePlugin.error(publishDrawerMsg.value);
+    };
+    // 部署仍在进行：有 deploy_id 就轮询到终态，不再只弹一句"部署中"让用户干等。
+    if (status !== 'done' && status !== 'failed' && result.deploy_id) {
+      publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishPendingMsg', { status });
+      MessagePlugin.warning(publishDrawerMsg.value);
+      for (let i = 0; i < 45 && status !== 'done' && status !== 'failed'; i += 1) {
+        await new Promise(r => setTimeout(r, 2000));
+        const p = await pollDeployStatus(props.knowledgeBaseId, result.deploy_id);
+        status = String(p.status || status);
+      }
+    }
+    if (status === 'done') markDone();
+    else if (status === 'failed') markFailed();
+    else {
+      publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishPendingMsg', { status });
+      MessagePlugin.warning(publishDrawerMsg.value);
+    }
+  } catch (err: any) {
+    const details = err?.error?.details || err?.details;
+    const blockers = details?.blockers;
+    if (Array.isArray(blockers) && blockers.length > 0) {
+      const summary = blockers.map((b: any) => {
+        const rules = (b?.topRules || []).map((r: any) =>
+          `${r?.rule || ''}${r?.count ? `×${r.count}` : ''}`).filter(Boolean).join('、');
+        return rules || b?.message || '';
+      }).filter(Boolean).join('；');
+      publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishGateBlocked',
+        { blockers: summary.slice(0, 200) || '—' });
+    } else {
+      const detail = String(err?.message || err?.error?.message || '').slice(0, 200);
+      publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishFailed', { error: detail || '—' });
+    }
+    MessagePlugin.error(publishDrawerMsg.value);
+  } finally {
+    publishingFromDrawer.value = false;
+  }
 };
 
 const refreshAfterBuild = () => {
@@ -3396,9 +4420,13 @@ const refreshAfterBuild = () => {
 };
 
 onMounted(loadGraph);
+onMounted(() => window.addEventListener('knowledgeFileUploaded', onKnowledgeUploaded));
 
 onUnmounted(() => {
   if (buildTimer) clearInterval(buildTimer);
+  if (uploadPollTimer) clearInterval(uploadPollTimer);
+  uploadPollTimer = null;
+  window.removeEventListener('knowledgeFileUploaded', onKnowledgeUploaded);
 });
 </script>
 
@@ -3930,6 +4958,100 @@ onUnmounted(() => {
 }
 .graph-explorer__raw {
   margin-top: 10px;
+}
+/* ===== 新建节点弹窗 ===== */
+.graph-explorer__addnode {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.graph-explorer__addnode-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.graph-explorer__addnode-label {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  em { color: var(--td-error-color, #f53f3f); font-style: normal; margin-left: 1px; }
+}
+.graph-explorer__addnode-hint {
+  margin: 4px 0 0;
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+}
+/* ===== 右键菜单（画布 oncontext → contextMenu 消息）===== */
+.graph-explorer__ctx-menu {
+  position: fixed;
+  z-index: 3000;
+  min-width: 168px;
+  padding: 4px;
+  background: var(--td-bg-color-container, #fff);
+  border: 1px solid var(--td-component-stroke, #e5e6eb);
+  border-radius: var(--app-radius-md, 6px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+}
+.graph-explorer__ctx-item {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 7px 10px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  &:hover:not(:disabled) { background: var(--td-bg-color-secondarycontainer, #f3f3f3); }
+  &:disabled { color: var(--td-text-color-disabled, #bbbbbb); cursor: not-allowed; }
+}
+/* ===== 模板库抽屉 ===== */
+.graph-explorer__tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.graph-explorer__tpl-empty {
+  margin: 24px 0;
+  text-align: center;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__tpl-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--td-component-stroke, #e5e6eb);
+  border-radius: 8px;
+  background: var(--td-bg-color-container, #fff);
+}
+.graph-explorer__tpl-card--rule { border-left: 3px solid var(--td-brand-color); }
+.graph-explorer__tpl-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.graph-explorer__tpl-name {
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.graph-explorer__tpl-meta {
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .graph-explorer__raw-pre {
   margin: 0;
@@ -4514,11 +5636,11 @@ aside :deep(.t-select) {
 }
 
 .graph-explorer__section {
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 
 .graph-explorer__section-title {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   font-size: 13px;
   font-weight: 600;
   color: var(--td-text-color-primary);
@@ -4541,6 +5663,21 @@ aside :deep(.t-select) {
   display: block;
 }
 
+.graph-explorer__empty-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--td-bg-color-page, #f7f8fa);
+  border-radius: var(--td-radius-medium);
+}
+.graph-explorer__empty-icon {
+  font-size: 20px;
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__empty-block .graph-explorer__empty {
+  margin: 0;
+}
 .graph-explorer__empty {
   font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
@@ -4549,7 +5686,19 @@ aside :deep(.t-select) {
 .graph-explorer__templates {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+  gap: 4px;
+}
+.graph-explorer__template {
+  width: 100%;
+  margin-right: 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--td-radius-medium);
+}
+.graph-explorer__template.t-is-checked {
+  background: var(--td-brand-color-light, #f2f7ff);
 }
 
 .graph-explorer__template-body {
@@ -4569,6 +5718,10 @@ aside :deep(.t-select) {
   line-height: 1.4;
 }
 
+.graph-explorer__template-current {
+  margin-left: 6px;
+  flex-shrink: 0;
+}
 .graph-explorer__template-locked {
   margin-top: 8px;
   font-size: var(--app-text-sm);
@@ -4577,7 +5730,7 @@ aside :deep(.t-select) {
 }
 
 .graph-explorer__start {
-  margin-top: 8px;
+  min-width: 120px;
 }
 
 .graph-explorer__progress {
@@ -4649,5 +5802,122 @@ aside :deep(.t-select) {
   margin: 0 0 16px;
   font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
+}
+</style>
+
+<style lang=less>
+/* 构建抽屉布局（全局块：t-drawer 根元素经 Teleport 渲染，:deep 无法命中）。
+   高度随内容自适应，不再撑满整屏造成上下大块空白；内容超高时由 body 滚动。 */
+.graph-explorer__build-drawer .t-drawer__content-wrapper {
+  height: auto !important;
+  max-height: calc(100vh - 24px);
+  margin-top: 12px;
+}
+.graph-explorer__build-drawer .t-drawer__content,
+.graph-explorer__build-drawer .t-drawer__body-wrapper,
+.graph-explorer__build-drawer .t-drawer__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 0 auto;
+}
+.graph-explorer__build-drawer .graph-explorer__section,
+.graph-explorer__build-drawer .graph-explorer__build-error {
+  flex-shrink: 0;
+}
+.graph-explorer__build-drawer .graph-explorer__build-content {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.graph-explorer__build-drawer .graph-explorer__file-input { display: none; }
+.graph-explorer__build-drawer .graph-explorer__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.graph-explorer__build-drawer .graph-explorer__section-head .graph-explorer__section-title {
+  margin-bottom: 0;
+}
+.graph-explorer__build-drawer .graph-explorer__build-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 0 -16px -16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--td-component-border);
+  background: var(--td-bg-color-container, #fff);
+}
+
+/* 构建抽屉表单重设计：信息层级统一、去掉不可点选项、底部通栏收口 */
+.graph-explorer__build-drawer .graph-explorer__section { margin-bottom: 18px; }
+.graph-explorer__build-drawer .graph-explorer__section-title {
+  font-size: 13px; font-weight: 600; color: var(--td-text-color-primary, #1f2329); margin-bottom: 10px;
+}
+.graph-explorer__build-drawer .graph-explorer__section-head { margin-bottom: 10px; }
+.graph-explorer__build-drawer .graph-explorer__upload-btn {
+  height: 28px; padding: 0 10px; border: 1px solid #c9e9d9; border-radius: 6px;
+  background: #f4fcf8; font-size: 12px;
+}
+.graph-explorer__build-drawer .graph-explorer__upload-btn .t-icon { margin-right: 4px; }
+.graph-explorer__build-drawer .graph-explorer__empty-block {
+  display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px;
+  background: #f7f8fa; border: 1px solid #eef0f3; border-radius: 8px; cursor: default;
+}
+.graph-explorer__build-drawer .graph-explorer__empty-icon { font-size: 16px; color: #a6acb8; }
+.graph-explorer__build-drawer .graph-explorer__empty { font-size: 12px; color: #8b919c; }
+.graph-explorer__build-drawer .graph-explorer__docs { display: block; max-height: 176px; overflow: auto; }
+.graph-explorer__build-drawer .graph-explorer__docs .t-checkbox {
+  display: flex; width: 100%; margin: 0; padding: 8px 10px; border-radius: 6px; box-sizing: border-box;
+}
+.graph-explorer__build-drawer .graph-explorer__docs .t-checkbox:hover { background: #f7f8fa; }
+.graph-explorer__build-drawer .graph-explorer__templates { display: block; }
+.graph-explorer__build-drawer .graph-explorer__templates .t-radio {
+  display: flex; width: 100%; margin: 0; padding: 10px 12px;
+  border: 1px solid var(--td-component-border, #e3e8ee); border-radius: 8px; box-sizing: border-box;
+}
+.graph-explorer__build-drawer .graph-explorer__templates .t-radio.t-is-checked {
+  border-color: #a9e0c4; background: #f2fbf6;
+}
+.graph-explorer__build-drawer .graph-explorer__template-name {
+  font-size: 13px; font-weight: 600; color: var(--td-text-color-primary, #1f2329);
+}
+.graph-explorer__build-drawer .graph-explorer__tpl-current {
+  display: flex; align-items: center; gap: 10px; padding: 11px 14px;
+  border: 1px solid #a9e0c4; background: #f2fbf6; border-radius: 8px;
+}
+.graph-explorer__build-drawer .graph-explorer__tpl-ico {
+  width: 26px; height: 26px; border-radius: 6px; background: var(--td-brand-color, #00a870);
+  color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; flex: 0 0 auto;
+}
+.graph-explorer__build-drawer .graph-explorer__tpl-name {
+  font-size: 13px; font-weight: 600; color: var(--td-text-color-primary, #1f2329);
+}
+.graph-explorer__build-drawer .graph-explorer__tpl-badge {
+  margin-left: auto; font-size: 11px; color: #6f7785; background: #fff;
+  border: 1px solid #e3e8ee; border-radius: 20px; padding: 2px 8px; white-space: nowrap;
+}
+.graph-explorer__build-drawer .graph-explorer__build-footer { padding: 14px 16px; }
+.graph-explorer__build-drawer .graph-explorer__build-footer .graph-explorer__start {
+  width: 100%; height: 40px; font-size: 14px; font-weight: 600;
+}
+/* 自适应高度的抽屉加左侧圆角与投影，明确它是浮层而非被截断的页面 */
+.graph-explorer__build-drawer .t-drawer__content-wrapper {
+  border-radius: 12px 0 0 12px; box-shadow: -8px 0 28px rgba(0, 0, 0, .14); overflow: hidden;
+}
+
+.graph-explorer__rebuild-hint {
+  display: flex; align-items: center; gap: 6px;
+  margin: 10px 0 2px; color: var(--td-text-color-placeholder);
+  font-size: 12px; line-height: 1.5;
+}
+.graph-explorer__publish-btn { margin-top: 4px; }
+.graph-explorer__publish-state {
+  margin: 8px 0 2px; color: var(--td-success-color);
+  font-size: 12px; line-height: 1.5;
 }
 </style>

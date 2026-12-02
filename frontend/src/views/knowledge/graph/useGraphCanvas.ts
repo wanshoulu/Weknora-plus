@@ -52,12 +52,27 @@ export function useGraphCanvas(iframeRef: Ref<HTMLIFrameElement | null>) {
     handlers.forEach((handler) => handler(data));
   };
 
-  /** 向 iframe 下发消息；画布未就绪时返回 false。 */
+  /** 向 iframe 下发消息；画布未就绪时返回 false。
+   *  统一做 plain 化：调用方传 Vue reactive Proxy（ref/computed 数据）时
+   *  postMessage 结构化克隆会抛 DataCloneError（模板插入实测），在源头兜底护住所有调用点。 */
   const post = (message: Record<string, unknown>): boolean => {
     const win = iframeRef.value?.contentWindow;
     if (!frameReady.value || !win) return false;
-    win.postMessage(message, window.location.origin);
-    return true;
+    let plain = message;
+    try {
+      win.postMessage(plain, window.location.origin);
+      return true;
+    } catch (e) {
+      // Proxy 无法克隆：JSON 序列化转 plain 后重发（无法序列化的内容本来就不该跨 iframe）
+      try {
+        plain = JSON.parse(JSON.stringify(message));
+        win.postMessage(plain, window.location.origin);
+        return true;
+      } catch (e2) {
+        console.error('[GraphCanvas] post failed (not serializable):', e2);
+        return false;
+      }
+    }
   };
 
   const onCanvasMessage = (handler: (msg: GraphCanvasMessage) => void) => {

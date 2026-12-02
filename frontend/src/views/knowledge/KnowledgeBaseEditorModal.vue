@@ -2,6 +2,7 @@
   <SettingsModalShell :visible="visible"
     :title="editorMode === 'create' ? $t('knowledgeEditor.titleCreate') : $t('knowledgeEditor.titleEdit')"
     v-model="currentSection" :nav-groups="navGroups" :loading="loading" :z-index="1000"
+    :auto-height="editorMode === 'create'"
     nav-guide="kb-editor-sidebar" nav-item-guide-prefix="kb-editor-nav" @close="modalShell.requestClose">
     <div class="content-wrapper">
       <!-- 基本信息 -->
@@ -54,6 +55,26 @@
                   ? $t('knowledgeEditor.graphMode.nativeTip')
                   : $t('knowledgeEditor.graphMode.schemaTip') }}
               </p>
+              <!-- 领域模板选择（模板建图时）：创建即选定 schema，免去建完再去找入口 -->
+              <div v-if="formData.graphBuildMode === 'schema'" class="form-item kb-graph-template">
+                <label class="form-label">{{ $t('knowledgeEditor.graphTemplate.title') }}</label>
+                <p class="form-tip">{{ $t('knowledgeEditor.graphTemplate.description') }}</p>
+                <t-radio-group v-model="formData.graphTemplateKey" class="kb-graph-template__list" :disabled="editorMode === 'edit'">
+                  <t-radio
+                    v-for="tpl in graphTemplates"
+                    :key="tpl.key"
+                    :value="tpl.key"
+                    class="kb-graph-template__item"
+                  >
+                    <div class="kb-graph-template__body">
+                      <span class="kb-graph-template__name">{{ tpl.name }}</span>
+                      <span class="kb-graph-template__desc">{{ tpl.description }}</span>
+                    </div>
+                  </t-radio>
+                </t-radio-group>
+                <p v-if="editorMode === 'edit'" class="form-tip">{{ $t('knowledgeEditor.graphTemplate.lockedTip') }}</p>
+                <p v-if="!graphTemplates.length" class="form-tip">{{ $t('knowledgeEditor.graphTemplate.loadFailed') }}</p>
+              </div>
               <p v-if="editorMode === 'edit' && formData.graphBuildMode !== initialGraphBuildMode" class="locked-tip">
                 <t-icon name="warning-circle" class="locked-tip-icon" />
                 <span>{{ $t('knowledgeEditor.graphMode.switchWarning') }}</span>
@@ -675,6 +696,7 @@ import {
   IMAGE_PIPELINE_SMARTOCR,
 } from '@/utils/imageProcessingConfig'
 import { imageAttrDisplay, imageAttrConditionDisplay } from '@/utils/imageAttrDisplay'
+import { fetchGraphTemplates } from '@/api/graph-builder'
 
 // The image-attribute registry, fetched from the backend (single source of
 // truth). Falls back to the static registry until the endpoint answers.
@@ -934,6 +956,15 @@ const advancedSettingsRef = ref<InstanceType<typeof KBAdvancedSettings>>()
 
 // 表单数据
 const formData = ref<any>(null)
+/** 领域 schema 模板列表（graph+schema 建图模式选择用）；graph-builder 不可达时留空给提示 */
+const graphTemplates = ref<Array<{ key: string; name: string; description: string }>>([])
+const loadGraphTemplates = async () => {
+  if (graphTemplates.value.length) return
+  try {
+    const tpls = await fetchGraphTemplates()
+    graphTemplates.value = tpls.map(t => ({ key: t.key, name: t.name, description: (t.description || '').slice(0, 80) }))
+  } catch { /* graph-builder 不可达：模板区显示加载失败提示 */ }
+}
 // 图片向量只在向量模型能处理图片时生效；模型列表里查不到（未加载、跨租户共享）时
 // 不报警，后端会按实际模型判断。
 const embeddingTakesImages = computed(() => {
@@ -1000,6 +1031,7 @@ const initFormData = (type: 'document' | 'faq' | 'graph' = 'document') => {
     type,
     // 建图方式（仅 graph 类型）：schema=模板建图（默认），native=通用自动建图
     graphBuildMode: 'schema' as 'schema' | 'native',
+    graphTemplateKey: '',
     name: '',
     description: '',
     faqConfig: {
@@ -1168,6 +1200,7 @@ const loadKBData = async (
       type: kbType,
       // graph 库的建图方式：后端空值视为 schema
       graphBuildMode: (kb as any).graph_build_mode === 'native' ? 'native' : 'schema',
+      graphTemplateKey: (kb as any).graph_template_key || '',
       name: kb.name || '',
       description: kb.description || '',
       faqConfig: {
@@ -1658,7 +1691,7 @@ const buildSubmitData = () => {
     description: formData.value.description,
     type: formData.value.type,
     // 建图方式（仅 graph 类型；创建时随 body 提交，后端空值当 schema）
-    ...(formData.value.type === 'graph' ? { graph_build_mode: formData.value.graphBuildMode } : {}),
+    ...(formData.value.type === 'graph' ? { graph_build_mode: formData.value.graphBuildMode, graph_template_key: formData.value.graphTemplateKey || '' } : {}),
     chunking_config: {
       chunk_size: formData.value.chunkingConfig.chunkSize,
       chunk_overlap: formData.value.chunkingConfig.chunkOverlap,
@@ -2118,6 +2151,8 @@ watch(() => props.visible, async (newVal) => {
   if (newVal) {
     // 打开弹窗时，先重置状态
     resetState()
+    // 领域模板列表异步预热（graph 类型选择时立即可见，不阻塞弹窗）
+    loadGraphTemplates()
     modalShell.markClean()
     loading.value = true
     const targetKbId = props.kbId
@@ -2493,6 +2528,31 @@ watch(() => chatResources.allModels, (list) => {
   }
 }
 
+/* 领域模板选择（创建 graph KB 时一步选定 schema） */
+.kb-graph-template__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.kb-graph-template__item {
+  padding: 6px 8px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-medium);
+}
+.kb-graph-template__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.kb-graph-template__name {
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+}
+.kb-graph-template__desc {
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+}
 .locked-tip {
   display: flex;
   align-items: flex-start;

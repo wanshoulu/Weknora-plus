@@ -169,6 +169,7 @@
                 <span class="card-title" :title="kb.name">
                   <span class="card-title-text">{{ kb.name }}</span>
                 </span>
+                <KbTypeBadge :type="kb.type" :wiki="isWikiKb(kb)" />
                 <!-- The card menu always exists when the card is visible: pin
                      is now per-user and available to anyone who can see the KB
                      (backend route only requires KB read access). Settings /
@@ -277,6 +278,7 @@
                 <span class="card-title" :title="kb.name">
                   <span class="card-title-text">{{ kb.name }}</span>
                 </span>
+                <KbTypeBadge :type="kb.type" :wiki="isWikiKb(kb)" />
                 <t-tooltip :content="$t('knowledgeList.menu.viewDetails')" placement="top">
                   <button type="button" class="shared-detail-trigger" @click.stop="openSharedDetailFromAll(kb)"
                     :aria-label="$t('knowledgeList.menu.viewDetails')">
@@ -405,6 +407,7 @@
                 <span class="card-title" :title="kb.name">
                   <span class="card-title-text">{{ kb.name }}</span>
                 </span>
+                <KbTypeBadge :type="kb.type" :wiki="isWikiKb(kb)" />
                 <!-- See the matching block in the "all" tab template for why
                      this is no longer gated by canManageKBCard. -->
                 <t-popup :visible="openKbMenuId === kb.id" @visible-change="(visible: boolean) => setOpenKbMenu(kb.id, visible)"
@@ -559,6 +562,7 @@
                 <span class="card-title" :title="shared.knowledge_base.name">
                   <span class="card-title-text">{{ shared.knowledge_base.name }}</span>
                 </span>
+                <KbTypeBadge :type="shared.knowledge_base.type" :wiki="isWikiKb(shared.knowledge_base)" />
                 <t-tooltip v-if="!shared.is_mine" :content="$t('knowledgeList.menu.viewDetails')" placement="top">
                   <button type="button" class="shared-detail-trigger" @click.stop="openSharedDetail(shared)"
                     :aria-label="$t('knowledgeList.menu.viewDetails')">
@@ -733,6 +737,7 @@ import { mergeAllScopeKnowledgeBases, type OwnedKnowledgeBase, type SharedKnowle
 import KnowledgeBaseEditorModal from './KnowledgeBaseEditorModal.vue'
 import KbWikiBadge from './components/KbWikiBadge.vue'
 import KbTypeAvatar from './components/KbTypeAvatar.vue'
+import KbTypeBadge from './components/KbTypeBadge.vue'
 import ResourceListToolbar from '@/components/ResourceListToolbar.vue'
 import { matchesResourceQuery } from '@/utils/resourceListSearch'
 import ResourceOriginBadge from '@/components/ResourceOriginBadge.vue'

@@ -200,6 +200,26 @@ function handleMessage(e) {
       edges.add(msg.edge);
       graphData.graph.edges.push(msg.edge);
     }
+  } else if (msg.type === 'addSubgraph' && msg.nodes && msg.edges) {
+    /* 批量添加（粘贴/插入子图模板）：一次 pushUndo，整批可一次撤销 */
+    if (nodes && graphData && graphData.graph) {
+      pushUndo();
+      msg.nodes.forEach(function(n) {
+        if (!nodes.get(n.id)) {
+          nodes.add(n);
+          graphData.graph.nodes.push(n);
+        }
+      });
+      (msg.edges || []).forEach(function(e) {
+        if (!edges.get(e.id)) {
+          edges.add(e);
+          graphData.graph.edges.push(e);
+        }
+      });
+      /* 视口聚焦到新插入内容 */
+      try { network.fit({ nodes: msg.nodes.map(function(n){ return n.id; }), animation: { duration: 400, easingFunction: 'easeInOutQuad' } }); } catch(_) {}
+      sendParent({ type: 'graphData', nodes: graphData.graph.nodes, edges: graphData.graph.edges, meta: graphData.meta || null });
+    }
   } else if (msg.type === 'removeEdge' && msg.edgeId) {
     pushUndo();
     if (edges) edges.remove(msg.edgeId);
@@ -218,11 +238,15 @@ function handleMessage(e) {
     if (undoStack.length) {
       redoStack.push(snapshotState());
       restoreState(undoStack.pop());
+      /* undo/redo 后必须回传全量数据：父页 graphDoc 是静默保存（内联编辑/采纳）
+         的数据源，若不同步，下一次静默保存会把 undo 掉的数据写回去（undo 静默失效） */
+      sendParent({ type: 'graphData', nodes: graphData.graph.nodes, edges: graphData.graph.edges, meta: graphData.meta || null });
     }
   } else if (msg.type === 'redo') {
     if (redoStack.length) {
       undoStack.push(snapshotState());
       restoreState(redoStack.pop());
+      sendParent({ type: 'graphData', nodes: graphData.graph.nodes, edges: graphData.graph.edges, meta: graphData.meta || null });
     }
   } else if (msg.type === 'reloadGraph' && msg.payload) {
     if (readyTimer) { clearInterval(readyTimer); readyTimer = null; }
@@ -1289,6 +1313,26 @@ function mount(){
       });
       network.on('deselectNode', function() {
         sendParent({ type: 'selectionChanged', nodeIds: [] });
+      });
+      /* 键盘快捷键：Ctrl+C / Ctrl+V / Delete。iframe 内监听（焦点在画布时生效）；
+         父页同时监听兜底（焦点在输入控件时跳过——父页侧有输入判别）。 */
+      window.addEventListener('keydown', function(ev) {
+        if (readOnlyMode) return;
+        var tag = (ev.target && ev.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (ev.target && ev.target.isContentEditable)) return;
+        if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'c' || ev.key === 'C')) {
+          sendParent({ type: 'copyRequest' });
+          ev.preventDefault();
+        } else if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'v' || ev.key === 'V')) {
+          sendParent({ type: 'pasteRequest' });
+          ev.preventDefault();
+        } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
+          var sel = network.getSelectedNodes();
+          if (sel && sel.length) {
+            sendParent({ type: 'deleteSelectionRequest', nodeIds: sel });
+            ev.preventDefault();
+          }
+        }
       });
     }
   } else {

@@ -3,7 +3,7 @@
     <Transition name="settings-modal-shell">
       <div v-if="visible" class="settings-modal-shell settings-overlay" :class="overlayClass" :style="{ zIndex }"
         @click.self="emit('close')">
-        <div class="settings-modal" role="dialog" aria-modal="true" :aria-label="title">
+        <div class="settings-modal" :class="{ 'settings-modal--auto': autoHeight }" role="dialog" aria-modal="true" :aria-label="title">
           <div v-if="loading" class="editor-initializing" role="status" :aria-label="$t('common.loading')">
             <t-loading size="medium" :text="$t('common.loading')" />
           </div>
@@ -89,6 +89,8 @@ withDefaults(
     title: string
     /** 当前分区 key（v-model） */
     modelValue?: string
+    /** 高度随内容自适应（表单类弹窗用；默认固定 780 适合多分区设置中心） */
+    autoHeight?: boolean
     navGroups?: SettingsModalNavGroup[]
     loading?: boolean
     zIndex?: number
@@ -142,6 +144,10 @@ function showBadge(item: SettingsModalNavItem): boolean {
     max-width: 1080px;
     height: 780px;
     max-height: calc(100vh - 40px);
+  }
+  /* 自适应高度：表单内容少的弹窗（如创建向导）不要 780px 大空壳 */
+  .settings-modal--auto {
+    height: auto;
     background: var(--td-bg-color-container);
     border-radius: var(--app-radius-xl);
     box-shadow: var(--td-shadow-3);

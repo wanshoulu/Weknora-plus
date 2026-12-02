@@ -74,6 +74,8 @@ type GraphBuilderProxyHandler struct {
 	// draft/version state on disk, so two concurrent builds for one asset
 	// would otherwise interleave and duplicate versions.
 	writeLocks sync.Map
+	// buildTasks caches async build task state (taskID -> *gbBuildTask).
+	buildTasks sync.Map
 	// kbHandler + chunkRepo power the KB-level orchestration endpoints
 	// (build / graph / versions / publish). Both may be nil in tests that
 	// only exercise the transparent proxy.

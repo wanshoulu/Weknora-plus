@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 // graph-builder orchestration endpoints dispatched from the /graph-builder
@@ -50,6 +52,8 @@ const (
 	gbHTTPTimeout      = 600 * time.Second
 	gbDeployPollEvery  = 2 * time.Second
 	gbDeployPollBudget = 60 * time.Second
+	// gbBuildTaskTTL bounds how long a finished build task stays queryable.
+	gbBuildTaskTTL = 30 * time.Minute
 )
 
 // gbAssetKeyPattern folds KB ids into graph-builder asset ids.
@@ -120,6 +124,10 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.GetEnhanceTask(c, segs[1], segs[3])
 		return true
 	}
+	if len(segs) == 4 && segs[0] == "kbs" && segs[1] != "" && segs[2] == "build-task" && segs[3] != "" {
+		h.GetBuildTask(c, segs[1], segs[3])
+		return true
+	}
 	// /kbs/{id}/diff/{from}?to=... — version strings are upstream tokens.
 	if len(segs) == 4 && segs[0] == "kbs" && segs[1] != "" && segs[2] == "diff" && segs[3] != "" {
 		h.GetVersionDiff(c, segs[1], segs[3])
@@ -134,6 +142,8 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.BuildKBGraph(c, kbId)
 	case action == "graph" && c.Request.Method == http.MethodGet:
 		h.GetKBGraphData(c, kbId)
+	case action == "deploy-status" && c.Request.Method == http.MethodGet:
+		h.GetDeployStatus(c, kbId)
 	case action == "versions" && c.Request.Method == http.MethodGet:
 		h.ListKBGraphVersions(c, kbId)
 	case action == "publish" && c.Request.Method == http.MethodPost:
@@ -380,8 +390,12 @@ func (t *gbTemplateJSON) toSchema() *gbTemplateSchema {
 	}
 
 	s.treeEdgeType = "has_child"
-	if v := strings.TrimSpace(t.Layout.TreeEdges[0].Type); len(t.Layout.TreeEdges) > 0 && v != "" {
-		s.treeEdgeType = v
+	// 先判空再取下标：if 条件里两个表达式都会求值，TreeEdges 为空时 [0] 越界 panic
+	// （HR 等非意图模板 layout 无 tree_edges 时必崩——E2E 实证）
+	if len(t.Layout.TreeEdges) > 0 {
+		if v := strings.TrimSpace(t.Layout.TreeEdges[0].Type); v != "" {
+			s.treeEdgeType = v
+		}
 	}
 	if !s.allowedEdges[s.treeEdgeType] && len(s.edgeTypes) > 0 {
 		s.treeEdgeType = s.edgeTypes[0]
@@ -564,11 +578,11 @@ func (h *GraphBuilderProxyHandler) gbValidateTemplateKey(ctx context.Context, ke
 }
 
 // resolveKBTemplateBinding decides which template library key the KB's
-// graph-builder asset is registered with. A template_key in the build request
-// only takes effect while the asset does not exist yet — afterwards the
-// registration snapshot is authoritative and the request key is ignored (with
-// a warning) so an accidental re-build cannot silently swap the schema. The
-// chosen key is persisted on the KB before registration.
+// graph-builder asset is registered with. When the asset already exists, an
+// explicitly requested template_key switches the asset's template snapshot
+// (PATCH /assets) and is persisted on the KB, so a user template choice in the
+// build drawer really takes effect. If no key is requested, the asset's bound
+// template is kept. The chosen key is persisted on the KB before registration.
 func (h *GraphBuilderProxyHandler) resolveKBTemplateBinding(ctx context.Context, kb *types.KnowledgeBase, requested, asset string) (string, error) {
 	if kb == nil {
 		return types.DefaultGraphTemplateKey, nil
@@ -576,9 +590,25 @@ func (h *GraphBuilderProxyHandler) resolveKBTemplateBinding(ctx context.Context,
 	key := strings.TrimSpace(requested)
 	if h.gbAssetRegistered(ctx, asset) {
 		if key != "" && key != strings.TrimSpace(kb.GraphTemplateKey) {
-			logger.Warn(ctx, fmt.Sprintf(
-				"[graph-builder orchestration] template_key %q ignored: asset %s already registered, its template snapshot is authoritative",
-				key, asset))
+			// 用户在构建抽屉里显式切换了模板：资产快照必须同步换掉，
+			// 否则抽取/保存/发布门禁仍按旧 schema 走，用户选择就成了假控件。
+			if err := h.gbValidateTemplateKey(ctx, key); err != nil {
+				return "", err
+			}
+			var switched struct {
+				Updated bool `json:"updated"`
+			}
+			patchPath := "/api/org-graph/assets/" + asset
+			if err := h.gbCall(ctx, http.MethodPatch, patchPath, gin.H{"templateKey": key}, &switched); err != nil {
+				return "", fmt.Errorf("切换图谱模板失败: %w", err)
+			}
+			if _, err := h.kbHandler.service.SetGraphTemplateKey(ctx, kb.ID, key); err != nil {
+				logger.Warn(ctx, fmt.Sprintf(
+					"[graph-builder orchestration] persist switched template %q for KB %s failed: %v", key, kb.ID, err))
+			}
+			logger.Info(ctx, fmt.Sprintf(
+				"[graph-builder orchestration] template switched to %q for asset %s", key, asset))
+			return key, nil
 		}
 		return kb.EffectiveGraphTemplateKey(), nil
 	}
@@ -705,6 +735,60 @@ func (h *GraphBuilderProxyHandler) gbCall(ctx context.Context, method, path stri
 }
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Async build task state. The synchronous build pipeline (pull chunks ->
+// parse -> LLM extract -> save) is unchanged; the async wrapper runs it in a
+// background goroutine with a detached context and reports coarse real stages.
+// ---------------------------------------------------------------------------
+
+type gbBuildTask struct {
+	mu        sync.Mutex
+	ID        string    `json:"task_id"`
+	KBID      string    `json:"kb_id"`
+	Status    string    `json:"status"`   // running | done | failed
+	Stage     string    `json:"stage"`    // queued | loading | parsing | extracting | saving | done
+	Progress  int       `json:"progress"` // 0..100, coarse real stage
+	Message   string    `json:"message"`
+	Result    gin.H     `json:"result,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	StartedAt time.Time `json:"started_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (t *gbBuildTask) update(stage string, progress int, message string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.Stage, t.Progress, t.Message = stage, progress, message
+	t.UpdatedAt = time.Now()
+}
+
+func (t *gbBuildTask) snapshot() gbBuildTask {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cp := *t
+	cp.Result = nil
+	return cp
+}
+
+func (h *GraphBuilderProxyHandler) gbPutBuildTask(t *gbBuildTask) {
+	h.buildTasks.Store(t.ID, t)
+	// Lazy TTL sweep: prune finished tasks older than the retention window.
+	now := time.Now()
+	h.buildTasks.Range(func(key, value any) bool {
+		old, ok := value.(*gbBuildTask)
+		if !ok {
+			return true
+		}
+		old.mu.Lock()
+		stale := (old.Status == "done" || old.Status == "failed") && now.Sub(old.UpdatedAt) > gbBuildTaskTTL
+		old.mu.Unlock()
+		if stale {
+			h.buildTasks.Delete(key)
+		}
+		return true
+	})
+}
+
 // POST /kbs/{kbId}/build
 // ---------------------------------------------------------------------------
 
@@ -723,12 +807,14 @@ func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
 	var req struct {
 		DocumentIDs []string `json:"document_ids"`
-		// TemplateKey selects the schema template for this KB. It only takes
-		// effect while the graph-builder asset does not exist yet (first
-		// build): registration snapshots the template, and afterwards the
-		// snapshot is authoritative. Empty keeps the KB's bound template or
-		// the default intent template.
+		// TemplateKey selects the schema template for this KB. If the asset
+		// already exists, requesting a different key switches its template
+		// snapshot; empty keeps the KB's bound template (or the default).
 		TemplateKey string `json:"template_key"`
+		// Async asks the orchestration to return a task id and run the build
+		// in the background. The synchronous path stays the default for API
+		// clients that expect the full build result inline.
+		Async bool `json:"async"`
 	}
 	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
 		_ = c.Error(apperrors.NewBadRequestError("Invalid build request body"))
@@ -737,6 +823,23 @@ func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 	req.DocumentIDs = uniqueStrings(req.DocumentIDs)
 	if len(req.DocumentIDs) == 0 || len(req.DocumentIDs) > 50 {
 		_ = c.Error(apperrors.NewBadRequestError("document_ids must contain 1..50 document ids"))
+		return
+	}
+
+	// Async mode: return a task id immediately and run the expensive pipeline
+	// in the background. The request context is cancelled on return, so the
+	// goroutine MUST use a detached context with its own timeout.
+	if req.Async {
+		task := &gbBuildTask{
+			ID: uuid.NewString(), KBID: kbId, Status: "running", Stage: "queued",
+			Progress: 0, Message: "queued", StartedAt: time.Now(), UpdatedAt: time.Now(),
+		}
+		h.gbPutBuildTask(task)
+		go h.runBuildTask(context.Background(), task, grant, req.DocumentIDs, req.TemplateKey)
+		c.JSON(http.StatusAccepted, gin.H{
+			"success": true,
+			"data":    gin.H{"task_id": task.ID, "status": "running"},
+		})
 		return
 	}
 
@@ -885,6 +988,203 @@ func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 			"skipped_documents": skippedDocs,
 		},
 	})
+}
+
+// runBuildTask executes the real build pipeline off the request goroutine and
+// publishes coarse stage progress into the task store. It mirrors BuildKBGraph
+// step-for-step; on any failure the task is marked failed with the error text.
+func (h *GraphBuilderProxyHandler) runBuildTask(
+	base context.Context,
+	task *gbBuildTask,
+	grant *access.KBAccess,
+	docIDs []string,
+	requestedTemplate string,
+) {
+	ctx, cancel := context.WithTimeout(base, 10*time.Minute)
+	defer cancel()
+	kbId := task.KBID
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
+
+	finishFail := func(msg string) {
+		task.mu.Lock()
+		task.Status, task.Error, task.Message = "failed", msg, msg
+		task.UpdatedAt = time.Now()
+		task.mu.Unlock()
+		logger.Errorf(ctx, "[graph-builder async build] failed kb_id=%s task=%s: %s", kbId, task.ID, msg)
+	}
+
+	task.update("loading", 10, "loading documents")
+	asset := gbAssetKey(kbId)
+	templateKey, err := h.resolveKBTemplateBinding(ctx, grant.KnowledgeBase, requestedTemplate, asset)
+	if err != nil {
+		finishFail(err.Error())
+		return
+	}
+	if err := h.ensureGraphBuilderAsset(ctx, asset, kbId, templateKey); err != nil {
+		finishFail(err.Error())
+		return
+	}
+	schema := h.gbLoadAssetSchema(ctx, asset)
+
+	var builder strings.Builder
+	totalDocs, skippedDocs := 0, 0
+	for _, docID := range docIDs {
+		if builder.Len() >= gbMaxSourceChars {
+			skippedDocs++
+			continue
+		}
+		chunks, err := h.chunkRepo.ListChunksByKnowledgeID(ctx, grant.EffectiveTenantID, docID)
+		if err != nil {
+			finishFail(fmt.Sprintf("load chunks of document %s: %v", docID, err))
+			return
+		}
+		sort.Slice(chunks, func(i, j int) bool { return chunks[i].ChunkIndex < chunks[j].ChunkIndex })
+		var texts []string
+		for _, ch := range chunks {
+			if ch.KnowledgeBaseID != "" && kbId != "" && ch.KnowledgeBaseID != kbId {
+				continue
+			}
+			if strings.TrimSpace(ch.Content) == "" {
+				continue
+			}
+			texts = append(texts, ch.Content)
+		}
+		if len(texts) == 0 {
+			continue
+		}
+		totalDocs++
+		builder.WriteString(fmt.Sprintf("## 文档 %s\n\n", docID))
+		builder.WriteString(strings.Join(texts, "\n\n"))
+		builder.WriteString("\n\n")
+	}
+	sourceText := strings.TrimSpace(builder.String())
+	if sourceText == "" || totalDocs == 0 {
+		finishFail("no text chunks found for the given documents")
+		return
+	}
+	var sourceTruncated bool
+	sourceText, sourceTruncated = gbTruncateUTF8(sourceText, gbMaxSourceChars)
+
+	task.update("parsing", 30, "parsing documents")
+	docxBytes, err := buildMinimalDocx(sourceText)
+	if err != nil {
+		finishFail(fmt.Sprintf("assemble docx: %v", err))
+		return
+	}
+	var parsed struct {
+		Text       string `json:"text"`
+		Format     string `json:"format"`
+		TotalChars int    `json:"totalLength"`
+		Truncated  bool   `json:"truncated"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/parse-document", gin.H{
+		"fileName": asset + ".docx",
+		"base64":   base64.StdEncoding.EncodeToString(docxBytes),
+	}, &parsed); err != nil {
+		finishFail(err.Error())
+		return
+	}
+	if strings.TrimSpace(parsed.Text) == "" {
+		finishFail("graph-builder parse-document returned empty text")
+		return
+	}
+
+	// LLM extraction dominates wall time; there is no upstream progress feed.
+	task.update("extracting", 55, "LLM extraction (may take several minutes for large documents)")
+	var extracted struct {
+		Entities  []gbExtractedEntity   `json:"entities"`
+		Relations []gbExtractedRelation `json:"relations"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/extract", gin.H{
+		"asset":    asset,
+		"fileName": asset + ".md",
+		"content":  parsed.Text,
+	}, &extracted); err != nil {
+		finishFail(err.Error())
+		return
+	}
+
+	task.update("saving", 85, "saving graph draft")
+	document := gbNormalizeDocument(gbBuildDocument(extracted.Entities, extracted.Relations, kbId, schema), schema)
+	var saved struct {
+		Saved   bool   `json:"saved"`
+		AssetID string `json:"assetId"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/save", gin.H{
+		"asset": asset, "document": document,
+	}, &saved); err != nil {
+		finishFail(err.Error())
+		return
+	}
+
+	versionHint := gbDraftVersionHint(ctx, h, asset)
+	savedNodes := len(gbAsAnySlice(document["nodes"]))
+	savedEdges := len(gbAsAnySlice(document["edges"]))
+	result := gin.H{
+		"entity_count": savedNodes, "relation_count": savedEdges,
+		"version_hint": versionHint, "asset": asset, "documents": totalDocs,
+		"chars":     len(parsed.Text),
+		"truncated": parsed.Truncated || sourceTruncated, "skipped_documents": skippedDocs,
+	}
+	task.mu.Lock()
+	task.Status, task.Stage, task.Progress = "done", "done", 100
+	task.Message, task.Result, task.UpdatedAt = "done", result, time.Now()
+	task.mu.Unlock()
+	logger.Infof(ctx, "[graph-builder async build] done kb_id=%s task=%s nodes=%d edges=%d",
+		kbId, task.ID, savedNodes, savedEdges)
+}
+
+// GetBuildTask reports the real stage of an async build task. Access is
+// checked at submit time; here we only require viewer + a well-formed id.
+func (h *GraphBuilderProxyHandler) GetBuildTask(c *gin.Context, kbId, taskID string) {
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	if !gbTaskIDPattern.MatchString(taskID) {
+		_ = c.Error(apperrors.NewBadRequestError("invalid build task id"))
+		return
+	}
+	value, ok := h.buildTasks.Load(taskID)
+	if !ok {
+		_ = c.Error(apperrors.NewNotFoundError("build task not found or expired"))
+		return
+	}
+	t, ok := value.(*gbBuildTask)
+	if !ok || t.KBID != kbId {
+		_ = c.Error(apperrors.NewNotFoundError("build task not found or expired"))
+		return
+	}
+	snap := t.snapshot()
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": snap})
+}
+
+// GetDeployStatus proxies graph-builder deploy-progress so the frontend can
+// continue polling after publish returned 202 with a still-running deploy.
+func (h *GraphBuilderProxyHandler) GetDeployStatus(c *gin.Context, kbId string) {
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+	deployID := c.Query("deploy_id")
+	if deployID == "" || !gbTaskIDPattern.MatchString(deployID) {
+		_ = c.Error(apperrors.NewBadRequestError("invalid deploy_id"))
+		return
+	}
+	var progress struct {
+		Status string         `json:"status"`
+		Steps  map[string]any `json:"steps"`
+	}
+	if err := h.gbCall(c.Request.Context(), http.MethodGet,
+		fmt.Sprintf("/api/org-graph/deploy-progress?asset=%s&deployId=%s",
+			url.QueryEscape(asset), url.QueryEscape(deployID)), nil, &progress); err != nil {
+		_ = c.Error(gbReadError(err, "deploy progress unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+		"status": progress.Status, "steps": progress.Steps,
+	}})
 }
 
 // gbNormalizeEntityName strips full-width/half-width commas and surrounding
