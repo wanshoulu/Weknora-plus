@@ -228,11 +228,11 @@ func (s *sessionService) KnowledgeQA(
 			AddIf(hasHistory, types.LOAD_HISTORY).
 			Add(types.MEMORY_RECALL).
 			Add(types.QUERY_UNDERSTAND).
+			Add(types.GRAPH_INTENT).
 			Add(types.CHUNK_SEARCH_PARALLEL).
 			Add(types.CHUNK_RERANK).
 			AddIf(webSearchEnabled, types.WEB_FETCH).
 			Add(types.CHUNK_MERGE).
-			Add(types.GRAPH_INTENT).
 			Add(types.FILTER_TOP_K).
 			AddIf(chatManage.DataAnalysisEnabled, types.DATA_ANALYSIS).
 			Add(types.INTO_CHAT_MESSAGE).
@@ -1051,8 +1051,29 @@ func (s *sessionService) handleFixedFallback(ctx context.Context, chatManage *ty
 	s.emitFallbackAnswer(ctx, chatManage, fallbackContent)
 }
 
+// renderGraphIntentContext renders matched graph intents as a compact prompt
+// block for the fallback path (the retrieval found nothing, but the intent
+// engine still recognized what the user wants).
+func renderGraphIntentContext(chatManage *types.ChatManage) string {
+	if len(chatManage.GraphIntentHits) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\n<source type=\"graph_intent\" priority=\"high\">\n")
+	for _, hit := range chatManage.GraphIntentHits {
+		fmt.Fprintf(&b,
+			"<graph_intent kb=\"%s\" intent=\"%s\" score=\"%d\" status=\"%s\">%s</graph_intent>\n",
+			strings.ReplaceAll(hit.KBName, "\"", ""), hit.Intent, hit.Score, hit.Status, hit.Evidence)
+	}
+	b.WriteString("</source>\n")
+	return b.String()
+}
+
 // handleModelFallback handles model-based fallback response using streaming
 func (s *sessionService) handleModelFallback(ctx context.Context, chatManage *types.ChatManage) {
+	// Graph intent context travels with the fallback: the user's question was
+	// recognized against the org graph even though document retrieval was empty.
+	chatManage.FallbackPrompt += renderGraphIntentContext(chatManage)
 	// Check if FallbackPrompt is available
 	if chatManage.FallbackPrompt == "" {
 		logger.Warnf(ctx, "Fallback strategy is 'model' but FallbackPrompt is empty, falling back to fixed response")
