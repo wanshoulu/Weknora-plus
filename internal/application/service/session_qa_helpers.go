@@ -225,6 +225,13 @@ func (s *sessionService) applyAgentOverridesToChatManage(
 		return
 	}
 
+	// The builtin graph-intent QA agent turns the pipeline into an
+	// intent-recognition endpoint: the engine verdict is the answer.
+	// BuiltinGraphIntentQAID lives in the types package (custom_agent.go).
+	if customAgent.ID == types.BuiltinGraphIntentQAID {
+		cm.IntentDirectMode = true
+	}
+
 	// Ensure defaults are set
 	customAgent.EnsureDefaults()
 

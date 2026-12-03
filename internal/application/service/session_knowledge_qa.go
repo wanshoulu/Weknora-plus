@@ -1046,6 +1046,12 @@ func (s *sessionService) handleFallbackResponse(ctx context.Context, chatManage 
 
 // handleFixedFallback handles fixed fallback response
 func (s *sessionService) handleFixedFallback(ctx context.Context, chatManage *types.ChatManage) {
+	// Intent-direct turns already emitted their verdict from the
+	// GRAPH_INTENT stage; re-emitting the fixed fallback would append a
+	// duplicate answer bubble.
+	if chatManage.IntentDirectMode {
+		return
+	}
 	fallbackContent := chatManage.FallbackResponse
 	chatManage.ChatResponse = &types.ChatResponse{Content: fallbackContent}
 	s.emitFallbackAnswer(ctx, chatManage, fallbackContent)
@@ -1071,6 +1077,11 @@ func renderGraphIntentContext(chatManage *types.ChatManage) string {
 
 // handleModelFallback handles model-based fallback response using streaming
 func (s *sessionService) handleModelFallback(ctx context.Context, chatManage *types.ChatManage) {
+	// Intent-direct turns already emitted their verdict; never call the
+	// LLM fallback prompt on top of it.
+	if chatManage.IntentDirectMode {
+		return
+	}
 	// Graph intent context travels with the fallback: the user's question was
 	// recognized against the org graph even though document retrieval was empty.
 	chatManage.FallbackPrompt += renderGraphIntentContext(chatManage)

@@ -215,6 +215,11 @@ type PipelineState struct {
 	// engine over this turn's graph-type KBs. Rendered as a dedicated
 	// context block; never enters SearchResult.
 	GraphIntentHits  []GraphIntentHit `json:"-"`
+	// IntentDirectMode marks a turn served by the builtin graph-intent QA
+	// agent: the pipeline's output IS the intent-engine verdict, so the
+	// GRAPH_INTENT stage renders the verdict directly and short-circuits
+	// retrieval and answer generation.
+	IntentDirectMode bool `json:"-"`
 	UserContent      string          `json:"-"`
 	RenderedContexts string          `json:"-"`
 	// ContextImages are retrieved images, as data URIs, shown to a vision
@@ -409,6 +414,7 @@ func (c *ChatManage) Clone() *ChatManage {
 			Entity:               entity,
 			EntityKBIDs:          entityKBIDs,
 			GraphIntentHits:      graphIntentHits,
+			IntentDirectMode:     c.IntentDirectMode,
 		},
 	}
 }
