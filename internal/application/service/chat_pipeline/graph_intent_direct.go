@@ -3,6 +3,7 @@ package chatpipeline
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/event"
@@ -13,17 +14,18 @@ import (
 
 // PluginGraphIntentDirect serves the builtin graph-intent QA agent. For this
 // agent the pipeline output IS the intent-engine verdict — no retrieval, no
-// LLM. It runs after PluginGraphIntent on the same GRAPH_INTENT event: when
-// IntentDirectMode is set it trials the graph KBs itself, renders a
-// three-state verdict (matched / clarify / no_match), emits the answer as a
-// final_answer event with Done=true (the QA handler persists it like any
-// streamed answer), and returns ErrSearchNothing so the rest of the RAG
-// pipeline (search, rerank, merge, completion) never runs.
+// LLM. It runs on the GRAPH_INTENT event: when IntentDirectMode is set it
+// trials the graph KBs itself and relays the engine verdict verbatim.
 //
-// clarify renders the top candidates so the user can pick one; no_match
-// says so honestly instead of guessing. The KB-level graph_intent_strategy
-// (off/rules/semantic/hybrid) is honored via the same trial path as the
-// prompt-injection plugin.
+// Contract alignment with the graph-builder intent consumption engine
+// (routes/org-graph.js /trial + services/intent-draft-trial.js): the engine
+// decides matched/clarify/no_match, returns topX = policy.topK candidates
+// (clamped 1..10 by policyOptions) and writes reason/clarification itself
+// (decide()). The consumer renders what the engine returned — it does not
+// re-trim the list, invent copy, or re-run trials. The clarification loop
+// mirrors the stock /trial choiceId branch: a bare-number (or exact-name)
+// reply resolves against the PREVIOUS clarify candidates and is answered as
+// matched.
 type PluginGraphIntentDirect struct {
 	inner *PluginGraphIntent
 }
@@ -50,9 +52,14 @@ func (p *PluginGraphIntentDirect) ActivationEvents() []types.EventType {
 	return []types.EventType{types.GRAPH_INTENT}
 }
 
-// graphIntentDirectClarifyLimit is how many candidates a clarify verdict
-// shows the user ("pick one of these three").
-const graphIntentDirectClarifyLimit = 3
+// graphIntentDirectTopK is the recall breadth requested from the engine —
+// same default as the stock /trial consumer. The engine clamps to 1..10.
+const graphIntentDirectTopK = 5
+
+// graphIntentClarifyState keeps the previous turn's clarify candidates per
+// session so a bare-number reply can be resolved (choiceId flow). A session
+// runs one turn at a time; entries clear when the question is not a choice.
+var graphIntentClarifyState = map[string][]intentTrialCandidate{}
 
 // OnEvent renders the verdict when intent-direct mode is on. Every other
 // turn falls through untouched.
@@ -73,13 +80,32 @@ func (p *PluginGraphIntentDirect) OnEvent(ctx context.Context,
 	return ErrSearchNothing
 }
 
-// renderVerdict trials every graph KB in scope and formats the outcome.
+// renderVerdict handles clarification confirmation first (a bare-number or
+// exact-name reply continues the previous clarify turn), then trials every
+// graph KB in scope and relays the engine verdict.
 func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 	chatManage *types.ChatManage,
 ) string {
-	query := chatManage.Query
+	query := strings.TrimSpace(chatManage.Query)
 	if rewritten := strings.TrimSpace(chatManage.RewriteQuery); rewritten != "" {
 		query = rewritten
+	}
+	if query == "" {
+		return "未能完成意图识别：本轮没有可用的问题文本。"
+	}
+
+	// Clarification confirmation (stock choiceId branch): the chosen
+	// candidate is re-emitted as matched.
+	if tail := graphIntentClarifyState[chatManage.SessionID]; len(tail) > 0 {
+		if choice, ok := matchClarifyChoice(query, tail); ok {
+			delete(graphIntentClarifyState, chatManage.SessionID)
+			var b strings.Builder
+			fmt.Fprintf(&b, "识别结果：**%s**（置信度 %d 分，命中）。您已确认该意图。\n判定依据：用户在澄清中确认了该意图。",
+				choice.Name, choice.Score)
+			return b.String()
+		}
+		// A real question clears the pending clarification.
+		delete(graphIntentClarifyState, chatManage.SessionID)
 	}
 
 	var b strings.Builder
@@ -96,7 +122,7 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 			kb.GraphIntentStrategy == types.GraphIntentStrategyOff {
 			continue
 		}
-		verdict := p.trialKB(ctx, kb, query)
+		verdict := p.trialKB(ctx, chatManage.SessionID, kb, query)
 		if verdict == "" {
 			continue
 		}
@@ -112,9 +138,11 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 	return b.String()
 }
 
-// trialKB runs one KB trial and renders the three-state verdict.
+// trialKB runs one KB trial and relays the engine verdict verbatim: the
+// engine wrote status/reason/clarification (decide()), the consumer only
+// numbers the candidates for the clarification round.
 func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
-	kb *types.KnowledgeBase, query string,
+	sessionID string, kb *types.KnowledgeBase, query string,
 ) string {
 	graph, err := p.inner.loadGraph(ctx, kb.ID)
 	if err != nil {
@@ -122,45 +150,80 @@ func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
 		return ""
 	}
 	strategy := kb.EffectiveGraphIntentStrategy()
-	res, err := p.inner.trial(ctx, graph, query, strategy)
+	res, err := p.inner.trialTopK(ctx, graph, query, strategy, graphIntentDirectTopK)
 	if err != nil {
 		logger.Warnf(ctx, "[GraphIntentDirect] trial KB %s (strategy %s): %v", kb.ID, strategy, err)
 		return ""
 	}
 	seg := firstUsableSegment(res)
-	if seg == nil || len(seg.Candidates) == 0 {
-		return "识别结果：未识别到匹配意图。\n该问法在当前意图图谱中没有命中任何意图节点，建议换一种说法，或确认该意图是否已录入图谱。"
+	if seg == nil {
+		return "识别结果：未识别到匹配意图。\n当前图谱没有可判定的意图节点，请确认意图是否已录入图谱。"
 	}
 
-	top := seg.Candidates[0]
+	var b strings.Builder
+	// clarify: engine's clarification text first, then numbered candidates.
+	if seg.Status == "clarify" && len(seg.Candidates) > 0 {
+		fmt.Fprintf(&b, "识别结果：意图不明确。\n%s\n候选意图（回复序号确认）：\n", seg.Clarification)
+		for i, c := range seg.Candidates {
+			fmt.Fprintf(&b, "%d. %s（%s，%d分）\n", i+1, c.Name, intentTypeOf(c), c.Score)
+		}
+		b.WriteString("\n回复序号（如\"1\"）确认对应意图；都不是请换个说法描述需求。")
+		graphIntentClarifyState[sessionID] = seg.Candidates
+		return strings.TrimRight(b.String(), "\n")
+	}
+
+	// matched / no_match: headline + engine reason + topX list.
 	switch seg.Status {
 	case "matched":
-		var b strings.Builder
-		fmt.Fprintf(&b, "识别结果：**%s**（置信度 %d 分，命中）", top.Name, top.Score)
-		if len(seg.Candidates) > 1 {
-			alts := make([]string, 0, len(seg.Candidates)-1)
-			for _, c := range seg.Candidates[1:] {
-				alts = append(alts, fmt.Sprintf("%s（%d分）", c.Name, c.Score))
-			}
-			fmt.Fprintf(&b, "\n同图谱中的近似意图：%s。", strings.Join(alts, "、"))
-		}
-		return b.String()
-	case "clarify":
-		limit := graphIntentDirectClarifyLimit
-		if len(seg.Candidates) < limit {
-			limit = len(seg.Candidates)
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "识别结果：意图不明确，请确认你想执行的是哪一个（置信度 %d 分，接近阈值）：\n", top.Score)
-		for i := 0; i < limit; i++ {
-			c := seg.Candidates[i]
-			fmt.Fprintf(&b, "%d. %s（%d分）\n", i+1, c.Name, c.Score)
-		}
-		b.WriteString("\n回复序号（如\"1\"）即可确认对应意图；都不是的话请换一种问法描述你的需求。")
-		return b.String()
+		fmt.Fprintf(&b, "识别结果：已匹配意图。")
+	case "no_match":
+		fmt.Fprintf(&b, "识别结果：未识别到匹配意图。")
 	default:
-		return fmt.Sprintf("识别结果：未识别到匹配意图（引擎状态 %s）。\n该问法在当前意图图谱中没有稳定命中，建议换一种说法，或确认该意图是否已录入图谱。", seg.Status)
+		fmt.Fprintf(&b, "识别结果：意图状态 %s。", seg.Status)
 	}
+	if seg.Reason != "" {
+		fmt.Fprintf(&b, "\n判定依据：%s", seg.Reason)
+	}
+	if len(seg.Candidates) > 0 {
+		fmt.Fprintf(&b, "\nTop%d 候选：\n", len(seg.Candidates))
+		for i, c := range seg.Candidates {
+			mark := ""
+			if seg.Status == "matched" && i == 0 {
+				mark = " ←命中"
+			}
+			fmt.Fprintf(&b, "%d. %s（%s，%d分）%s\n", i+1, c.Name, intentTypeOf(c), c.Score, mark)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// intentTypeOf prefers the engine's intentType field, falling back to type.
+func intentTypeOf(c intentTrialCandidate) string {
+	if c.IntentType != "" {
+		return c.IntentType
+	}
+	return c.Type
+}
+
+// matchClarifyChoice resolves a bare-number reply ("1", "2") or an exact
+// candidate-name reply against the previous clarify candidates.
+func matchClarifyChoice(query string, cands []intentTrialCandidate) (intentTrialCandidate, bool) {
+	q := strings.TrimSpace(query)
+	if q == "" || len(cands) == 0 {
+		return intentTrialCandidate{}, false
+	}
+	if n, err := strconv.Atoi(q); err == nil {
+		if n >= 1 && n <= len(cands) {
+			return cands[n-1], true
+		}
+		return intentTrialCandidate{}, false
+	}
+	for _, c := range cands {
+		if c.Name == q {
+			return c, true
+		}
+	}
+	return intentTrialCandidate{}, false
 }
 
 // emitAnswer streams the verdict as a final answer. IsFallback=true keeps

@@ -20,30 +20,6 @@ const { toIntentDocument } = require('./lib/v41-bridge');
 
 const PORT = Number(process.env.PORT || 18091);
 
-// Spoken prefixes/fillers that carry no intent signal and hurt bigram recall.
-const PREFIX_RE = /^(?:帮我|我要|我想|我需要|请|麻烦|麻烦帮我|请问|请帮我|我想要|我想问|我想查|帮我查|帮忙|给|把|替我|给我)+/;
-
-function queryVariants(q) {
-  const out = [q];
-  let cur = q;
-  for (let i = 0; i < 3; i++) {
-    const stripped = cur.replace(PREFIX_RE, '').trim();
-    if (!stripped || stripped === cur) break;
-    out.push(stripped);
-    cur = stripped;
-  }
-  return out;
-}
-
-function segmentTopScore(res) {
-  let best = 0;
-  for (const seg of res.segments || []) {
-    for (const c of seg.candidates || []) {
-      if (c.score > best) best = c.score;
-    }
-  }
-  return best;
-}
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -80,17 +56,10 @@ const server = http.createServer(async (req, res) => {
       const doc = toIntentDocument(graph);
       const policy = body.policy || { strategy: 'rules', topK: 5 };
 
-      // Trial every query variant; keep the result with the strongest top hit.
-      let best = null;
-      let bestScore = -1;
-      for (const q of queryVariants(query)) {
-        const r = await runDraftIntentTrial(doc, q, policy, { embed: localEmbedTexts });
-        const s = segmentTopScore(r);
-        if (s > bestScore) { best = r; bestScore = s; }
-        // A matched verdict already won; no need to try more variants.
-        if (best && best.status === 'matched' && s >= 70) break;
-      }
-      return send(res, 200, { success: true, data: { ...best, source_node_count: graph.nodes.length, intent_node_count: doc.nodes.length } });
+      // Single trial call, same contract as the graph-builder /trial
+      // consumer: the engine's normalize() already strips spoken fillers.
+      const result = await runDraftIntentTrial(doc, query, policy, { embed: localEmbedTexts });
+      return send(res, 200, { success: true, data: { ...result, source_node_count: graph.nodes.length, intent_node_count: doc.nodes.length } });
     }
     return send(res, 404, { error: 'NOT_FOUND' });
   } catch (e) {

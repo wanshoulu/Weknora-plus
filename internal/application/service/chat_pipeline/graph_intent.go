@@ -30,7 +30,7 @@ type PluginGraphIntent struct {
 
 // graphIntentTimeout bounds the sidecar call. The engine is pure in-process
 // rules in "rules" mode; 10s is generous even with a slow cold start.
-const graphIntentTimeout = 10 * time.Second
+const graphIntentTimeout = 45 * time.Second
 
 // NewPluginGraphIntent creates the plugin and registers it on the event
 // manager. It is inert unless GRAPH_INTENT_ENGINE_ADDR is set.
@@ -60,10 +60,11 @@ func (p *PluginGraphIntent) ActivationEvents() []types.EventType {
 
 // intentTrialCandidate mirrors the sidecar's candidate rows.
 type intentTrialCandidate struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Score int    `json:"score"`
-	Type  string `json:"type"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Score      int    `json:"score"`
+	Type       string `json:"type"`
+	IntentType string `json:"intentType"`
 }
 
 // intentTrialSegment mirrors one query segment with its candidates.
@@ -71,6 +72,8 @@ type intentTrialSegment struct {
 	Text          string                `json:"text"`
 	Status        string                `json:"status"`
 	Candidates    []intentTrialCandidate `json:"candidates"`
+	Reason        string                `json:"reason"`
+	Clarification string                `json:"clarification"`
 }
 
 // intentTrialResult is the trimmed view of the sidecar response.
@@ -294,10 +297,23 @@ func gbFoldID(kbID string) string {
 // trial calls the intent-engine sidecar. strategy is the KB's graph intent
 // recall policy ("rules" / "semantic" / "hybrid"); "off" never reaches here.
 func (p *PluginGraphIntent) trial(ctx context.Context, graph map[string]any, query, strategy string) (*intentTrialResult, error) {
+	return p.trialTopK(ctx, graph, query, strategy, 5)
+}
+
+// trialTopK calls the engine with an explicit recall breadth; the engine
+// clamps topK into 1..10 (policyOptions). topX is the consumer contract:
+// the verdict lists up to topK candidates as-is.
+func (p *PluginGraphIntent) trialTopK(ctx context.Context, graph map[string]any, query, strategy string, topK int) (*intentTrialResult, error) {
+	if topK < 1 {
+		topK = 1
+	}
+	if topK > 10 {
+		topK = 10
+	}
 	body := map[string]any{
 		"graph":  graph,
 		"query":  query,
-		"policy": map[string]any{"strategy": strategy, "topK": 5},
+		"policy": map[string]any{"strategy": strategy, "topK": topK},
 	}
 	buf, err := json.Marshal(body)
 	if err != nil {
