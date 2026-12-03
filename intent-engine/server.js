@@ -9,8 +9,8 @@
  * GET  /health -> { ok:true }
  *
  * Query normalization: spoken prefixes ("我要还信用卡" -> "还信用卡") often
- * break the char-bigram similarity, so each variant is trialed and the best
- * result (highest top score) wins.
+ * The engine normalize() already strips spoken prefixes so one call suffices.
+ * (single-call contract aligned with the stock /trial consumer).
  */
 'use strict';
 const http = require('http');

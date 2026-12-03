@@ -23,9 +23,9 @@ import (
 // untouched by design.
 type PluginGraphIntent struct {
 	knowledgeBaseRepo interfaces.KnowledgeBaseRepository
-	httpClient           *http.Client
-	addr                 string
-	enabled              bool
+	httpClient        *http.Client
+	addr              string
+	enabled           bool
 }
 
 // graphIntentTimeout bounds the sidecar call. The engine is pure in-process
@@ -41,9 +41,9 @@ func NewPluginGraphIntent(
 	addr := strings.TrimSuffix(strings.TrimSpace(os.Getenv("GRAPH_INTENT_ENGINE_ADDR")), "/")
 	res := &PluginGraphIntent{
 		knowledgeBaseRepo: knowledgeBaseRepo,
-		httpClient:           &http.Client{Timeout: graphIntentTimeout},
-		addr:                 addr,
-		enabled:              addr != "",
+		httpClient:        &http.Client{Timeout: graphIntentTimeout},
+		addr:              addr,
+		enabled:           addr != "",
 	}
 	if !res.enabled {
 		logger.Infof(context.Background(),
@@ -69,11 +69,11 @@ type intentTrialCandidate struct {
 
 // intentTrialSegment mirrors one query segment with its candidates.
 type intentTrialSegment struct {
-	Text          string                `json:"text"`
-	Status        string                `json:"status"`
+	Text          string                 `json:"text"`
+	Status        string                 `json:"status"`
 	Candidates    []intentTrialCandidate `json:"candidates"`
-	Reason        string                `json:"reason"`
-	Clarification string                `json:"clarification"`
+	Reason        string                 `json:"reason"`
+	Clarification string                 `json:"clarification"`
 }
 
 // intentTrialResult is the trimmed view of the sidecar response.
@@ -169,8 +169,8 @@ func (p *PluginGraphIntent) trialKB(ctx context.Context,
 		return types.GraphIntentHit{}, false
 	}
 	// Empty / unknown values fall back to the full fusion engine.
-		strategy := kb.EffectiveGraphIntentStrategy()
-		res, err := p.trial(ctx, graph, query, strategy)
+	strategy := kb.EffectiveGraphIntentStrategy()
+	res, err := p.trial(ctx, graph, query, strategy)
 	if err != nil {
 		logger.Warnf(ctx, "[GraphIntent] trial KB %s (strategy %s): %v", kb.ID, strategy, err)
 		return types.GraphIntentHit{}, false
