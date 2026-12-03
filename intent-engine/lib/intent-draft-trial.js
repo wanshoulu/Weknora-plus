@@ -6,6 +6,7 @@
  * It never loads or changes the evaluator's published graph, cache or policy.
  */
 const https = require('https');
+const http = require('http');
 const { API_ROUTES } = require('./api-keys');
 
 const EMBEDDING_MODEL = 'text-embedding-v4';
