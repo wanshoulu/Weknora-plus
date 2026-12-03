@@ -345,12 +345,11 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   if (!query) throw new Error('请输入用户问题');
   const policy = policyOptions(inputPolicy);
   const intentCount = document.nodes.filter((n) => n.type === 'INTENT').length;
-  // 大图治理：>500 意图时只关闭 LLM 裁决（成本失控），语义向量召回保留——
-  // 字符级 dice 对中文口语变体区分度差（"查下我的总资产" vs "查下我的积分" dice 高达 0.545），
-  // 没有语义层的打分会在 top3 里混入不相关意图。<=500 保持用户所选策略。
-  if (intentCount > 500 && policy.model !== 'off') {
-    policy.model = 'off';
-  }
+  // 大图治理：语义向量召回始终保留——字符级 dice 对中文口语变体区分度差
+  // （"查下我的总资产" vs "查下我的积分" dice 高达 0.545），没有语义层的
+  // 打分会在 top3 里混入不相关意图。LLM 裁决按预筛后的 topK 候选计费
+  // （每次一段短 prompt），与图谱规模无关，故不再按意图数关闭；只在超过
+  // 硬上限时整体拒绝。
   if (intentCount > 2000) throw new Error('当前图谱超过 2000 个具体意图，试问引擎不支持该规模');
   const shape = splitQuery(query);
   const transfer = shape.transfer || null;
