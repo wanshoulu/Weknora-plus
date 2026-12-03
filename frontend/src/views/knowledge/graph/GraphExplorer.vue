@@ -1272,6 +1272,14 @@
     >
       <div class="graph-explorer__trial">
         <p class="graph-explorer__trial-hint">{{ t('knowledgeEditor.graphExplorer.trialHint') }}</p>
+        <div class="graph-explorer__trial-strategy">
+          <label class="graph-explorer__trial-strategy-label">{{ t('knowledgeEditor.graphExplorer.trialStrategy') }}</label>
+          <t-radio-group v-model="trialStrategy" variant="default-filled" size="small">
+            <t-radio-button value="rules">{{ t('knowledgeEditor.graphExplorer.trialStrategyRules') }}</t-radio-button>
+            <t-radio-button value="semantic">{{ t('knowledgeEditor.graphExplorer.trialStrategySemantic') }}</t-radio-button>
+            <t-radio-button value="hybrid">{{ t('knowledgeEditor.graphExplorer.trialStrategyHybrid') }}</t-radio-button>
+          </t-radio-group>
+        </div>
         <t-input v-model="trialQuery" :placeholder="t('knowledgeEditor.graphExplorer.trialPlaceholder')" @enter="runTrial" />
         <div class="graph-explorer__trial-run">
           <t-button theme="primary" size="small" block :loading="trialLoading" :disabled="!trialQuery.trim()" @click="runTrial">
@@ -1322,6 +1330,7 @@ import {
   saveGraphDraft,
   trialGraphIntent,
   type IntentTrialResult,
+  type IntentTrialStrategy,
   type GraphDocument,
   type GraphMeta,
   type GraphTemplate,
@@ -1376,6 +1385,8 @@ const trialDrawerVisible = ref(false);
 const trialQuery = ref('');
 const trialLoading = ref(false);
 const trialResult = ref<IntentTrialResult | null>(null);
+/** 试问召回档位：关键词 / 语义向量 / 融合。仅影响本次试问预览，线上问答按 KB 配置走。 */
+const trialStrategy = ref<IntentTrialStrategy>('hybrid');
 const trialError = ref('');
 
 const openTrialDrawer = () => {
@@ -1398,6 +1409,7 @@ const runTrial = async () => {
     trialResult.value = await trialGraphIntent(
       { nodes: graphDoc.value.nodes, edges: graphDoc.value.edges },
       q,
+      trialStrategy.value,
     );
   } catch (e: any) {
     trialError.value = e?.message || t('knowledgeEditor.graphExplorer.trialFailed');
@@ -6005,6 +6017,17 @@ aside :deep(.t-select) {
 }
 
 .graph-explorer__trial { display: flex; flex-direction: column; gap: 12px; }
+.graph-explorer__trial-strategy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.graph-explorer__trial-strategy-label {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  white-space: nowrap;
+}
 .graph-explorer__trial-hint { margin: 0; color: var(--td-text-color-secondary); font-size: 12px; }
 .graph-explorer__trial-run { margin-top: 4px; }
 .graph-explorer__trial-error { color: var(--td-error-color); font-size: 12px; }

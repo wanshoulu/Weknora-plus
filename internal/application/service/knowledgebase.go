@@ -1220,6 +1220,34 @@ func (s *knowledgeBaseService) SetGraphTemplateKey(ctx context.Context, id, key 
 	return kb, nil
 }
 
+// SetGraphIntentStrategy records the intent-engine recall strategy a
+// schema-mode graph KB feeds to the GRAPH_INTENT chat stage. Unlike the
+// graph build mode this is instant and lossless — no graph store is
+// touched and the change applies to the very next question.
+func (s *knowledgeBaseService) SetGraphIntentStrategy(ctx context.Context, id, strategy string) (*types.KnowledgeBase, error) {
+	strategy = strings.TrimSpace(strategy)
+	if !types.IsValidGraphIntentStrategy(strategy) {
+		return nil, apperrors.NewBadRequestError(`graph intent strategy must be one of: off, rules, semantic, hybrid`)
+	}
+	kb, err := s.GetKnowledgeBaseByIDOnly(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if kb.Type != types.KnowledgeBaseTypeGraph {
+		return nil, apperrors.NewBadRequestError("only graph-type knowledge bases have a graph intent strategy")
+	}
+	if kb.GraphIntentStrategy == strategy {
+		return kb, nil
+	}
+	kb.GraphIntentStrategy = strategy
+	if err := s.repo.UpdateKnowledgeBase(ctx, kb); err != nil {
+		logger.ErrorWithFields(ctx, err, map[string]interface{}{"knowledge_base_id": kb.ID})
+		return nil, apperrors.NewInternalServerError("failed to persist graph intent strategy")
+	}
+	logger.Infof(ctx, "graph KB %s intent strategy set to %q", kb.ID, strategy)
+	return kb, nil
+}
+
 // ProcessKBDelete handles async knowledge base deletion task
 // This method performs heavy cleanup operations: deleting embeddings, chunks, files, and graph data
 func (s *knowledgeBaseService) ProcessKBDelete(ctx context.Context, t *asynq.Task) (err error) {

@@ -455,7 +455,11 @@ export default {
       buildButton: 'Build Graph',
       trialButton: '意圖試問',
       trialTitle: '意圖試問',
-      trialHint: '用圖譜消費引擎識別問題對應的圖譜意圖（規則模式，離線可用）',
+      trialHint: '用圖譜消費引擎識別問題對應的圖譜意圖；語義/融合檔調用 bge 向量服務（約 +1s）',
+      trialStrategy: '召回策略',
+      trialStrategyRules: '關鍵詞',
+      trialStrategySemantic: '語義',
+      trialStrategyHybrid: '融合',
       trialPlaceholder: '輸入使用者問題，如：養老金帳戶餘額',
       trialRun: '試問',
       trialIntentCount: '識別到 {n} 個意圖',
@@ -1322,7 +1326,19 @@ export default {
       switched: 'Graph building mode switched',
       rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
     },
-    graphTemplate: {
+          graphStrategy: {
+        title: '意圖識別策略',
+        description: '線上問答時圖譜意圖引擎使用的召回方式，儲存後即時生效。',
+        hybrid: '關鍵詞+向量融合（建議）',
+        semantic: '僅語義向量檢索',
+        rules: '僅關鍵詞匹配（離線）',
+        off: '關閉意圖識別',
+        hybridTip: '關鍵詞與向量分數按 7:3 融合，口語問題召回最好',
+        semanticTip: '語義泛化好但精確詞召回弱',
+        rulesTip: '完全離線、最快，口語變體召回弱',
+        offTip: '提問不再觸發圖譜意圖識別',
+      },
+graphTemplate: {
       title: '領域模板',
       description: '選擇圖譜的領域模板；未選可稍後在圖譜頁選。',
       selectPlaceholder: '請選擇領域模板',

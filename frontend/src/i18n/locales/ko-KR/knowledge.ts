@@ -453,7 +453,11 @@ export default {
       buildButton: 'Build Graph',
       trialButton: '의도 시험',
       trialTitle: '의도 시험',
-      trialHint: '그래프 소비 엔진으로 질문에 대응하는 의도를 식별 (오프라인 규칙 모드)',
+      trialHint: '그래프 소비 엔진으로 의도를 식별합니다. 시맨틱/융합은 bge 임베딩 서비스를 호출합니다(약 +1초)',
+      trialStrategy: '검색 전략',
+      trialStrategyRules: '키워드',
+      trialStrategySemantic: '시맨틱',
+      trialStrategyHybrid: '융합',
       trialPlaceholder: '사용자 질문 입력 (예: 연금 잔액)',
       trialRun: '시험',
       trialIntentCount: '{n}개 의도 인식',
@@ -1315,7 +1319,19 @@ export default {
       switched: 'Graph building mode switched',
       rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
     },
-    graphTemplate: {
+          graphStrategy: {
+        title: '의도 인식 전략',
+        description: '질의 응답 시 그래프 의도 엔진이 사용하는 검색 방식입니다. 저장 후 즉시 적용.',
+        hybrid: '키워드+벡터 융합 (권장)',
+        semantic: '시맨틱 벡터만',
+        rules: '키워드 매칭만 (오프라인)',
+        off: '끄기',
+        hybridTip: '키워드와 벡터 점수를 7:3으로 융합. 구어체 질의에 가장 좋음',
+        semanticTip: '일반화는 좋지만 정확 단어 검색은 약함',
+        rulesTip: '완전 오프라인이며 가장 빠름. 구어 변형에 약함',
+        offTip: '질의 시 그래프 의도 인식을 트리거하지 않음',
+      },
+graphTemplate: {
       title: 'Domain template',
       description: '도메인 템플릿을 선택하세요. 선택하지 않으면 그래프 페이지에서 나중에 선택할 수 있습니다.',
       selectPlaceholder: '도메인 템플릿 선택',

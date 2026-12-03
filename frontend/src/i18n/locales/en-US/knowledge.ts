@@ -1044,7 +1044,19 @@ export default {
       switched: 'Graph building mode switched',
       rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
     },
-    graphTemplate: {
+          graphStrategy: {
+        title: 'Intent strategy',
+        description: 'Recall strategy the graph intent engine uses when answering questions. Applies instantly.',
+        hybrid: 'Keyword + vector fusion (recommended)',
+        semantic: 'Semantic vectors only',
+        rules: 'Keyword matching only (offline)',
+        off: 'Disabled',
+        hybridTip: 'Fuses keyword and vector scores 7:3; best for spoken queries',
+        semanticTip: 'Good generalization, weaker exact-term recall',
+        rulesTip: 'Fully offline and fastest; weaker on spoken variants',
+        offTip: 'Questions no longer trigger graph intent recognition',
+      },
+graphTemplate: {
       title: 'Domain template',
       description: 'Pick a domain template; you can also choose one later in the Graph tab.',
       selectPlaceholder: 'Select a domain template',
@@ -1872,7 +1884,11 @@ export default {
       buildButton: 'Build Graph',
       trialButton: 'Intent Trial',
       trialTitle: 'Intent Trial',
-      trialHint: 'Identify which graph intent a question maps to (offline rule mode)',
+      trialHint: 'Recognize graph intents for the question; semantic/fusion call the bge embedding service (~+1s)',
+      trialStrategy: 'Recall',
+      trialStrategyRules: 'Keyword',
+      trialStrategySemantic: 'Semantic',
+      trialStrategyHybrid: 'Fusion',
       trialPlaceholder: 'Type a user question, e.g. pension balance',
       trialRun: 'Try',
       trialIntentCount: '{n} intents recognized',

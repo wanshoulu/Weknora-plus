@@ -1575,13 +1575,20 @@ func (s *agentService) registerTools(
 			logger.Warnf(ctx, "Dropped RAG tools %v because no RAG-capable KB is in scope", dropped)
 		}
 	}
-	// The graph tool only answers on graph-enabled bases; offering it on a
-	// scope without one produced degraded plain-search results and a tool
-	// the model kept trying. It follows the graph capability instead.
+	// The graph tools only answer on graph-enabled bases; offering them on a
+	// scope without one produced degraded plain-search results and tools the
+	// model kept trying. They follow the graph capability instead.
+	// search_graph_intent additionally works on schema-mode graph KBs whose
+	// intent strategy is enabled (the tool itself reports "disabled" per KB),
+	// so it rides the same hasGraphKB gate.
 	if !hasGraphKB {
-		if trimmed := withoutString(allowedTools, tools.ToolQueryKnowledgeGraph); len(trimmed) != len(allowedTools) {
+		trimmed := allowedTools
+		for _, t := range []string{tools.ToolQueryKnowledgeGraph, tools.ToolSearchGraphIntent} {
+			trimmed = withoutString(trimmed, t)
+		}
+		if len(trimmed) != len(allowedTools) {
 			allowedTools = trimmed
-			logger.Infof(ctx, "Dropped query_knowledge_graph because no graph-enabled KB is in scope")
+			logger.Infof(ctx, "Dropped graph tools (query_knowledge_graph, search_graph_intent) because no graph-enabled KB is in scope")
 		}
 	}
 
@@ -1625,6 +1632,8 @@ func (s *agentService) registerTools(
 			toolToRegister = tools.NewQueryKnowledgeGraphTool(s.knowledgeBaseService, config.SearchTargets).
 				WithKnowledgeScope(s.knowledgeService).
 				WithGraph(s.graphRepo, chunkRepo)
+		case tools.ToolSearchGraphIntent:
+			toolToRegister = tools.NewSearchGraphIntentTool(s.knowledgeBaseService, config.SearchTargets)
 		case tools.ToolSearchConversations:
 			// The owner is captured from the caller's identity here, not read
 			// from the model's arguments, so no prompt can redirect the search

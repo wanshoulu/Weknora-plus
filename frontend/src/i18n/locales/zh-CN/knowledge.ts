@@ -911,7 +911,19 @@ export default {
       switched: '建图方式已切换',
       rebuildQueued: '建图方式已切换，已触发 {count} 篇文档重新解析'
     },
-    graphTemplate: {
+          graphStrategy: {
+        title: '意图识别策略',
+        description: '线上问答时图谱意图引擎使用的召回方式，保存后即时生效。',
+        hybrid: '关键词+向量融合（推荐）',
+        semantic: '仅语义向量检索',
+        rules: '仅关键词匹配（离线）',
+        off: '关闭意图识别',
+        hybridTip: '关键词与向量分数按 7:3 融合，口语问题召回最好',
+        semanticTip: '语义泛化好但精确词召回弱',
+        rulesTip: '完全离线、最快，口语变体召回弱',
+        offTip: '提问不再触发图谱意图识别',
+      },
+graphTemplate: {
       title: '领域模板',
       description: '选择图谱的领域模板；未选可稍后在图谱页选。',
       selectPlaceholder: '请选择领域模板',
@@ -1251,7 +1263,11 @@ export default {
       buildButton: '构建图谱',
       trialButton: '意图试问',
       trialTitle: '意图试问',
-      trialHint: '用图谱消费引擎识别问题对应的图谱意图（规则模式，离线可用）',
+      trialHint: '用图谱消费引擎识别问题对应的图谱意图；语义/融合档调用 bge 向量服务（约 +1s）',
+      trialStrategy: '召回策略',
+      trialStrategyRules: '关键词',
+      trialStrategySemantic: '语义',
+      trialStrategyHybrid: '融合',
       trialPlaceholder: '输入用户问题，如：养老金账户余额',
       trialRun: '试问',
       trialIntentCount: '识别到 {n} 个意图',

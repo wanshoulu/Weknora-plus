@@ -1029,6 +1029,57 @@ func (h *KnowledgeBaseHandler) UpdateGraphBuildMode(c *gin.Context) {
 	})
 }
 
+// UpdateGraphIntentStrategy sets the intent-engine recall strategy a
+// schema-mode graph KB feeds to the GRAPH_INTENT chat stage.
+//
+//	@Summary      Set the graph intent recall strategy of a graph knowledge base
+//	@Description  graph KBs only. Instant and lossless: "off" skips intent
+//	@Description  recognition; "rules" / "semantic" / "hybrid" pick the recall path.
+//	@Tags         KnowledgeBases
+//	@Accept       json
+//	@Produce      json
+//	@Param        id   path  string true "Knowledge base ID"
+//	@Param        body body  object true `{"strategy":"hybrid"}`
+//	@Success      200  {object} Response
+//	@Failure      400  {object} Response "not a graph KB / bad strategy"
+//	@Failure      403  {object} Response "no permission"
+//	@Router       /knowledge-bases/{id}/graph-intent-strategy [put]
+func (h *KnowledgeBaseHandler) UpdateGraphIntentStrategy(c *gin.Context) {
+	ctx := c.Request.Context()
+	currentKB, id, _, permission, err := h.validateAndGetKnowledgeBase(c)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	_ = currentKB
+	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+		c.Error(apperrors.NewForbiddenError("No permission to update the knowledge base"))
+		return
+	}
+	var req struct {
+		Strategy string `json:"strategy"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid request parameters").WithDetails(err.Error()))
+		return
+	}
+	kb, err := h.service.SetGraphIntentStrategy(ctx, id, req.Strategy)
+	if err != nil {
+		if appErr, ok := apperrors.IsAppError(err); ok {
+			_ = c.Error(appErr)
+			return
+		}
+		logger.ErrorWithFields(ctx, err, nil)
+		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
+		return
+	}
+	callerTenantID := c.GetUint64(types.TenantIDContextKey.String())
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    buildKBResponse(kb, h.resolveKBStoreView(ctx, kb, callerTenantID), nil),
+	})
+}
+
 // PatchKnowledgeBaseRequest changes the settings it carries. A field left
 // out stays as it is, including fields inside chunking, indexing and models.
 type PatchKnowledgeBaseRequest struct {

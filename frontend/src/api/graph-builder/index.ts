@@ -347,14 +347,17 @@ export interface IntentTrialResult {
   stages?: Record<string, string>;
 }
 
-/** 用图谱消费引擎识别用户问题的意图。规则模式离线可用，无需 LLM key。 */
+export type IntentTrialStrategy = "rules" | "semantic" | "hybrid";
+
+/** 用图谱消费引擎识别用户问题的意图。rules 档离线可用；semantic/hybrid 走 bge 向量（约 +1s）。 */
 export async function trialGraphIntent(
   graph: Pick<GraphDocument, "nodes" | "edges">,
   query: string,
+  strategy: IntentTrialStrategy = "hybrid",
 ): Promise<IntentTrialResult> {
   const res = await post<{ success?: boolean; data?: IntentTrialResult }>(
     "/api/intent-trial/trial",
-    { graph: { nodes: graph.nodes, edges: graph.edges }, query, policy: { strategy: "rules", topK: 5 } },
+    { graph: { nodes: graph.nodes, edges: graph.edges }, query, policy: { strategy, topK: 5 } },
     { timeout: 30000 },
   );
   const data = res?.data;

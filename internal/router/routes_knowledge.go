@@ -250,6 +250,10 @@ func RegisterKnowledgeBaseRoutes(r *gin.RouterGroup, handler *handler.KnowledgeB
 	// 切换会清空两侧图谱数据，需前端二次确认后调用，随后由前端调用 rebuild-index 重建。
 	kbManagement.PUT("/:id/graph-build-mode", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"),
 		handler.UpdateGraphBuildMode)
+	// 图谱意图识别召回策略（off | rules | semantic | hybrid）— 即时生效无破坏，
+	// 下一次提问即按新策略走 GRAPH_INTENT 阶段；off 为显式关闭意图识别。
+	kbManagement.PUT("/:id/graph-intent-strategy", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"),
+		handler.UpdateGraphIntentStrategy)
 		kbManagement.PATCH("/:id", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.PatchKnowledgeBase)
 		// 立即重新生成知识库 AI 描述 — 与更新知识库同档鉴权；同步执行一次小模型调用。
 		kbManagement.POST("/:id/profile/generate", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"),

@@ -135,6 +135,11 @@ func (p *PluginGraphIntent) OnEvent(ctx context.Context,
 			// belong to this engine.
 			continue
 		}
+		if kb.GraphIntentStrategy == types.GraphIntentStrategyOff {
+			// Explicit opt-out: the KB admin disabled intent recognition.
+			logger.Debugf(ctx, "[GraphIntent] kb=%s strategy=off, skipped", kb.ID)
+			continue
+		}
 		hit, ok := p.trialKB(ctx, kb, query)
 		if ok {
 			payloads = append(payloads, hit)
@@ -160,9 +165,11 @@ func (p *PluginGraphIntent) trialKB(ctx context.Context,
 		logger.Warnf(ctx, "[GraphIntent] load graph KB %s: %v", kb.ID, err)
 		return types.GraphIntentHit{}, false
 	}
-	res, err := p.trial(ctx, graph, query)
+	// Empty / unknown values fall back to the full fusion engine.
+		strategy := kb.EffectiveGraphIntentStrategy()
+		res, err := p.trial(ctx, graph, query, strategy)
 	if err != nil {
-		logger.Warnf(ctx, "[GraphIntent] trial KB %s: %v", kb.ID, err)
+		logger.Warnf(ctx, "[GraphIntent] trial KB %s (strategy %s): %v", kb.ID, strategy, err)
 		return types.GraphIntentHit{}, false
 	}
 
@@ -284,12 +291,13 @@ func gbFoldID(kbID string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// trial calls the intent-engine sidecar.
-func (p *PluginGraphIntent) trial(ctx context.Context, graph map[string]any, query string) (*intentTrialResult, error) {
+// trial calls the intent-engine sidecar. strategy is the KB's graph intent
+// recall policy ("rules" / "semantic" / "hybrid"); "off" never reaches here.
+func (p *PluginGraphIntent) trial(ctx context.Context, graph map[string]any, query, strategy string) (*intentTrialResult, error) {
 	body := map[string]any{
 		"graph":  graph,
 		"query":  query,
-		"policy": map[string]any{"strategy": "rules", "topK": 5},
+		"policy": map[string]any{"strategy": strategy, "topK": 5},
 	}
 	buf, err := json.Marshal(body)
 	if err != nil {

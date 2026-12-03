@@ -79,6 +79,18 @@
                 <p v-if="editorMode === 'edit'" class="form-tip">{{ $t('knowledgeEditor.graphTemplate.lockedTip') }}</p>
                 <p v-if="!graphTemplates.length" class="form-tip">{{ $t('knowledgeEditor.graphTemplate.loadFailed') }}</p>
               </div>
+              <!-- 意图识别召回策略：线上问答时 GRAPH_INTENT 阶段喂给意图引擎的召回档位，即时生效 -->
+              <div class="form-item kb-graph-strategy">
+                <label class="form-label">{{ $t('knowledgeEditor.graphStrategy.title') }}</label>
+                <p class="form-tip">{{ $t('knowledgeEditor.graphStrategy.description') }}</p>
+                <t-radio-group v-model="formData.graphIntentStrategy">
+                  <t-radio-button value="hybrid">{{ $t('knowledgeEditor.graphStrategy.hybrid') }}</t-radio-button>
+                  <t-radio-button value="semantic">{{ $t('knowledgeEditor.graphStrategy.semantic') }}</t-radio-button>
+                  <t-radio-button value="rules">{{ $t('knowledgeEditor.graphStrategy.rules') }}</t-radio-button>
+                  <t-radio-button value="off">{{ $t('knowledgeEditor.graphStrategy.off') }}</t-radio-button>
+                </t-radio-group>
+                <p class="form-tip">{{ $t('knowledgeEditor.graphStrategy.' + formData.graphIntentStrategy + 'Tip') }}</p>
+              </div>
               <p v-if="editorMode === 'edit' && formData.graphBuildMode !== initialGraphBuildMode" class="locked-tip">
                 <t-icon name="warning-circle" class="locked-tip-icon" />
                 <span>{{ $t('knowledgeEditor.graphMode.switchWarning') }}</span>
@@ -1042,6 +1054,7 @@ const initFormData = (type: 'document' | 'faq' | 'graph' = 'document') => {
     // 建图方式（仅 graph 类型）：schema=模板建图（默认），native=通用自动建图
     graphBuildMode: 'schema' as 'schema' | 'native',
     graphTemplateKey: '',
+    graphIntentStrategy: 'hybrid' as 'off' | 'rules' | 'semantic' | 'hybrid',
     name: '',
     description: '',
     faqConfig: {
@@ -1211,6 +1224,7 @@ const loadKBData = async (
       // graph 库的建图方式：后端空值视为 schema
       graphBuildMode: (kb as any).graph_build_mode === 'native' ? 'native' : 'schema',
       graphTemplateKey: (kb as any).graph_template_key || '',
+      graphIntentStrategy: (kb as any).graph_intent_strategy || 'hybrid',
       name: kb.name || '',
       description: kb.description || '',
       faqConfig: {
@@ -1701,7 +1715,7 @@ const buildSubmitData = () => {
     description: formData.value.description,
     type: formData.value.type,
     // 建图方式（仅 graph 类型；创建时随 body 提交，后端空值当 schema）
-    ...(formData.value.type === 'graph' ? { graph_build_mode: formData.value.graphBuildMode, graph_template_key: formData.value.graphTemplateKey || '' } : {}),
+    ...(formData.value.type === 'graph' ? { graph_build_mode: formData.value.graphBuildMode, graph_template_key: formData.value.graphTemplateKey || '', graph_intent_strategy: formData.value.graphIntentStrategy } : {}),
     chunking_config: {
       chunk_size: formData.value.chunkingConfig.chunkSize,
       chunk_overlap: formData.value.chunkingConfig.chunkOverlap,

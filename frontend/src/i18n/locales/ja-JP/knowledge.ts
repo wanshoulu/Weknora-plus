@@ -453,7 +453,11 @@ export default {
       buildButton: 'Build Graph',
       trialButton: '意図トライアル',
       trialTitle: '意図トライアル',
-      trialHint: 'グラフ消费エンジンで質問に対応する意図を識別（ルールモード・オフライン）',
+      trialHint: 'グラフ消費エンジンで意図を識別。セマンティック/融合は bge 埋め込みサービスを呼び出します（約 +1 秒）',
+      trialStrategy: '検索方式',
+      trialStrategyRules: 'キーワード',
+      trialStrategySemantic: 'セマンティック',
+      trialStrategyHybrid: '融合',
       trialPlaceholder: 'ユーザー質問を入力（例：年金残高）',
       trialRun: '試す',
       trialIntentCount: '{n} 件の意図を識別',
@@ -1315,7 +1319,19 @@ export default {
       switched: 'Graph building mode switched',
       rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
     },
-    graphTemplate: {
+          graphStrategy: {
+        title: '意図認識戦略',
+        description: '質問応答時にグラフ意図エンジンが使用する検索方式。保存後すぐに有効。',
+        hybrid: 'キーワード+ベクトル融合（推奨）',
+        semantic: 'セマンティックベクトルのみ',
+        rules: 'キーワード一致のみ（オフライン）',
+        off: '無効',
+        hybridTip: 'キーワードとベクトルのスコアを 7:3 で融合。口語的な質問に最適',
+        semanticTip: '汎化は得意だが完全一致は弱い',
+        rulesTip: '完全オフラインで最速。口語変体に弱い',
+        offTip: '質問でグラフ意図認識を起こさない',
+      },
+graphTemplate: {
       title: 'Domain template',
       description: 'ドメインテンプレートを選択。未選択ならグラフ画面で後から選べます。',
       selectPlaceholder: 'ドメインテンプレートを選択',

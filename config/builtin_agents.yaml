@@ -3,6 +3,53 @@
 # The "default" locale is used as fallback when the user's language is not found.
 
 builtin_agents:
+  - id: "builtin-graph-intent-qa"
+    avatar: "🧠"
+    is_builtin: true
+    i18n:
+      default:
+        name: "Graph Intent Q&A"
+        description: "Multi-path intent recall and adjudication over graph knowledge bases: keyword, vector and fused scoring recognize the business intent behind a question"
+      zh-CN:
+        name: "图谱意图问答"
+        description: "图谱知识库的多路召回与裁决问答：关键词、向量、融合三路召回识别问题背后的业务意图，图文库无需文档即可应答"
+      zh-TW:
+        name: "圖譜意圖問答"
+        description: "圖譜知識庫的多路召回與裁決問答：關鍵詞、向量、融合三路召回識別問題背後的業務意圖"
+      ja-JP:
+        name: "グラフ意図Q&A"
+        description: "グラフナレッジベースに対する多経路意図検索と判定：キーワード・ベクトル・融合で業務意図を識別"
+      ko-KR:
+        name: "그래프 의도 Q&A"
+        description: "그래프 지식 베이스 대상 다중 경로 의도 검색 및 판정: 키워드, 벡터, 융합으로 업무 의도를 식별"
+    config:
+      agent_mode: "quick-answer"
+      system_prompt_id: "default_kb"
+      context_template_id: "default_context"
+      temperature: 0.5
+      max_completion_tokens: 0
+      web_search_enabled: false
+      web_search_max_results: 0
+      multi_turn_enabled: true
+      history_turns: 5
+      kb_selection_mode: "all"
+      retrieve_kb_only_when_mentioned: false
+      faq_priority_enabled: false
+      embedding_top_k: 10
+      keyword_threshold: 0.3
+      vector_threshold: 0.5
+      rerank_top_k: 10
+      rerank_threshold: 0.3
+      enable_query_expansion: true
+      enable_rewrite: true
+      fallback_strategy: "model"
+      allowed_tools:
+        - "search_graph_intent"
+        - "search_knowledge"
+        - "read_document"
+        - "list_documents"
+        - "ask_user"
+
   - id: "builtin-quick-answer"
     avatar: ""
     is_builtin: true

@@ -96,6 +96,12 @@ type KnowledgeBaseService interface {
 	//   - Possible errors (not found, non-graph KB, bad mode, cleanup failure)
 	SwitchGraphBuildMode(ctx context.Context, id, mode string) (*types.KnowledgeBase, error)
 
+	// SetGraphIntentStrategy records the intent-engine recall strategy a
+	// schema-mode graph KB feeds to the GRAPH_INTENT chat stage ("off",
+	// "rules", "semantic" or "hybrid"). Instant and lossless: no graph
+	// data is touched, the next question picks it up.
+	SetGraphIntentStrategy(ctx context.Context, id, strategy string) (*types.KnowledgeBase, error)
+
 	// SetGraphTemplateKey records the graph-builder schema template key a
 	// schema-mode graph KB registers its asset with. Callers should only
 	// invoke it while no graph-builder asset exists yet; afterwards the

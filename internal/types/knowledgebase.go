@@ -139,6 +139,12 @@ type KnowledgeBase struct {
 	// empty keeps the default intent template for backward compatibility.
 	// Non-graph KBs keep it empty.
 	GraphTemplateKey string `yaml:"graph_template_key" json:"graph_template_key" gorm:"column:graph_template_key;type:varchar(64)"`
+	// GraphIntentStrategy selects the recall strategy the GRAPH_INTENT chat
+	// pipeline stage feeds to the intent-engine sidecar for this KB:
+	// "off" skips the stage entirely; "rules" / "semantic" / "hybrid" pick
+	// the recall path. Empty counts as "hybrid" (keyword+vector fusion), so
+	// rows written before the field existed keep the full engine.
+	GraphIntentStrategy string `yaml:"graph_intent_strategy" json:"graph_intent_strategy" gorm:"column:graph_intent_strategy;type:varchar(16)"`
 	// IsPinned and PinnedAt are computed per-caller from user_kb_pins
 	// (see migration 000050). They used to be stored on the row itself,
 	// which made pinning a workspace-wide ordering decision gated behind
@@ -950,9 +956,13 @@ func (kb *KnowledgeBase) EnsureDefaults() {
 		if kb.GraphBuildMode == "" {
 			kb.GraphBuildMode = GraphBuildModeSchema
 		}
+		if kb.GraphIntentStrategy == "" {
+			kb.GraphIntentStrategy = GraphIntentStrategyHybrid
+		}
 	} else {
 		kb.GraphBuildMode = ""
 		kb.GraphTemplateKey = ""
+		kb.GraphIntentStrategy = ""
 	}
 }
 
@@ -965,6 +975,42 @@ const (
 	// and native entity-graph browsing; graph-builder features are disabled.
 	GraphBuildModeNative = "native"
 )
+
+// Graph intent recall strategies for schema-mode graph knowledge bases.
+const (
+	// GraphIntentStrategyOff disables the GRAPH_INTENT stage for this KB.
+	GraphIntentStrategyOff = "off"
+	// GraphIntentStrategyRules uses keyword-only recall (offline, no models).
+	GraphIntentStrategyRules = "rules"
+	// GraphIntentStrategySemantic uses embedding-vector recall only.
+	GraphIntentStrategySemantic = "semantic"
+	// GraphIntentStrategyHybrid fuses keyword and vector scores (default).
+	GraphIntentStrategyHybrid = "hybrid"
+)
+
+// graphIntentStrategies is the closed set accepted by the KB API and
+// understood by the intent-engine sidecar policy.
+var graphIntentStrategies = map[string]bool{
+	GraphIntentStrategyOff:      true,
+	GraphIntentStrategyRules:    true,
+	GraphIntentStrategySemantic: true,
+	GraphIntentStrategyHybrid:   true,
+}
+
+// IsValidGraphIntentStrategy reports whether s is an accepted strategy value.
+func IsValidGraphIntentStrategy(s string) bool {
+	return graphIntentStrategies[s]
+}
+
+// EffectiveGraphIntentStrategy returns the recall strategy the GRAPH_INTENT
+// stage should use for this KB. Empty or unknown values count as "hybrid"
+// so rows written before the field existed keep the full fusion engine.
+func (kb *KnowledgeBase) EffectiveGraphIntentStrategy() string {
+	if kb == nil || !graphIntentStrategies[kb.GraphIntentStrategy] {
+		return GraphIntentStrategyHybrid
+	}
+	return kb.GraphIntentStrategy
+}
 
 // DefaultGraphTemplateKey is the graph-builder template library key used when
 // a schema-mode graph KB has not picked a template ("template.intent.v4" =

@@ -22,6 +22,9 @@ const (
 	BuiltinDataAnalystID = "builtin-data-analyst"
 	// BuiltinKnowledgeGraphExpertID is the ID for the built-in knowledge graph expert agent
 	BuiltinKnowledgeGraphExpertID = "builtin-knowledge-graph-expert"
+	// BuiltinGraphIntentQAID is the ID for the built-in graph intent Q&A agent:
+	// multi-path intent recall + adjudication over schema-mode graph KBs.
+	BuiltinGraphIntentQAID = "builtin-graph-intent-qa"
 	// BuiltinDocumentAssistantID is the ID for the built-in document assistant agent
 	BuiltinDocumentAssistantID = "builtin-document-assistant"
 	// BuiltinWikiResearcherID is the ID for the built-in wiki researcher agent
@@ -713,6 +716,7 @@ var builtinAgentIDsOrdered = []string{
 	BuiltinDeepResearcherID,
 	BuiltinDataAnalystID,
 	BuiltinKnowledgeGraphExpertID,
+	BuiltinGraphIntentQAID,
 	BuiltinDocumentAssistantID,
 }
 

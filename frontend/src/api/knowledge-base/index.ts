@@ -328,6 +328,8 @@ export function createKnowledgeBase(data: {
   // 图谱类型 KB 的建图方式：schema=模板建图（默认），native=通用自动建图。
   // 创建时直接随 body 提交（后端 types.KnowledgeBase 直接绑定），空值当 schema。
   graph_build_mode?: 'schema' | 'native';
+  // 图谱意图识别召回策略：off=关闭；rules=关键词；semantic=向量；hybrid=融合（默认）。
+  graph_intent_strategy?: 'off' | 'rules' | 'semantic' | 'hybrid';
   chunking_config?: any;
   image_processing_config?: ImageProcessingConfig;
   embedding_model_id?: string;
@@ -467,6 +469,14 @@ export function rebuildKBIndex(kbId: string) {
 /** 切换建图方式。后端会清空 Neo4j 原生图与 graph-builder 图并返回更新后的完整 KB。 */
 export function switchGraphBuildMode(kbId: string, mode: 'schema' | 'native') {
   return put(`/api/v1/knowledge-bases/${kbId}/graph-build-mode`, { mode });
+}
+
+/**
+ * 图谱意图识别召回策略（off | rules | semantic | hybrid）。
+ * 与建图方式不同：即时生效、无破坏，下一次提问即按新策略走 GRAPH_INTENT 阶段。
+ */
+export function setGraphIntentStrategy(kbId: string, strategy: 'off' | 'rules' | 'semantic' | 'hybrid') {
+  return put(`/api/v1/knowledge-bases/${kbId}/graph-intent-strategy`, { strategy });
 }
 
 /** 原生实体图节点（native 模式）。attributes[0] 可作为类型分色依据。 */

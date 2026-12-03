@@ -453,7 +453,11 @@ export default {
       buildButton: 'Build Graph',
       trialButton: 'Проверка намерений',
       trialTitle: 'Проверка намерений',
-      trialHint: 'Определить намерение вопроса через движок графа (автономный режим)',
+      trialHint: 'Распознавание интентов графа; семантика/слияние вызывают сервис bge-эмбеддингов (~+1 с)',
+      trialStrategy: 'Стратегия',
+      trialStrategyRules: 'Ключ. слова',
+      trialStrategySemantic: 'Семантика',
+      trialStrategyHybrid: 'Слияние',
       trialPlaceholder: 'Введите вопрос, напр. остаток пенсии',
       trialRun: 'Проверить',
       trialIntentCount: 'Распознано намерений: {n}',
@@ -1315,7 +1319,19 @@ export default {
       switched: 'Graph building mode switched',
       rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
     },
-    graphTemplate: {
+          graphStrategy: {
+        title: 'Стратегия интентов',
+        description: 'Стратегия поиска, которую движок интентов использует при ответах. Применяется сразу.',
+        hybrid: 'Слияние ключевых слов и векторов (рекомендуется)',
+        semantic: 'Только семантические векторы',
+        rules: 'Только ключевые слова (офлайн)',
+        off: 'Отключено',
+        hybridTip: 'Слияние оценок ключевых слов и векторов 7:3; лучше для разговорных запросов',
+        semanticTip: 'Хорошее обобщение, слабее точный поиск',
+        rulesTip: 'Полностью офлайн и быстрее всех; слабее на разговорных вариантах',
+        offTip: 'Вопросы больше не запускают распознавание интентов',
+      },
+graphTemplate: {
       title: 'Domain template',
       description: 'Выберите шаблон предметной области; его можно выбрать позже на странице графа.',
       selectPlaceholder: 'Выберите шаблон предметной области',
