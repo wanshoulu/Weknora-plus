@@ -68,13 +68,38 @@ type intentTrialCandidate struct {
 	// Per-path scores and the evidence lines the engine attached. Keeping them
 	// lets the timeline show what each recall path contributed to this
 	// candidate instead of only the blended score.
-	LocalScore    int      `json:"localScore"`
-	SemanticScore int      `json:"semanticScore"`
+	LocalScore int `json:"localScore"`
+	// A pointer, because null and 0 mean different things: null is "the
+	// semantic path never scored this candidate" (rules-only strategy), 0 is a
+	// real similarity of zero. Decoding null into a plain int silently turned
+	// every unscored candidate into a zero-similarity one on the way out.
+	SemanticScore *int     `json:"semanticScore"`
 	Evidence      []string `json:"evidence"`
 	// The engine emits these on every candidate; carrying them lets the timeline
 	// say what a candidate is about instead of only its blended score.
 	BusinessObject string `json:"businessObject"`
 	Domain         string `json:"domain"`
+	// Confusable neighbours the graph-reasoning stage attached, ordered with the
+	// annotated ones first. Empty when the graph does not link this intent to
+	// anything; absent (nil) when the stage was skipped or degraded.
+	Confusable []intentTrialConfusable `json:"confusable"`
+}
+
+// intentTrialConfusable is one graph-annotated confusable neighbour. Note is
+// the distinction rule written by the graph author, and may be empty when the
+// edge carries no annotation.
+type intentTrialConfusable struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Note string `json:"note"`
+}
+
+// intentTrialGraphBasis is an annotated rule the verdict was based on. The
+// clarification text already quotes it; this is the machine-readable form so
+// the timeline can cite its source.
+type intentTrialGraphBasis struct {
+	Name string `json:"name"`
+	Note string `json:"note"`
 }
 
 // intentTrialSegment mirrors one query segment with its candidates.
@@ -105,6 +130,9 @@ type intentTrialSegment struct {
 	// Nil when no judge ran (rules-only strategy, model off, or a degraded call),
 	// so the timeline can say the verdict came from scores alone.
 	Judgment *intentTrialJudgment `json:"judgment"`
+	// The graph annotations the verdict drew on. Empty (not nil) for matched and
+	// no_match verdicts, which by construction cite no graph rule.
+	GraphBasis []intentTrialGraphBasis `json:"graphBasis"`
 }
 
 // intentTrialPolicy echoes the thresholds the verdict was decided against, so
@@ -118,12 +146,101 @@ type intentTrialPolicy struct {
 }
 
 // intentTrialStats counts what each recall path actually moved on.
+//
+// The flat counters are what the prompt stage and the older timeline rows read.
+// The nested blocks are per-path detail, and each is a pointer because nil means
+// "this path never ran" (skipped or degraded), which is a different statement
+// from an all-zero block that ran and found nothing.
 type intentTrialStats struct {
 	ScoredCandidates int `json:"scoredCandidates"`
 	LocalHits        int `json:"localHits"`
 	SemanticPool     int `json:"semanticPool"`
 	Shortlisted      int `json:"shortlisted"`
 	Judged           int `json:"judged"`
+
+	Local    *intentTrialStatsLocal    `json:"local"`
+	Graph    *intentTrialStatsGraph    `json:"graph"`
+	Semantic *intentTrialStatsSemantic `json:"semantic"`
+	Model    *intentTrialStatsModel    `json:"model"`
+}
+
+// intentTrialStatsLocal is what the literal path matched, as opposed to how
+// many of the ~1800 intents it scored. The slices are bounded samples
+// (LOCAL_SAMPLE_MAX in the engine), not dumps.
+type intentTrialStatsLocal struct {
+	ExactExpressions  int      `json:"exactExpressions"`
+	NearExpressions   int      `json:"nearExpressions"`
+	ObjectHits        int      `json:"objectHits"`
+	PartialObjectHits int      `json:"partialObjectHits"`
+	NegativeHits      int      `json:"negativeHits"`
+	ActionMismatches  int      `json:"actionMismatches"`
+	QualifierGaps     int      `json:"qualifierGaps"`
+	Expressions       []string `json:"expressions"`
+	Objects           []string `json:"objects"`
+	Negatives         []string `json:"negatives"`
+	Actions           []string `json:"actions"`
+	Topics            []string `json:"topics"`
+}
+
+// intentTrialStatsGraph is what the graph-reasoning stage walked and attached.
+// Confusable pairs are the reasoning input; equivalent (same_as) pairs are
+// counted but never used, and ContradictoryPairs is how many pairs the graph
+// labels both ways at once -- a data defect the stage reports instead of
+// resolving by guesswork.
+type intentTrialStatsGraph struct {
+	EdgesScanned         int `json:"edgesScanned"`
+	HierarchyEdges       int `json:"hierarchyEdges"`
+	ConfusableUsable     int `json:"confusableUsable"`
+	ConfusableDangling   int `json:"confusableDangling"`
+	EquivalentUsable     int `json:"equivalentUsable"`
+	EquivalentDangling   int `json:"equivalentDangling"`
+	ContradictoryPairs   int `json:"contradictoryPairs"`
+	AnnotatedNeighbors   int `json:"annotatedNeighbors"`
+	IntentsWithNeighbors int `json:"intentsWithNeighbors"`
+	// How many shortlisted candidates ended up carrying confusable neighbours.
+	AnnotatedCandidates int `json:"annotatedCandidates"`
+}
+
+// intentTrialStatsSemantic is what the vector path cost and what it moved.
+// Caps count only candidates whose score was actually lowered by a cap, so the
+// number means something instead of restating a flag.
+type intentTrialStatsSemantic struct {
+	Pool             int                      `json:"pool"`
+	Embedded         int                      `json:"embedded"`
+	SemanticMax      int                      `json:"semanticMax"`
+	SemanticMean     int                      `json:"semanticMean"`
+	SemanticEvidence int                      `json:"semanticEvidence"`
+	RankChanges      int                      `json:"rankChanges"`
+	Caps             *intentTrialSemanticCaps `json:"caps"`
+	TopSemantic      []intentTrialSemanticTop `json:"topSemantic"`
+}
+
+type intentTrialSemanticCaps struct {
+	ActionMismatch int `json:"actionMismatch"`
+	Negative       int `json:"negative"`
+	QualifierGap   int `json:"qualifierGap"`
+}
+
+type intentTrialSemanticTop struct {
+	Name          string `json:"name"`
+	SemanticScore int    `json:"semanticScore"`
+	LocalScore    int    `json:"localScore"`
+	Score         int    `json:"score"`
+}
+
+// intentTrialStatsModel is which candidates the judge actually saw and what it
+// returned. Submitted is recorded before the call, so it survives a failure and
+// shows what was sent when the verdict could not be produced.
+type intentTrialStatsModel struct {
+	Submitted []intentTrialModelSubmitted `json:"submitted"`
+	// Omitted when the judge never answered.
+	Judged   *int   `json:"judged"`
+	Degraded string `json:"degraded"`
+}
+
+type intentTrialModelSubmitted struct {
+	Name  string `json:"name"`
+	Score int    `json:"score"`
 }
 
 // intentTrialResult is the trimmed view of the sidecar response.

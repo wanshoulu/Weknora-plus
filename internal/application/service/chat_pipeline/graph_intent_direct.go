@@ -172,6 +172,10 @@ func (p *PluginGraphIntentDirect) endTrialProgress(ctx context.Context,
 			data["clarification"] = seg.Clarification
 			data["selected_id"] = seg.SelectedID
 			data["candidates"] = seg.Candidates
+			// The graph annotations the clarification was built from. The
+			// clarification text already quotes them; this is the structured
+			// form so the timeline can cite the source intent and rule.
+			data["graph_basis"] = seg.GraphBasis
 			// Raw judge output, nil when no judge ran. Without it the timeline can
 			// only show the folded reason, not which candidate the model picked.
 			data["judgment"] = seg.Judgment

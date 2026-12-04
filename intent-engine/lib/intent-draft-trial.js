@@ -12,6 +12,18 @@ const { API_ROUTES } = require('./api-keys');
 const EMBEDDING_MODEL = 'text-embedding-v4';
 const DEFAULT_POLICY = Object.freeze({ strategy: 'hybrid', model: 'auto', topK: 5, matchThreshold: 55, clarifyThreshold: 40, ambiguityMargin: 9 });
 const embeddingCache = new Map();
+// Graph relations that carry meaning beyond the hierarchy. has_child only
+// restates the tree the nodes already encode, so it is counted, never walked.
+const GRAPH_CONFUSABLE = 'confusable_with';
+const GRAPH_EQUIVALENT = 'same_as';
+// The annotated distinction rules run long (avg ~125 chars, max 256 in the
+// live CCB graph); a clarification quoting one whole rule would bury the
+// question under it.
+const GRAPH_NOTE_MAX = 140;
+const GRAPH_NEIGHBOR_MAX = 3;
+// How many literal matches each kind is allowed to name. Samples, not dumps:
+// the literal path scores every one of ~1800 intents per segment.
+const LOCAL_SAMPLE_MAX = 6;
 const ACTION_WORDS = {
   CANCEL: /取消|撤销|解除|解约|关闭|停用|注销/,
   CHANGE: /修改|调整|变更|更换|设置|调高|调低/,
@@ -123,7 +135,11 @@ function localRecall(document, query, transfer) {
       objectHit = object;
     }
     const partialObject = !objectHit && object && dice(query, object) >= 0.25;
-    const negative = [...strings(p.scope_out), ...strings(p.negative_view)].some((term) => normalize(term).length >= 3 && q.includes(normalize(term)));
+    // Which exclusion terms actually fired. Kept as a list rather than a
+    // boolean so the consumer can name the boundary the query crossed; the
+    // .some() semantics the scoring below depends on are unchanged.
+    const negativeTerms = [...strings(p.scope_out), ...strings(p.negative_view)].filter((term) => normalize(term).length >= 3 && q.includes(normalize(term)));
+    const negative = negativeTerms.length > 0;
     const evidence = [];
     let raw = 0;
     if (expression.exact) { raw += 0.56; evidence.push(`表达精确命中：${expression.expression}`); }
@@ -140,7 +156,10 @@ function localRecall(document, query, transfer) {
     }
     const actionMismatch = !!(action && type && type !== action && !(action === 'ASK' && type === 'HELP') && !(action === 'DO' && type === 'TRANSFER'));
     if (action) { raw += actionMismatch ? -0.28 : 0.27; evidence.push(actionMismatch ? `动作不符：${action}/${type}` : `动作一致：${type}`); }
-    if (negative) { raw -= 0.32; evidence.push('命中排除边界'); }
+    if (negative) {
+      raw -= 0.32;
+      evidence.push(`命中排除边界：${negativeTerms.slice(0, 2).join('、')}`);
+    }
     // Ported from intent-evaluator-v2.js: penalize distractor intents when query is a transfer execution
     if (transfer && !isTransferIntent) {
       const candidateText = normalize(name + object + strings(p.utterance_view).join(''));
@@ -161,6 +180,14 @@ function localRecall(document, query, transfer) {
       id: node.id, name, domain: string(p.domain), intentType: type, businessObject: object,
       score: Math.max(0, Math.min(100, Math.round(raw * 100))), localScore: Math.max(0, Math.min(100, Math.round(raw * 100))),
       semanticScore: null, evidence, actionMismatch, negative, qualifierGap,
+      // Which literal signals actually fired on this node. They are folded
+      // into `raw` above, so without them the path can only report a count.
+      expressionExact: !!expression.exact,
+      nearExpression: !expression.exact && expression.score >= 0.36,
+      expressionText: expression.exact || expression.score >= 0.36 ? string(expression.expression) : '',
+      negativeTerms,
+      objectHitText: objectHit ? string(objectHit) : '',
+      partialObject: !!partialObject,
       fulfillmentKind: delivery.kind, fulfillmentRef: delivery.ref, fulfillmentPreview: delivery.preview, mock: delivery.mock,
       clarificationPrompt: string(p.clarification_prompt),
       handoffIssue: type === 'QUERY' && delivery.kind === 'answer' ? '查询意图交付为静态答案；实时数据应接查询能力。' : '',
@@ -271,24 +298,306 @@ async function semanticRecall(query, candidates, embed = embedTexts) {
     : candidates;
   const texts = [query, ...pool.map((c) => c.semanticText)];
   const vectors = await embed(texts);
+  const caps = { actionMismatch: 0, negative: 0, qualifierGap: 0 };
+  let semanticEvidence = 0;
+  let semanticSum = 0;
+  let semanticMax = 0;
   pool.forEach((c, index) => {
     const similarity = cosine(vectors[0], vectors[index + 1]);
     c.semanticScore = Math.max(0, Math.min(100, Math.round(similarity * 100)));
-    c.score = Math.max(c.localScore, Math.round(c.semanticScore * 0.7 + c.localScore * 0.3));
-    if (c.actionMismatch) c.score = Math.min(c.score, 39);
-    if (c.negative) c.score = Math.min(c.score, 24);
+    semanticSum += c.semanticScore;
+    if (c.semanticScore > semanticMax) semanticMax = c.semanticScore;
+    // Same cap order and same thresholds as before; a cap is only counted when
+    // it actually lowered this candidate's score, which is what makes the
+    // number mean something instead of restating a flag.
+    let score = Math.max(c.localScore, Math.round(c.semanticScore * 0.7 + c.localScore * 0.3));
+    if (c.actionMismatch) {
+      const capped = Math.min(score, 39);
+      if (capped < score) { caps.actionMismatch += 1; score = capped; }
+    }
+    if (c.negative) {
+      const capped = Math.min(score, 24);
+      if (capped < score) { caps.negative += 1; score = capped; }
+    }
     // 业务限定词封顶只在语义证据不足时生效：semanticScore>=70 说明深层语义已对齐，
     // 豁免字面封顶（避免语义正确的结果被字面未覆盖压死）
-    if (c.qualifierGap && c.semanticScore < 70) c.score = Math.min(c.score, 39);
-    if (c.semanticScore >= 65) c.evidence.push(`语义相近：${c.semanticScore} 分`);
+    if (c.qualifierGap && c.semanticScore < 70) {
+      const capped = Math.min(score, 39);
+      if (capped < score) { caps.qualifierGap += 1; score = capped; }
+    }
+    c.score = score;
+    if (c.semanticScore >= 65) {
+      c.evidence.push(`语义相近：${c.semanticScore} 分`);
+      semanticEvidence += 1;
+    }
   });
+
+  // How much the semantic layer actually reordered the literal ranking: the
+  // fusion is only worth its embedding cost if it moves something. Both orders
+  // use the post-cap score, since that is what the verdict is decided on.
+  const idTie = (a, b) => a.id.localeCompare(b.id);
+  const byLocal = [...pool].sort((a, b) => b.localScore - a.localScore || idTie(a, b));
+  const byBlended = [...pool].sort((a, b) => b.score - a.score || idTie(a, b));
+  let rankChanges = 0;
+  const compared = Math.min(byLocal.length, 10);
+  for (let i = 0; i < compared; i++) {
+    if (byLocal[i].id !== byBlended[i].id) rankChanges += 1;
+  }
+
   // The embedded pool, not the full candidate list, is what this path actually
   // cost; report it so the consumer can show real per-stage numbers.
-  return pool.length;
+  return {
+    pool: pool.length,
+    embedded: texts.length,
+    semanticMax,
+    semanticMean: pool.length ? Math.round(semanticSum / pool.length) : 0,
+    semanticEvidence,
+    rankChanges,
+    caps,
+    topSemantic: [...pool]
+      .sort((a, b) => b.semanticScore - a.semanticScore || idTie(a, b))
+      .slice(0, 3)
+      .map((c) => ({ name: c.name, semanticScore: c.semanticScore, localScore: c.localScore, score: c.score })),
+  };
 }
+function truncateNote(note) {
+  const text = string(note).trim();
+  return text.length > GRAPH_NOTE_MAX ? `${text.slice(0, GRAPH_NOTE_MAX)}…` : text;
+}
+
+function pairKey(a, b) {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+/**
+ * Walk the draft's semantic edges into a confusable-neighbour index.
+ *
+ * The V4.1 bridge keeps LEAF nodes only, so an edge whose far end is a
+ * CATEGORY/DOMAIN node has nothing to point at here; it is counted as dangling
+ * rather than silently dropped.
+ *
+ * same_as is indexed but never used for reasoning: in the live CCB graph 6 of
+ * 34 same_as pairs are ALSO annotated confusable_with. Two labels that
+ * contradict each other on the same pair cannot both drive scoring, so neither
+ * does; the contradiction is reported instead of being resolved by guesswork.
+ */
+function buildGraphIndex(document) {
+  const intentNames = new Map();
+  for (const node of document.nodes || []) {
+    if (node.type !== 'INTENT') continue;
+    const id = String(node.id);
+    intentNames.set(id, string((node.properties || {}).name) || id);
+  }
+
+  const edges = Array.isArray(document.edges) ? document.edges : [];
+  const neighbors = new Map();
+  const confusablePairs = new Set();
+  const equivalentPairs = new Set();
+  const stats = {
+    edgesScanned: edges.length,
+    hierarchyEdges: 0,
+    confusableUsable: 0,
+    confusableDangling: 0,
+    equivalentUsable: 0,
+    equivalentDangling: 0,
+    contradictoryPairs: 0,
+    annotatedNeighbors: 0,
+    intentsWithNeighbors: 0,
+  };
+
+  const push = (from, to, note) => {
+    if (!neighbors.has(from)) neighbors.set(from, []);
+    const rows = neighbors.get(from);
+    // Most relations are stored in both directions; keep one row per pair.
+    const existing = rows.find((row) => row.id === to);
+    if (existing) {
+      if (!existing.note && note) existing.note = note;
+      return;
+    }
+    rows.push({ id: to, name: intentNames.get(to) || to, note });
+  };
+
+  for (const edge of edges) {
+    const type = String((edge && edge.type) || '');
+    if (type !== GRAPH_CONFUSABLE && type !== GRAPH_EQUIVALENT) {
+      if (type) stats.hierarchyEdges += 1;
+      continue;
+    }
+    const source = String((edge && edge.source) || '');
+    const target = String((edge && edge.target) || '');
+    const usable = source && target && source !== target
+      && intentNames.has(source) && intentNames.has(target);
+    if (!usable) {
+      if (type === GRAPH_CONFUSABLE) stats.confusableDangling += 1;
+      else stats.equivalentDangling += 1;
+      continue;
+    }
+    const key = pairKey(source, target);
+    if (type === GRAPH_EQUIVALENT) {
+      if (!equivalentPairs.has(key)) stats.equivalentUsable += 1;
+      equivalentPairs.add(key);
+      continue;
+    }
+    const props = (edge && edge.properties) || {};
+    const note = truncateNote(string(props.confusable_note) || string(props.evidence) || '');
+    if (!confusablePairs.has(key)) stats.confusableUsable += 1;
+    confusablePairs.add(key);
+    if (note) stats.annotatedNeighbors += 1;
+    push(source, target, note);
+    push(target, source, note);
+  }
+
+  for (const key of confusablePairs) {
+    if (equivalentPairs.has(key)) stats.contradictoryPairs += 1;
+  }
+  stats.intentsWithNeighbors = neighbors.size;
+  return { neighbors, stats };
+}
+
+/**
+ * Attach each shortlisted candidate's confusable neighbours.
+ *
+ * Only the shortlist is annotated: the draft can hold ~1800 intents and each
+ * neighbour row carries up to a 140-char note, so walking every candidate would
+ * bloat the payload with rows nobody will ever see.
+ */
+function annotateConfusable(shortlist, graph) {
+  let annotated = 0;
+  for (const list of shortlist) {
+    for (const candidate of list) {
+      const rows = graph.neighbors.get(String(candidate.id));
+      if (!rows || !rows.length) continue;
+      // Annotated rules first: they are the only rows that can drive a
+      // clarification, so they must survive the GRAPH_NEIGHBOR_MAX cut.
+      candidate.confusable = rows
+        .slice()
+        .sort((a, b) => Number(!!b.note) - Number(!!a.note) || a.name.localeCompare(b.name))
+        .slice(0, GRAPH_NEIGHBOR_MAX);
+      candidate.evidence.push(`图谱易混淆：${candidate.confusable.map((row) => row.name).join('、')}`);
+      annotated += 1;
+    }
+  }
+  return annotated;
+}
+
+/**
+ * Turn the graph's own annotated distinction rule into the clarification.
+ * Returns '' when no annotated neighbour exists, so callers can fall back.
+ */
+function graphClarification(candidate) {
+  const rows = Array.isArray(candidate && candidate.confusable) ? candidate.confusable : [];
+  const annotated = rows.find((row) => row && row.note);
+  if (!annotated) return '';
+  let others = rows.filter((row) => row !== annotated).map((row) => `“${row.name}”`);
+  // The dominant shape in the live graph is a single annotated pair. Without
+  // this the intent the note was written to separate is never named, and the
+  // user gets a yes/no question about something they may not have meant.
+  if (!others.length && annotated.name && annotated.name !== candidate.name) {
+    others = [`“${annotated.name}”`];
+  }
+  const question = others.length
+    ? `您是想办理“${candidate.name}”，还是${others.join('、')}？`
+    : `您是想办理“${candidate.name}”吗？`;
+  return `${annotated.note} ${question}`;
+}
+
+/** The annotated rules behind a clarification, so the UI can cite its source. */
+function graphBasisOf(candidate) {
+  const rows = Array.isArray(candidate && candidate.confusable) ? candidate.confusable : [];
+  // A confusable_with note describes the *pair*, and both endpoints of that edge
+  // inherit the identical string, so emitting one entry per neighbour would
+  // render the same rule twice and imply two rules exist. Group by note instead:
+  // one entry per rule, naming every intent that rule separates.
+  const byNote = new Map();
+  for (const row of rows) {
+    const note = row && row.note ? String(row.note) : '';
+    if (!note) continue;
+    const name = row && row.name ? String(row.name) : '';
+    const seen = byNote.get(note);
+    if (!seen) {
+      byNote.set(note, name ? [name] : []);
+    } else if (name && !seen.includes(name)) {
+      seen.push(name);
+    }
+  }
+  return [...byNote.entries()].map(([note, names]) => ({ name: names.join('、'), note }));
+}
+
 function compact(candidate) {
-  const { semanticText, actionMismatch, negative, qualifierGap, ...view } = candidate;
+  // The literal signals are aggregated into stats.local, and the terms that
+  // fired are already named inside `evidence`, so per-candidate copies would
+  // only inflate the payload.
+  const {
+    semanticText, actionMismatch, negative, qualifierGap,
+    expressionExact, nearExpression, expressionText, objectHitText, partialObject, negativeTerms,
+    ...view
+  } = candidate;
   return view;
+}
+
+/** What the literal path actually matched, as opposed to how many rows it scored. */
+function summarizeLocal(lists, segments) {
+  const summary = {
+    exactExpressions: 0,
+    nearExpressions: 0,
+    objectHits: 0,
+    partialObjectHits: 0,
+    negativeHits: 0,
+    actionMismatches: 0,
+    qualifierGaps: 0,
+    expressions: [],
+    objects: [],
+    negatives: [],
+    actions: [],
+    topics: [],
+  };
+  const seenExpressions = new Set();
+  const seenObjects = new Set();
+  const seenNegatives = new Set();
+  // Exact matches first, near matches after: both are what the path actually
+  // hit, and a graph whose utterance_view never matches a query verbatim would
+  // otherwise report "0 expressions" while 73 near matches went unsampled.
+  const exactTexts = [];
+  const nearTexts = [];
+  for (const list of lists) {
+    for (const c of list) {
+      if (c.expressionExact) {
+        summary.exactExpressions += 1;
+        if (c.expressionText && !seenExpressions.has(c.expressionText)) {
+          seenExpressions.add(c.expressionText);
+          exactTexts.push(c.expressionText);
+        }
+      } else if (c.nearExpression) {
+        summary.nearExpressions += 1;
+        if (c.expressionText && !seenExpressions.has(c.expressionText)) {
+          seenExpressions.add(c.expressionText);
+          nearTexts.push(c.expressionText);
+        }
+      }
+      if (c.objectHitText) {
+        summary.objectHits += 1;
+        if (!seenObjects.has(c.objectHitText) && summary.objects.length < LOCAL_SAMPLE_MAX) {
+          seenObjects.add(c.objectHitText);
+          summary.objects.push(c.objectHitText);
+        }
+      } else if (c.partialObject) summary.partialObjectHits += 1;
+      if (c.negative) {
+        summary.negativeHits += 1;
+        for (const term of c.negativeTerms || []) {
+          if (!seenNegatives.has(term) && summary.negatives.length < LOCAL_SAMPLE_MAX) {
+            seenNegatives.add(term);
+            summary.negatives.push(term);
+          }
+        }
+      }
+      if (c.actionMismatch) summary.actionMismatches += 1;
+      if (c.qualifierGap) summary.qualifierGaps += 1;
+    }
+  }
+  summary.expressions = [...exactTexts, ...nearTexts].slice(0, LOCAL_SAMPLE_MAX);
+  summary.actions = segments.map((segment) => inferAction(segment)).filter(Boolean);
+  summary.topics = segments.map((segment) => coreTopic(segment)).filter((topic) => topic.length >= 2);
+  return summary;
 }
 function coreTopic(query) {
   return normalize(string(query)
@@ -316,30 +625,45 @@ function decide(segment, candidates, policy, judgment, transfer) {
   const bareTopic = !inferAction(segment) && normalize(segment).length <= 6;
   if (bareTopic && top && top.score >= 15) return { status: 'clarify', selectedId: '',
     reason: '只说出了业务主题，尚不清楚是咨询、查询还是办理。',
+    graphBasis: graphBasisOf(top),
     clarification: `您提到“${segment}”，是想咨询相关规则、查询已有信息，还是办理业务？` };
-  if (!top || top.score < policy.clarifyThreshold) return { status: 'no_match', selectedId: '', reason: '没有足够证据命中当前草稿。', clarification: '' };
+  if (!top || top.score < policy.clarifyThreshold) return { status: 'no_match', selectedId: '', reason: '没有足够证据命中当前草稿。', clarification: '', graphBasis: [] };
   const margin = top.score - (candidates[1] && candidates[1].score || 0);
   const selected = judgment && candidates.find((c) => c.id === judgment.id);
   const candidate = selected || top;
   const topic = coreTopic(segment);
   const topicCovered = topic.length < 4 || candidate.evidence.some((e) => e.startsWith('表达精确命中'))
     || normalize(candidate.semanticText).includes(topic);
-  if (!topicCovered) return { status: 'clarify', selectedId: '',
-    reason: `“${topic}”的限定信息未在候选意图中找到可靠对应，不能直接命中“${candidate.name}”。`,
-    clarification: `您是想了解“${candidate.businessObject || candidate.name}”，还是其他具体业务？请补充业务名称。` };
+  if (!topicCovered) {
+    // The graph's annotated distinction rule beats the generic template: it was
+    // written by the graph author to separate exactly these two intents.
+    const fromGraph = graphClarification(candidate);
+    return { status: 'clarify', selectedId: '',
+      reason: fromGraph
+        ? `“${topic}”的限定信息未在候选意图中找到可靠对应；图谱标注了与“${candidate.name}”易混淆的意图及区分规则。`
+        : `“${topic}”的限定信息未在候选意图中找到可靠对应，不能直接命中“${candidate.name}”。`,
+      graphBasis: graphBasisOf(candidate),
+      clarification: fromGraph || `您是想了解“${candidate.businessObject || candidate.name}”，还是其他具体业务？请补充业务名称。` };
+  }
   if (transfer && transfer.payeeCount > 1) {
     const amt = transfer.amount || '这笔金额';
     return { status: 'clarify', selectedId: '',
       reason: `多收款人转账：${transfer.payees.join('、')}，需确认金额分配方式。`,
+      graphBasis: [],
       clarification: `您要给${transfer.payees.join('、')}转账。请问是每人转${amt}，还是${amt}为总金额？` };
   }
   const modelClarify = judgment && judgment.clarify === true;
   if (modelClarify || candidate.score < policy.matchThreshold || (!judgment && margin < policy.ambiguityMargin)) {
     const configured = candidate.clarificationPrompt;
+    const fromGraph = graphClarification(candidate);
     return { status: 'clarify', selectedId: '', reason: string(judgment && judgment.reason) || '候选接近或证据不足，请先确认具体目标。',
-      clarification: string(judgment && judgment.question) || configured || `您是想${candidates.slice(0, 3).map((c) => `“${c.name}”`).join('，还是')}？` };
+      graphBasis: graphBasisOf(candidate),
+      // Precedence matters: the judge's own question is the most context-aware,
+      // then the intent's configured prompt, then the graph's annotated rule,
+      // and only then the name-listing fallback.
+      clarification: string(judgment && judgment.question) || configured || fromGraph || `您是想${candidates.slice(0, 3).map((c) => `“${c.name}”`).join('，还是')}？` };
   }
-  return { status: 'matched', selectedId: candidate.id, reason: string(judgment && judgment.reason) || '表达、业务对象和动作证据支持该意图。', clarification: '' };
+  return { status: 'matched', selectedId: candidate.id, reason: string(judgment && judgment.reason) || '表达、业务对象和动作证据支持该意图。', clarification: '', graphBasis: [] };
 }
 async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies = {}) {
   if (!document || !Array.isArray(document.nodes) || !Array.isArray(document.edges)) throw new Error('缺少当前图谱草稿');
@@ -356,24 +680,49 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   if (intentCount > 2000) throw new Error('当前图谱超过 2000 个具体意图，试问引擎不支持该规模');
   const shape = splitQuery(query);
   const transfer = shape.transfer || null;
-  const stages = { local: 'ok', semantic: 'skipped', model: 'skipped' };
+  const stages = { local: 'ok', graph: 'skipped', semantic: 'skipped', model: 'skipped' };
   // Per-path wall clock and volume, so a consumer can show what each path cost
   // and what it moved on to the next one instead of only whether it ran.
-  const stageTimings = { local: 0, semantic: 0, model: 0 };
-  const stats = { scoredCandidates: 0, localHits: 0, semanticPool: 0, shortlisted: 0, judged: 0 };
+  const stageTimings = { local: 0, graph: 0, semantic: 0, model: 0 };
+  const stats = {
+    scoredCandidates: 0, localHits: 0, semanticPool: 0, shortlisted: 0, judged: 0,
+    // Per-path detail. Null until that path has actually run, so a skipped or
+    // degraded path cannot be mistaken for one that ran and found nothing.
+    local: null, graph: null, semantic: null, model: null,
+  };
   const localStartedAt = Date.now();
   const perSegment = shape.segments.map((segment) => localRecall(document, segment, transfer));
   stageTimings.local = Date.now() - localStartedAt;
   stats.scoredCandidates = perSegment.reduce((sum, list) => sum + list.length, 0);
   stats.localHits = perSegment.reduce((sum, list) => sum + list.filter((c) => c.localScore > 0).length, 0);
+  stats.local = summarizeLocal(perSegment, shape.segments);
   if (policy.strategy !== 'rules') {
     const semanticStartedAt = Date.now();
     try {
       const embed = dependencies.embed || embedTexts;
+      const runs = [];
       for (let i = 0; i < shape.segments.length; i++) {
-        const pooled = await semanticRecall(shape.segments[i], perSegment[i], embed);
-        stats.semanticPool += Number(pooled) || 0;
+        const run = await semanticRecall(shape.segments[i], perSegment[i], embed);
+        runs.push(run);
+        stats.semanticPool += Number(run && run.pool) || 0;
       }
+      const sumOf = (pick) => runs.reduce((total, run) => total + (Number(pick(run)) || 0), 0);
+      stats.semantic = {
+        pool: stats.semanticPool,
+        embedded: sumOf((run) => run.embedded),
+        semanticMax: sumOf((run) => run.semanticMax),
+        // A multi-segment query embeds each segment separately; averaging the
+        // per-run means keeps the single-segment case unchanged.
+        semanticMean: runs.length ? Math.round(sumOf((run) => run.semanticMean) / runs.length) : 0,
+        semanticEvidence: sumOf((run) => run.semanticEvidence),
+        rankChanges: sumOf((run) => run.rankChanges),
+        caps: {
+          actionMismatch: sumOf((run) => run.caps && run.caps.actionMismatch),
+          negative: sumOf((run) => run.caps && run.caps.negative),
+          qualifierGap: sumOf((run) => run.caps && run.caps.qualifierGap),
+        },
+        topSemantic: (runs[0] && runs[0].topSemantic) || [],
+      };
       stages.semantic = 'ok';
     } catch (error) { stages.semantic = `degraded: ${error.message}`; }
     stageTimings.semantic = Date.now() - semanticStartedAt;
@@ -383,18 +732,52 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   let judgments = [];
   let usedModel = '';
   stats.shortlisted = selected.reduce((sum, list) => sum + list.length, 0);
+
+  // Graph reasoning runs on the shortlist, after both recall paths have scored
+  // it and before the verdict is decided, so the annotated distinction rules
+  // are available to the clarification the user actually reads. It annotates
+  // rather than rescores: 56 of 1786 intents have a confusable neighbour, so a
+  // score adjustment would mostly be noise while the notes are always usable.
+  const graphStartedAt = Date.now();
+  try {
+    const graph = buildGraphIndex(document);
+    stats.graph = { ...graph.stats, annotatedCandidates: annotateConfusable(selected, graph) };
+    stages.graph = 'ok';
+  } catch (error) {
+    stats.graph = null;
+    stages.graph = `degraded: ${error.message}`;
+  }
+  stageTimings.graph = Date.now() - graphStartedAt;
   if (policy.strategy === 'hybrid' && policy.model !== 'off' && selected.some((list) => list.length)) {
-    const routeInfo = dependencies.modelRoute || modelRoute(policy.model);
+    // embed and judgeCall are injected as functions and called as such;
+    // modelRoute used to be read as a plain value, so injecting a function --
+    // the natural symmetry -- produced a "route" whose .host was undefined and
+    // threw inside the try block, reporting a bogus provider degradation
+    // instead of the honest "no model available".
+    const injectedRoute = dependencies.modelRoute;
+    const routeInfo = typeof injectedRoute === 'function'
+      ? injectedRoute(policy.model)
+      : (injectedRoute || modelRoute(policy.model));
     if (routeInfo) {
       const modelStartedAt = Date.now();
       try {
+        // Which candidates were actually put in front of the judge, not just how
+        // many: the same count can hide a very different shortlist.
+        stats.model = {
+          submitted: selected.reduce((rows, list) => rows.concat(
+            list.map((c) => ({ name: c.name, score: c.score }))), []),
+        };
         judgments = await modelJudge(query, shape.segments, selected, routeInfo, dependencies.judgeCall || postProvider);
         if (!judgments.length) throw new Error('模型未返回逐项裁决');
         stages.model = judgments.length < selected.filter((list) => list.length).length ? 'degraded:部分问题未裁决' : 'ok';
         usedModel = routeInfo.id;
         stats.judged = judgments.length;
+        stats.model = { ...stats.model, judged: judgments.length };
       }
-      catch (error) { stages.model = `degraded: ${error.message}`; }
+      catch (error) {
+        stages.model = `degraded: ${error.message}`;
+        stats.model = { ...(stats.model || {}), degraded: string(error.message) };
+      }
       stageTimings.model = Date.now() - modelStartedAt;
     } else stages.model = 'unavailable';
   }
@@ -424,4 +807,8 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
     reason: shape.shape === 'multi_task_same_intent' ? `多收款人转账：${transfer.payees.join('、')}，共享同一转账意图。` : shape.shape === 'multi_intent' ? `识别到 ${segments.length} 个独立问题，逐项判断。` : segments[0] && segments[0].reason || '当前草稿没有叶子意图。' };
 }
 
-module.exports = { DEFAULT_POLICY, capabilities, policyOptions, splitQuery, localRecall, runDraftIntentTrial, semanticRecall, decide };
+module.exports = {
+  DEFAULT_POLICY, capabilities, policyOptions, splitQuery, localRecall, runDraftIntentTrial,
+  semanticRecall, decide, buildGraphIndex, annotateConfusable, graphClarification, graphBasisOf,
+  summarizeLocal,
+};
