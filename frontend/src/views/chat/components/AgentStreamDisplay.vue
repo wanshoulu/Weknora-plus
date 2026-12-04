@@ -1854,6 +1854,21 @@ watch([eventStream, readingHistory], ([stream]) => {
 
 // State for intermediate steps collapse
 const showIntermediateSteps = ref(false);
+// Set once the reader collapses or expands the tree by hand, so a manual
+// choice is never undone by the auto-expand below.
+const intermediateStepsTouched = ref(false);
+
+// The intent-direct verdict pipeline's answer IS its pipeline: which recall
+// paths ran, whether the model arbitrated, and why a path degraded. Folding
+// that behind "1 tool call" hides the only thing the turn carries, so open the
+// tree as soon as such a step is present. `immediate` also covers messages
+// reloaded from history, whose steps are already populated at mount time.
+const hasGraphIntentStep = computed(() => {
+  const stream = eventStream.value;
+  return Array.isArray(stream) && stream.some(
+    (e: any) => e && e.type === 'tool_call' && e.tool_name === 'graph_intent_trial',
+  );
+});
 
 // Track whether a non-superseded answer is streaming. Plain content streams
 // optimistically as an `answer` event (rendered answer-style in the answer
@@ -2159,6 +2174,11 @@ const shouldShowCollapsedSteps = computed(() => {
   const hasSteps = intermediateStepsCount.value > 0;
   return hasSteps && timelineCompleted.value;
 });
+
+watch(hasGraphIntentStep, (has) => {
+  if (!has || intermediateStepsTouched.value) return;
+  showIntermediateSteps.value = true;
+}, { immediate: true });
 
 // Once the steps collapse, the memory row travels with them into the tree —
 // showing it here as well would leave two rows saying the same thing. In
@@ -2541,6 +2561,7 @@ const earlierStepsCount = computed(() =>
 );
 
 const toggleIntermediateSteps = () => {
+  intermediateStepsTouched.value = true;
   showIntermediateSteps.value = !showIntermediateSteps.value;
   nextTick(async () => {
     if (rootElement.value) {

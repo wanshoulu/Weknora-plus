@@ -8,6 +8,10 @@ export const RAG_TIMELINE_TOOL_NAMES = new Set([
   ...RAG_PIPELINE_TOOL_NAMES,
   'attachment_parsing',
   'image_analysis',
+  // The intent-direct verdict pipeline. Keep in sync with
+  // quickAnswerTimelineTools on the backend, which decides whether the step
+  // survives a reload.
+  'graph_intent_trial',
 ])
 
 type RagHistoryReference = {

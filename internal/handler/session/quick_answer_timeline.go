@@ -18,6 +18,10 @@ var quickAnswerTimelineTools = map[string]struct{}{
 	"knowledge_search":   {},
 	"attachment_parsing": {},
 	"image_analysis":     {},
+	// The intent-direct verdict pipeline emits this one tool and nothing
+	// else: without it the turn comes back from history with empty
+	// AgentSteps, so isAgentMode stays false and the timeline never mounts.
+	"graph_intent_trial": {},
 }
 
 // quickAnswerTimelineRecorder persists the fast-answer pipeline's timeline into

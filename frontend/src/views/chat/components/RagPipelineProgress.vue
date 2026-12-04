@@ -255,6 +255,7 @@ import ChatMemoryStep from './ChatMemoryStep.vue'
 import { useChatMemoryRow } from '@/composables/useChatMemoryRow'
 import { getAgentToolIconName } from '@/utils/agent-tool-icons'
 import {
+  getGraphIntentFlowHtml,
   getKnowledgeSearchSummaryHtml,
   getRagPipelineStepTitle,
   getRetrievalSearchSource,
@@ -364,11 +365,17 @@ const steps = computed(() => {
 
       const isSearchTool = RAG_RETRIEVAL_TOOL_NAMES.has(toolName)
       const isAttachmentTool = toolName === 'attachment_parsing' || toolName === 'image_analysis'
+      const isGraphIntentTool = toolName === 'graph_intent_trial'
       const searchSource = isSearchTool
         ? getRetrievalSearchSource(event.arguments, toolData)
         : undefined
       let summaryHtml = ''
-      if (!pending && isSearchTool && toolData) {
+      if (!pending && isGraphIntentTool) {
+        // The intent pipeline's whole point is which recall paths ran and
+        // whether the model arbitrated, so the row draws them even when the
+        // turn produced no citations.
+        summaryHtml = getGraphIntentFlowHtml(t, event)
+      } else if (!pending && isSearchTool && toolData) {
         summaryHtml = getKnowledgeSearchSummaryHtml(t, toolData)
       } else if (!pending && isAttachmentTool) {
         summaryHtml = getAttachmentParsingSummaryHtml(t, event)
@@ -786,6 +793,68 @@ onBeforeUnmount(() => {
 
 .search-results-summary-fixed {
   padding: 2px 0 0 0;
+
+  // Injected via v-html, so the scoped attribute never lands on these nodes.
+  :deep(.gi-flow) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: var(--agent-step-summary-size);
+    line-height: 1.6;
+    color: var(--agent-step-color);
+  }
+
+  :deep(.gi-node) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: var(--td-radius-default, 3px);
+    background: var(--td-bg-color-component, rgba(0, 0, 0, 0.04));
+
+    &.ok,
+    &.verdict {
+      color: var(--td-brand-color);
+      background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
+    }
+
+    &.skipped {
+      color: var(--td-text-color-placeholder);
+    }
+
+    &.degraded {
+      color: var(--td-warning-color);
+      background: color-mix(in srgb, var(--td-warning-color) 10%, transparent);
+    }
+
+    &.unavailable,
+    &.failed {
+      color: var(--td-error-color);
+      background: color-mix(in srgb, var(--td-error-color) 10%, transparent);
+    }
+  }
+
+  :deep(.gi-note) {
+    color: var(--td-text-color-placeholder);
+    font-size: 0.94em;
+  }
+
+  :deep(.gi-arrow) {
+    color: var(--td-text-color-placeholder);
+  }
+
+  :deep(.gi-meta) {
+    margin-top: 3px;
+    font-size: var(--agent-step-summary-size);
+    color: var(--td-text-color-placeholder);
+  }
+
+  :deep(.gi-error) {
+    margin-top: 3px;
+    font-size: var(--agent-step-summary-size);
+    color: var(--td-error-color);
+  }
 
   .results-summary-text {
     font-size: var(--agent-step-summary-size);

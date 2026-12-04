@@ -232,5 +232,102 @@ export function getRagPipelineStepTitle(t: ComposerTranslation, event: RagPipeli
       : t('agentStream.toolStatus.imageAnalysisDone')
   }
 
+  if (toolName === 'graph_intent_trial') {
+    if (pending) return t('agentStream.toolStatus.graphIntentTrialing')
+    return event.success === false
+      ? t('agentStream.toolStatus.calledFailed', { name: t('agentStream.tools.graphIntentTrial') })
+      : t('agentStream.toolStatus.graphIntentTrialDone')
+  }
+
   return ''
+}
+
+// The engine reports one flag per retrieval path, so the timeline has to show
+// which paths actually ran: a 'skipped' semantic path and a degraded model
+// verdict look identical in the answer text but mean very different things.
+// The degraded reason is engine-supplied free text and reaches v-html, so it is
+// escaped here rather than at the call site.
+const GRAPH_INTENT_STAGE_ORDER = ['local', 'semantic', 'model'] as const
+const GRAPH_INTENT_VERDICTS = new Set(['matched', 'clarify', 'no_match'])
+
+function escapeGraphIntentText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+type GraphIntentStageState = 'ok' | 'skipped' | 'degraded' | 'unavailable' | 'failed' | 'verdict'
+
+function graphIntentStageState(
+  raw: unknown,
+  failed: boolean,
+): { state: GraphIntentStageState; note: string } {
+  if (failed) {
+    return { state: 'failed', note: '' }
+  }
+  const value = String(raw ?? '').trim()
+  if (!value || value === 'skipped') {
+    return { state: 'skipped', note: '' }
+  }
+  if (value === 'ok') {
+    return { state: 'ok', note: '' }
+  }
+  if (value === 'unavailable') {
+    return { state: 'unavailable', note: '' }
+  }
+  if (value.startsWith('degraded')) {
+    return { state: 'degraded', note: value.slice(value.indexOf(':') + 1).trim() }
+  }
+  return { state: 'degraded', note: value }
+}
+
+/** Renders the intent pipeline as one row: local -> semantic -> model -> verdict. */
+export function getGraphIntentFlowHtml(
+  t: ComposerTranslation,
+  event: {
+    success?: boolean
+    duration_ms?: number
+    duration?: number
+    tool_data?: Record<string, unknown> | null
+  },
+): string {
+  const data = (event.tool_data ?? {}) as Record<string, unknown>
+  const stages = (data.stages ?? {}) as Record<string, unknown>
+  const failed = event.success === false
+
+  const nodes = GRAPH_INTENT_STAGE_ORDER.map((stage) => {
+    const { state, note } = graphIntentStageState(stages[stage], failed)
+    const label = t(`agentStream.graphIntent.steps.${stage}`)
+    const suffix = note ? `<span class="gi-note">${escapeGraphIntentText(note)}</span>` : ''
+    return `<span class="gi-node ${state}">${label}${suffix}</span>`
+  })
+
+  const statusKey = String(data.status ?? '')
+  const verdictState: GraphIntentStageState = failed ? 'failed' : 'verdict'
+  const verdictNote = failed
+    ? t('agentStream.graphIntent.state.failed')
+    : (GRAPH_INTENT_VERDICTS.has(statusKey) ? t(`agentStream.graphIntent.verdict.${statusKey}`) : '')
+  nodes.push(
+    `<span class="gi-node ${verdictState}">${t('agentStream.graphIntent.steps.verdict')}` +
+    (verdictNote ? `<span class="gi-note">${escapeGraphIntentText(verdictNote)}</span>` : '') +
+    `</span>`,
+  )
+
+  const ms = Number(event.duration_ms ?? event.duration ?? 0) || 0
+  const count = Number(data.intent_count ?? 0) || 0
+  const model = String(data.model ?? '').trim()
+  let meta = ''
+  if (count || ms) {
+    meta = `<div class="gi-meta">` + escapeGraphIntentText(
+      model
+        ? t('agentStream.graphIntent.meta', { count, model, ms })
+        : t('agentStream.graphIntent.metaNoModel', { count, ms }),
+    ) + `</div>`
+  }
+  const errText = String(data.error ?? '').trim()
+  const err = errText ? `<div class="gi-error">${escapeGraphIntentText(errText)}</div>` : ''
+
+  return `<div class="gi-flow">${nodes.join('<span class="gi-arrow">&rarr;</span>')}</div>${meta}${err}`
 }
