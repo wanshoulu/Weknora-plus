@@ -75,7 +75,12 @@
                   <span class="action-name" :class="{ 'is-running': step.pending }">{{ step.title }}</span>
                 </div>
               </div>
-              <div v-if="step.summaryHtml" class="search-results-summary-fixed">
+              <GraphIntentSteps
+                v-if="step.isGraphIntent"
+                :tool-data="step.graphIntentData"
+                :success="step.graphIntentSuccess"
+              />
+              <div v-else-if="step.summaryHtml" class="search-results-summary-fixed">
                 <div class="results-summary-text" v-html="step.summaryHtml" />
               </div>
             </div>
@@ -200,7 +205,12 @@
                     <span class="action-name" :class="{ 'is-running': step.pending }">{{ step.title }}</span>
                   </div>
                 </div>
-                <div v-if="step.summaryHtml" class="search-results-summary-fixed">
+                <GraphIntentSteps
+                  v-if="step.isGraphIntent"
+                  :tool-data="step.graphIntentData"
+                  :success="step.graphIntentSuccess"
+                />
+                <div v-else-if="step.summaryHtml" class="search-results-summary-fixed">
                   <div class="results-summary-text" v-html="step.summaryHtml" />
                 </div>
               </div>
@@ -255,12 +265,12 @@ import ChatMemoryStep from './ChatMemoryStep.vue'
 import { useChatMemoryRow } from '@/composables/useChatMemoryRow'
 import { getAgentToolIconName } from '@/utils/agent-tool-icons'
 import {
-  getGraphIntentFlowHtml,
   getKnowledgeSearchSummaryHtml,
   getRagPipelineStepTitle,
   getRetrievalSearchSource,
 } from '@/utils/agent-tool-display'
 import { getAttachmentParsingSummaryHtml } from '@/utils/attachmentParsingDisplay'
+import GraphIntentSteps from './GraphIntentSteps.vue'
 import { RAG_RETRIEVAL_TOOL_NAMES, RAG_TIMELINE_TOOL_NAMES } from '@/utils/rag-pipeline-history'
 import { useChatReferencesDrawer } from '@/composables/useChatReferencesDrawer'
 import { buildReferenceSections } from '@/utils/referenceSources'
@@ -370,12 +380,7 @@ const steps = computed(() => {
         ? getRetrievalSearchSource(event.arguments, toolData)
         : undefined
       let summaryHtml = ''
-      if (!pending && isGraphIntentTool) {
-        // The intent pipeline's whole point is which recall paths ran and
-        // whether the model arbitrated, so the row draws them even when the
-        // turn produced no citations.
-        summaryHtml = getGraphIntentFlowHtml(t, event)
-      } else if (!pending && isSearchTool && toolData) {
+      if (!pending && isSearchTool && toolData) {
         summaryHtml = getKnowledgeSearchSummaryHtml(t, toolData)
       } else if (!pending && isAttachmentTool) {
         summaryHtml = getAttachmentParsingSummaryHtml(t, event)
@@ -386,6 +391,11 @@ const steps = computed(() => {
         id: String(event.tool_call_id || `${toolName}-${event.timestamp || 0}`),
         toolName,
         pending,
+        // The intent pipeline renders as a component, not as a v-html summary:
+        // it has four staged rows with their own inputs and outputs.
+        isGraphIntent: isGraphIntentTool && !pending,
+        graphIntentData: isGraphIntentTool ? (toolData as Record<string, unknown> | null) : null,
+        graphIntentSuccess: event.success as boolean | undefined,
         iconName: getAgentToolIconName(toolName, searchSource),
         title: getRagPipelineStepTitle(t, {
           tool_name: toolName,

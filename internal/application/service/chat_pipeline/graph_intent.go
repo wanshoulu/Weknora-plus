@@ -65,15 +65,42 @@ type intentTrialCandidate struct {
 	Score      int    `json:"score"`
 	Type       string `json:"type"`
 	IntentType string `json:"intentType"`
+	// Per-path scores and the evidence lines the engine attached. Keeping them
+	// lets the timeline show what each recall path contributed to this
+	// candidate instead of only the blended score.
+	LocalScore    int      `json:"localScore"`
+	SemanticScore int      `json:"semanticScore"`
+	Evidence      []string `json:"evidence"`
 }
 
 // intentTrialSegment mirrors one query segment with its candidates.
 type intentTrialSegment struct {
-	Text          string                 `json:"text"`
-	Status        string                 `json:"status"`
-	Candidates    []intentTrialCandidate `json:"candidates"`
-	Reason        string                 `json:"reason"`
-	Clarification string                 `json:"clarification"`
+	Text           string                 `json:"text"`
+	Status         string                 `json:"status"`
+	Candidates     []intentTrialCandidate `json:"candidates"`
+	Reason         string                 `json:"reason"`
+	Clarification  string                 `json:"clarification"`
+	InferredAction string                 `json:"inferredAction"`
+	SelectedID     string                 `json:"selectedId"`
+}
+
+// intentTrialPolicy echoes the thresholds the verdict was decided against, so
+// the timeline can say why a score cleared or missed the bar.
+type intentTrialPolicy struct {
+	Strategy         string `json:"strategy"`
+	TopK             int    `json:"topK"`
+	MatchThreshold   int    `json:"matchThreshold"`
+	ClarifyThreshold int    `json:"clarifyThreshold"`
+	AmbiguityMargin  int    `json:"ambiguityMargin"`
+}
+
+// intentTrialStats counts what each recall path actually moved on.
+type intentTrialStats struct {
+	ScoredCandidates int `json:"scoredCandidates"`
+	LocalHits        int `json:"localHits"`
+	SemanticPool     int `json:"semanticPool"`
+	Shortlisted      int `json:"shortlisted"`
+	Judged           int `json:"judged"`
 }
 
 // intentTrialResult is the trimmed view of the sidecar response.
@@ -85,6 +112,10 @@ type intentTrialResult struct {
 	IntentNodeCnt int                  `json:"intent_node_count"`
 	Model         string               `json:"model"`
 	Stages        map[string]string    `json:"stages"`
+	StageTimings  map[string]int64     `json:"stageTimings"`
+	Stats         intentTrialStats     `json:"stats"`
+	Policy        intentTrialPolicy    `json:"policy"`
+	Shape         string               `json:"shape"`
 }
 
 // OnEvent trials the selected graph KBs and stores matched intents for the

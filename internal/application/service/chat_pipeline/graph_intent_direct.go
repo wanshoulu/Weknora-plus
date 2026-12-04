@@ -141,7 +141,7 @@ func (p *PluginGraphIntentDirect) beginTrialProgress(ctx context.Context,
 // (local/semantic/model) mirrored from the engine response.
 func (p *PluginGraphIntentDirect) endTrialProgress(ctx context.Context,
 	chatManage *types.ChatManage, toolCallID string, kb *types.KnowledgeBase,
-	start time.Time, res *intentTrialResult, err error,
+	query string, start time.Time, res *intentTrialResult, err error,
 ) {
 	if chatManage.EventBus == nil || toolCallID == "" {
 		return
@@ -158,6 +158,21 @@ func (p *PluginGraphIntentDirect) endTrialProgress(ctx context.Context,
 		data["stages"] = res.Stages
 		data["model"] = res.Model
 		data["intent_count"] = res.IntentCount
+		// Per-path detail for the timeline: without these the frontend can only
+		// say that a path ran, not what it scored, cost, or handed on.
+		data["stage_timings"] = res.StageTimings
+		data["stats"] = res.Stats
+		data["policy"] = res.Policy
+		data["shape"] = res.Shape
+		data["query"] = query
+		if seg := firstUsableSegment(res); seg != nil {
+			data["segment_text"] = seg.Text
+			data["inferred_action"] = seg.InferredAction
+			data["reason"] = seg.Reason
+			data["clarification"] = seg.Clarification
+			data["selected_id"] = seg.SelectedID
+			data["candidates"] = seg.Candidates
+		}
 	}
 	_ = chatManage.EventBus.Emit(ctx, types.Event{
 		ID:        fmt.Sprintf("gi-tr-%s-%s", chatManage.MessageID, kb.ID),
@@ -273,17 +288,17 @@ func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
 	graph, err := p.inner.loadGraph(ctx, kb.ID)
 	if err != nil {
 		logger.Warnf(ctx, "[GraphIntentDirect] load graph KB %s: %v", kb.ID, err)
-		p.endTrialProgress(ctx, chatManage, toolCallID, kb, start, nil, err)
+		p.endTrialProgress(ctx, chatManage, toolCallID, kb, query, start, nil, err)
 		return ""
 	}
 	strategy := kb.EffectiveGraphIntentStrategy()
 	res, err := p.inner.trialTopK(ctx, graph, query, strategy, graphIntentDirectTopK)
 	if err != nil {
 		logger.Warnf(ctx, "[GraphIntentDirect] trial KB %s (strategy %s): %v", kb.ID, strategy, err)
-		p.endTrialProgress(ctx, chatManage, toolCallID, kb, start, nil, err)
+		p.endTrialProgress(ctx, chatManage, toolCallID, kb, query, start, nil, err)
 		return ""
 	}
-	p.endTrialProgress(ctx, chatManage, toolCallID, kb, start, res, nil)
+	p.endTrialProgress(ctx, chatManage, toolCallID, kb, query, start, res, nil)
 	seg := firstUsableSegment(res)
 	if seg == nil {
 		return "识别结果：未识别到匹配意图。\n当前图谱没有可判定的意图节点，请确认意图是否已录入图谱。"

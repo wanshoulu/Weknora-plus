@@ -239,20 +239,11 @@
                     </div>
                   </div>
 
-                  <div
-                    v-if="!event.pending && event.tool_name === 'graph_intent_trial' && event.tool_data"
-                    class="graph-intent-steps-fixed">
-                    <div class="gi-step-row">
-                      <span v-for="(step, stepIndex) in getGraphIntentSteps(event)" :key="stepIndex" class="gi-step">
-                        <ChatTimelineIcon width="14" height="14" :name="step.icon" :class="['gi-step-icon', step.state]" />
-                        <span>{{ step.label }}</span>
-                        <span v-if="step.note" class="gi-note">{{ step.note }}</span>
-                        <span v-if="stepIndex < getGraphIntentSteps(event).length - 1" class="gi-sep">&rarr;</span>
-                      </span>
-                    </div>
-                    <div v-if="getGraphIntentMeta(event)" class="gi-meta">{{ getGraphIntentMeta(event) }}</div>
-                    <div v-if="event.tool_data.error" class="gi-error">{{ event.tool_data.error }}</div>
-                  </div>
+                  <GraphIntentSteps
+                    v-if="!event.pending && event.tool_name === 'graph_intent_trial'"
+                    :tool-data="event.tool_data"
+                    :success="event.success"
+                  />
                   <div
                     v-if="!event.pending && (event.tool_name === 'search_knowledge' || event.tool_name === 'knowledge_search') && event.tool_data"
                     class="search-results-summary-fixed">
@@ -665,20 +656,11 @@
                   </div>
                 </div>
 
-                <div
-                  v-if="!event.pending && event.tool_name === 'graph_intent_trial' && event.tool_data"
-                  class="graph-intent-steps-fixed">
-                  <div class="gi-step-row">
-                    <span v-for="(step, stepIndex) in getGraphIntentSteps(event)" :key="stepIndex" class="gi-step">
-                      <ChatTimelineIcon width="14" height="14" :name="step.icon" :class="['gi-step-icon', step.state]" />
-                      <span>{{ step.label }}</span>
-                      <span v-if="step.note" class="gi-note">{{ step.note }}</span>
-                      <span v-if="stepIndex < getGraphIntentSteps(event).length - 1" class="gi-sep">&rarr;</span>
-                    </span>
-                  </div>
-                  <div v-if="getGraphIntentMeta(event)" class="gi-meta">{{ getGraphIntentMeta(event) }}</div>
-                  <div v-if="event.tool_data.error" class="gi-error">{{ event.tool_data.error }}</div>
-                </div>
+                <GraphIntentSteps
+                  v-if="!event.pending && event.tool_name === 'graph_intent_trial'"
+                  :tool-data="event.tool_data"
+                  :success="event.success"
+                />
                 <div
                   v-if="!event.pending && (event.tool_name === 'search_knowledge' || event.tool_name === 'knowledge_search') && event.tool_data"
                   class="search-results-summary-fixed">
@@ -839,6 +821,7 @@ import AskUserCard from './AskUserCard.vue';
 import SecureFormCard from './SecureFormCard.vue';
 import ChatActionIcon from '@/components/ChatActionIcon.vue';
 import ChatTimelineIcon from '@/components/ChatTimelineIcon.vue';
+import GraphIntentSteps from './GraphIntentSteps.vue';
 import HostApprovalCard from './HostApprovalCard.vue';
 import HostReviewRecord from './HostReviewRecord.vue';
 import { isHostApprovalEvent, isModelReview } from './hostApproval';
@@ -3118,64 +3101,6 @@ const getPlanStatusParts = (event: any) => {
 };
 
 // Get plan status items for display with icons
-// The engine reports one flag per retrieval path (local dice recall, semantic
-// vector recall, LLM arbitration) plus the decide() verdict. Render them in
-// engine order so the timeline mirrors the pipeline that actually ran, and keep
-// a 'degraded: <reason>' suffix verbatim -- that reason is the operator's only
-// signal for why a path did not contribute to the result.
-const GRAPH_INTENT_STAGES = ['local', 'semantic', 'model'];
-const GRAPH_INTENT_STATUSES = ['matched', 'clarify', 'no_match'];
-
-const graphIntentStageView = (rawStage: unknown) => {
-  const value = String(rawStage ?? '').trim();
-  if (!value || value === 'skipped') {
-    return { state: 'skipped', icon: 'minus-circle', note: t('agentStream.graphIntent.state.skipped') };
-  }
-  if (value === 'ok') {
-    return { state: 'ok', icon: 'check-circle', note: '' };
-  }
-  if (value === 'unavailable') {
-    return { state: 'unavailable', icon: 'close-circle', note: t('agentStream.graphIntent.state.unavailable') };
-  }
-  if (value.startsWith('degraded')) {
-    const reason = value.slice(value.indexOf(':') + 1).trim();
-    return { state: 'degraded', icon: 'help-circle', note: reason || t('agentStream.graphIntent.state.degraded') };
-  }
-  return { state: 'degraded', icon: 'help-circle', note: value };
-};
-
-const getGraphIntentSteps = (event: any) => {
-  const data = event?.tool_data || {};
-  const failed = event?.success === false;
-  const steps = GRAPH_INTENT_STAGES.map((stage) => {
-    const view = failed
-      ? { state: 'failed', icon: 'close-circle', note: t('agentStream.graphIntent.state.failed') }
-      : graphIntentStageView(data.stages?.[stage]);
-    return { ...view, label: t(`agentStream.graphIntent.steps.${stage}`) };
-  });
-  const statusKey = GRAPH_INTENT_STATUSES.includes(data.status) ? data.status : '';
-  steps.push({
-    state: failed ? 'failed' : 'verdict',
-    icon: failed ? 'close-circle' : 'ai-search',
-    label: t('agentStream.graphIntent.steps.verdict'),
-    note: failed
-      ? t('agentStream.graphIntent.state.failed')
-      : (statusKey ? t(`agentStream.graphIntent.verdict.${statusKey}`) : ''),
-  });
-  return steps;
-};
-
-const getGraphIntentMeta = (event: any) => {
-  const data = event?.tool_data || {};
-  const ms = Number(event?.duration_ms ?? event?.duration ?? 0) || 0;
-  const count = Number(data.intent_count ?? 0) || 0;
-  if (!count && !ms) return '';
-  const model = String(data.model || '').trim();
-  return model
-    ? t('agentStream.graphIntent.meta', { count, model, ms })
-    : t('agentStream.graphIntent.metaNoModel', { count, ms });
-};
-
 const getPlanStatusItems = (event: any) => {
   const parts = getPlanStatusParts(event);
   const items: Array<{ icon: string; class: string; label: string; count: number }> = [];
@@ -4184,71 +4109,6 @@ const handleAddToKnowledge = (answerEvent: any) => {
       color: var(--td-text-color-secondary);
       font-weight: 500;
     }
-  }
-}
-
-.graph-intent-steps-fixed {
-  padding: 2px 0 0 0;
-  background: transparent;
-  border-top: 0;
-
-  .gi-step-row {
-    font-size: var(--agent-step-summary-size);
-    color: var(--td-text-color-secondary);
-    line-height: 1.6;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-
-  .gi-step {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .gi-step-icon {
-    flex-shrink: 0;
-
-    &.ok,
-    &.verdict {
-      color: var(--td-brand-color);
-    }
-
-    &.skipped {
-      color: var(--td-text-color-placeholder);
-    }
-
-    &.degraded {
-      color: var(--td-warning-color);
-    }
-
-    &.unavailable,
-    &.failed {
-      color: var(--td-error-color);
-    }
-  }
-
-  .gi-note {
-    color: var(--td-text-color-placeholder);
-  }
-
-  .gi-sep {
-    color: var(--td-text-color-placeholder);
-    margin: 0 2px;
-  }
-
-  .gi-meta {
-    font-size: var(--agent-step-summary-size);
-    color: var(--td-text-color-placeholder);
-    margin-top: 2px;
-  }
-
-  .gi-error {
-    font-size: var(--agent-step-summary-size);
-    color: var(--td-error-color);
-    margin-top: 2px;
   }
 }
 

@@ -282,6 +282,9 @@ async function semanticRecall(query, candidates, embed = embedTexts) {
     if (c.qualifierGap && c.semanticScore < 70) c.score = Math.min(c.score, 39);
     if (c.semanticScore >= 65) c.evidence.push(`语义相近：${c.semanticScore} 分`);
   });
+  // The embedded pool, not the full candidate list, is what this path actually
+  // cost; report it so the consumer can show real per-stage numbers.
+  return pool.length;
 }
 function compact(candidate) {
   const { semanticText, actionMismatch, negative, qualifierGap, ...view } = candidate;
@@ -354,28 +357,45 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   const shape = splitQuery(query);
   const transfer = shape.transfer || null;
   const stages = { local: 'ok', semantic: 'skipped', model: 'skipped' };
+  // Per-path wall clock and volume, so a consumer can show what each path cost
+  // and what it moved on to the next one instead of only whether it ran.
+  const stageTimings = { local: 0, semantic: 0, model: 0 };
+  const stats = { scoredCandidates: 0, localHits: 0, semanticPool: 0, shortlisted: 0, judged: 0 };
+  const localStartedAt = Date.now();
   const perSegment = shape.segments.map((segment) => localRecall(document, segment, transfer));
+  stageTimings.local = Date.now() - localStartedAt;
+  stats.scoredCandidates = perSegment.reduce((sum, list) => sum + list.length, 0);
+  stats.localHits = perSegment.reduce((sum, list) => sum + list.filter((c) => c.localScore > 0).length, 0);
   if (policy.strategy !== 'rules') {
+    const semanticStartedAt = Date.now();
     try {
       const embed = dependencies.embed || embedTexts;
-      for (let i = 0; i < shape.segments.length; i++) await semanticRecall(shape.segments[i], perSegment[i], embed);
+      for (let i = 0; i < shape.segments.length; i++) {
+        const pooled = await semanticRecall(shape.segments[i], perSegment[i], embed);
+        stats.semanticPool += Number(pooled) || 0;
+      }
       stages.semantic = 'ok';
     } catch (error) { stages.semantic = `degraded: ${error.message}`; }
+    stageTimings.semantic = Date.now() - semanticStartedAt;
   }
   const selected = perSegment.map((list, index) => list.filter((c) => c.score >= (!inferAction(shape.segments[index]) && !transfer ? 15 : 25))
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, policy.topK));
   let judgments = [];
   let usedModel = '';
+  stats.shortlisted = selected.reduce((sum, list) => sum + list.length, 0);
   if (policy.strategy === 'hybrid' && policy.model !== 'off' && selected.some((list) => list.length)) {
     const routeInfo = dependencies.modelRoute || modelRoute(policy.model);
     if (routeInfo) {
+      const modelStartedAt = Date.now();
       try {
         judgments = await modelJudge(query, shape.segments, selected, routeInfo, dependencies.judgeCall || postProvider);
         if (!judgments.length) throw new Error('模型未返回逐项裁决');
         stages.model = judgments.length < selected.filter((list) => list.length).length ? 'degraded:部分问题未裁决' : 'ok';
         usedModel = routeInfo.id;
+        stats.judged = judgments.length;
       }
       catch (error) { stages.model = `degraded: ${error.message}`; }
+      stageTimings.model = Date.now() - modelStartedAt;
     } else stages.model = 'unavailable';
   }
   const segments = selected.map((candidates, index) => {
@@ -388,6 +408,7 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   const anyClarify = segments.some((s) => s.status === 'clarify');
   return { query, shape: shape.shape, status: anyClarify ? 'clarify' : allMatched ? 'matched' : 'no_match',
     segments, intentCount, engine: 'draft_hybrid', policy, stages, model: usedModel,
+    stageTimings, stats,
     reason: shape.shape === 'multi_task_same_intent' ? `多收款人转账：${transfer.payees.join('、')}，共享同一转账意图。` : shape.shape === 'multi_intent' ? `识别到 ${segments.length} 个独立问题，逐项判断。` : segments[0] && segments[0].reason || '当前草稿没有叶子意图。' };
 }
 
