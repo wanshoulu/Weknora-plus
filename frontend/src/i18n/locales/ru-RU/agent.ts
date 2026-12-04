@@ -1136,6 +1136,28 @@ export default {
       calledFailed: 'Ошибка вызова {name}',
       shellExecRunning: 'Выполнение команды в песочнице...'
     },
+    graphIntent: {
+      steps: {
+        local: 'Локальный поиск',
+        semantic: 'Семантический поиск',
+        model: 'Арбитраж модели',
+        verdict: 'Вердикт',
+      },
+      state: {
+        ok: 'готово',
+        skipped: 'пропущено',
+        degraded: 'деградировало',
+        unavailable: 'недоступно',
+        failed: 'ошибка',
+      },
+      verdict: {
+        matched: 'совпало',
+        clarify: 'требует уточнения',
+        no_match: 'нет совпадений',
+      },
+      meta: '{count} намерений в графе · {model} · {ms}ms',
+      metaNoModel: '{count} намерений в графе · {ms}ms',
+    },
     ragPipeline: {
       searching: 'Поиск в базе знаний...',
       searchingWithQuery: 'Поиск в базе знаний: «{query}»',

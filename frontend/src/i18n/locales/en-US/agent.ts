@@ -1576,6 +1576,28 @@ export default {
       parsedWithSkipped: 'Parsed {parsed} attachment(s), {skipped} skipped (still processing)',
       noneReady: 'No parsed attachments available'
     },
+    graphIntent: {
+      steps: {
+        local: 'Local recall',
+        semantic: 'Semantic recall',
+        model: 'Model arbitration',
+        verdict: 'Intent verdict',
+      },
+      state: {
+        ok: 'done',
+        skipped: 'skipped',
+        degraded: 'degraded',
+        unavailable: 'unavailable',
+        failed: 'failed',
+      },
+      verdict: {
+        matched: 'matched',
+        clarify: 'needs clarification',
+        no_match: 'no match',
+      },
+      meta: '{count} intents in graph · {model} · {ms}ms',
+      metaNoModel: '{count} intents in graph · {ms}ms',
+    },
     ragPipeline: {
       searching: 'Searching knowledge base...',
       searchingWithQuery: 'Searching knowledge base: "{query}"',

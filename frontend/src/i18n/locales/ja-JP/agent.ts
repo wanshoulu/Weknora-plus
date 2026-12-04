@@ -1576,6 +1576,28 @@ export default {
       parsedWithSkipped: '{parsed}件の添付ファイルを解析し、{skipped}件はスキップしました（処理中）',
       noneReady: '解析済みの添付ファイルがありません'
     },
+    graphIntent: {
+      steps: {
+        local: 'ローカル想起',
+        semantic: 'セマンティック想起',
+        model: 'モデル判定',
+        verdict: '意図出力',
+      },
+      state: {
+        ok: '完了',
+        skipped: 'スキップ',
+        degraded: '縮退',
+        unavailable: '利用不可',
+        failed: '失敗',
+      },
+      verdict: {
+        matched: '一致',
+        clarify: '要確認',
+        no_match: '不一致',
+      },
+      meta: 'グラフの意図 {count} 件 · {model} · {ms}ms',
+      metaNoModel: 'グラフの意図 {count} 件 · {ms}ms',
+    },
     ragPipeline: {
       searching: 'ナレッジベースを検索中...',
       searchingWithQuery: 'ナレッジベースを検索中:「{query}」',

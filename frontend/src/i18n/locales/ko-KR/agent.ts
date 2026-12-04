@@ -1136,6 +1136,28 @@ export default {
       calledFailed: '{name} 호출 실패',
       shellExecRunning: '샌드박스 명령 실행 중...'
     },
+    graphIntent: {
+      steps: {
+        local: '로컬 리콜',
+        semantic: '시맨틱 리콜',
+        model: '모델 판정',
+        verdict: '의도 출력',
+      },
+      state: {
+        ok: '완료',
+        skipped: '건너뜀',
+        degraded: '축소',
+        unavailable: '사용 불가',
+        failed: '실패',
+      },
+      verdict: {
+        matched: '일치',
+        clarify: '확인 필요',
+        no_match: '불일치',
+      },
+      meta: '그래프 의도 {count}개 · {model} · {ms}ms',
+      metaNoModel: '그래프 의도 {count}개 · {ms}ms',
+    },
     ragPipeline: {
       searching: '지식베이스 검색 중...',
       searchingWithQuery: '지식베이스 검색 중: 「{query}」',

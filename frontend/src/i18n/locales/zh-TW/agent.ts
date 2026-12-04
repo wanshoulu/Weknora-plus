@@ -1136,6 +1136,28 @@ export default {
       calledFailed: '呼叫 {name} 失敗',
       shellExecRunning: '正在執行沙箱命令...'
     },
+    graphIntent: {
+      steps: {
+        local: '本地召回',
+        semantic: '語義召回',
+        model: '模型裁決',
+        verdict: '意圖輸出',
+      },
+      state: {
+        ok: '完成',
+        skipped: '跳過',
+        degraded: '降級',
+        unavailable: '不可用',
+        failed: '失敗',
+      },
+      verdict: {
+        matched: '已匹配',
+        clarify: '需澄清',
+        no_match: '未匹配',
+      },
+      meta: '圖譜 {count} 個意圖 · {model} · {ms}ms',
+      metaNoModel: '圖譜 {count} 個意圖 · {ms}ms',
+    },
     ragPipeline: {
       searching: '正在檢索知識庫...',
       searchingWithQuery: '正在檢索知識庫：「{query}」',
