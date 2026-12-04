@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -59,7 +61,30 @@ const graphIntentDirectTopK = 5
 // graphIntentClarifyState keeps the previous turn's clarify candidates per
 // session so a bare-number reply can be resolved (choiceId flow). A session
 // runs one turn at a time; entries clear when the question is not a choice.
-var graphIntentClarifyState = map[string][]intentTrialCandidate{}
+// The RWMutex guards the map: concurrent sessions hit it concurrently even
+// though each session itself is serial.
+var (
+	graphIntentClarifyMu    sync.RWMutex
+	graphIntentClarifyState = map[string][]intentTrialCandidate{}
+)
+
+func clarifyCandidates(sessionID string) []intentTrialCandidate {
+	graphIntentClarifyMu.RLock()
+	defer graphIntentClarifyMu.RUnlock()
+	return graphIntentClarifyState[sessionID]
+}
+
+func setClarifyCandidates(sessionID string, cands []intentTrialCandidate) {
+	graphIntentClarifyMu.Lock()
+	defer graphIntentClarifyMu.Unlock()
+	graphIntentClarifyState[sessionID] = cands
+}
+
+func clearClarifyCandidates(sessionID string) {
+	graphIntentClarifyMu.Lock()
+	defer graphIntentClarifyMu.Unlock()
+	delete(graphIntentClarifyState, sessionID)
+}
 
 // OnEvent renders the verdict when intent-direct mode is on. Every other
 // turn falls through untouched.
@@ -80,6 +105,104 @@ func (p *PluginGraphIntentDirect) OnEvent(ctx context.Context,
 	return ErrSearchNothing
 }
 
+// graphIntentTrialTool is the user-facing progress tool name for the direct
+// verdict pipeline. It rides the standard tool_call/tool_result stream so the
+// frontend timeline renders it like any other pipeline step
+// (icon/title/i18n come from the agentStream.tools entry).
+const graphIntentTrialTool = "graph_intent_trial"
+
+// beginTrialProgress emits a pending graph_intent_trial tool_call for one KB.
+func (p *PluginGraphIntentDirect) beginTrialProgress(ctx context.Context,
+	chatManage *types.ChatManage, kb *types.KnowledgeBase, query string,
+) string {
+	if chatManage.EventBus == nil {
+		return ""
+	}
+	toolCallID := fmt.Sprintf("gi-%s", chatManage.MessageID)
+	args := map[string]any{
+		"knowledge_base_id": kb.ID,
+		"query":             query,
+	}
+	_ = chatManage.EventBus.Emit(ctx, types.Event{
+		ID:        fmt.Sprintf("gi-tc-%s-%s", chatManage.MessageID, kb.ID),
+		Type:      types.EventType(event.EventAgentToolCall),
+		SessionID: chatManage.SessionID,
+		Data: event.AgentToolCallData{
+			ToolCallID: toolCallID,
+			ToolName:   graphIntentTrialTool,
+			Arguments:  args,
+		},
+	})
+	return toolCallID
+}
+
+// endTrialProgress emits the matching tool_result with the engine stage
+// report: recall strategy, candidate count and the per-path stage flags
+// (local/semantic/model) mirrored from the engine response.
+func (p *PluginGraphIntentDirect) endTrialProgress(ctx context.Context,
+	chatManage *types.ChatManage, toolCallID string, kb *types.KnowledgeBase,
+	start time.Time, res *intentTrialResult, err error,
+) {
+	if chatManage.EventBus == nil || toolCallID == "" {
+		return
+	}
+	success := err == nil
+	output := ""
+	data := map[string]any{"knowledge_base_id": kb.ID}
+	if err != nil {
+		output = "意图识别失败"
+		data["error"] = err.Error()
+	} else if res != nil {
+		output = fmt.Sprintf("识别完成：%s（%d 个候选）", trialStatusText(res.Status), candidateCount(res))
+		data["status"] = res.Status
+		data["stages"] = res.Stages
+		data["model"] = res.Model
+		data["intent_count"] = res.IntentCount
+	}
+	_ = chatManage.EventBus.Emit(ctx, types.Event{
+		ID:        fmt.Sprintf("gi-tr-%s-%s", chatManage.MessageID, kb.ID),
+		Type:      types.EventType(event.EventAgentToolResult),
+		SessionID: chatManage.SessionID,
+		Data: event.AgentToolResultData{
+			ToolCallID: toolCallID,
+			ToolName:   graphIntentTrialTool,
+			Output:     output,
+			Error:      errString(err),
+			Success:    success,
+			Duration:   time.Since(start).Milliseconds(),
+			Data:       data,
+		},
+	})
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func candidateCount(res *intentTrialResult) int {
+	n := 0
+	for i := range res.Segments {
+		n += len(res.Segments[i].Candidates)
+	}
+	return n
+}
+
+func trialStatusText(status string) string {
+	switch status {
+	case "matched":
+		return "已匹配"
+	case "clarify":
+		return "意图不明确"
+	case "no_match":
+		return "未匹配"
+	default:
+		return status
+	}
+}
+
 // renderVerdict handles clarification confirmation first (a bare-number or
 // exact-name reply continues the previous clarify turn), then trials every
 // graph KB in scope and relays the engine verdict.
@@ -96,16 +219,16 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 
 	// Clarification confirmation (stock choiceId branch): the chosen
 	// candidate is re-emitted as matched.
-	if tail := graphIntentClarifyState[chatManage.SessionID]; len(tail) > 0 {
+	if tail := clarifyCandidates(chatManage.SessionID); len(tail) > 0 {
 		if choice, ok := matchClarifyChoice(query, tail); ok {
-			delete(graphIntentClarifyState, chatManage.SessionID)
+			clearClarifyCandidates(chatManage.SessionID)
 			var b strings.Builder
 			fmt.Fprintf(&b, "识别结果：**%s**（置信度 %d 分，命中）。您已确认该意图。\n判定依据：用户在澄清中确认了该意图。",
 				choice.Name, choice.Score)
 			return b.String()
 		}
 		// A real question clears the pending clarification.
-		delete(graphIntentClarifyState, chatManage.SessionID)
+		clearClarifyCandidates(chatManage.SessionID)
 	}
 
 	var b strings.Builder
@@ -122,7 +245,7 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 			kb.GraphIntentStrategy == types.GraphIntentStrategyOff {
 			continue
 		}
-		verdict := p.trialKB(ctx, chatManage.SessionID, kb, query)
+		verdict := p.trialKB(ctx, chatManage, kb, query)
 		if verdict == "" {
 			continue
 		}
@@ -142,19 +265,25 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 // engine wrote status/reason/clarification (decide()), the consumer only
 // numbers the candidates for the clarification round.
 func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
-	sessionID string, kb *types.KnowledgeBase, query string,
+	chatManage *types.ChatManage, kb *types.KnowledgeBase, query string,
 ) string {
+	toolCallID := p.beginTrialProgress(ctx, chatManage, kb, query)
+	start := time.Now()
+
 	graph, err := p.inner.loadGraph(ctx, kb.ID)
 	if err != nil {
 		logger.Warnf(ctx, "[GraphIntentDirect] load graph KB %s: %v", kb.ID, err)
+		p.endTrialProgress(ctx, chatManage, toolCallID, kb, start, nil, err)
 		return ""
 	}
 	strategy := kb.EffectiveGraphIntentStrategy()
 	res, err := p.inner.trialTopK(ctx, graph, query, strategy, graphIntentDirectTopK)
 	if err != nil {
 		logger.Warnf(ctx, "[GraphIntentDirect] trial KB %s (strategy %s): %v", kb.ID, strategy, err)
+		p.endTrialProgress(ctx, chatManage, toolCallID, kb, start, nil, err)
 		return ""
 	}
+	p.endTrialProgress(ctx, chatManage, toolCallID, kb, start, res, nil)
 	seg := firstUsableSegment(res)
 	if seg == nil {
 		return "识别结果：未识别到匹配意图。\n当前图谱没有可判定的意图节点，请确认意图是否已录入图谱。"
@@ -168,7 +297,7 @@ func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
 			fmt.Fprintf(&b, "%d. %s（%s，%d分）\n", i+1, c.Name, intentTypeOf(c), c.Score)
 		}
 		b.WriteString("\n回复序号（如\"1\"）确认对应意图；都不是请换个说法描述需求。")
-		graphIntentClarifyState[sessionID] = seg.Candidates
+		setClarifyCandidates(chatManage.SessionID, seg.Candidates)
 		return strings.TrimRight(b.String(), "\n")
 	}
 

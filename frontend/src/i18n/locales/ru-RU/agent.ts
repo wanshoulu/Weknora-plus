@@ -1130,6 +1130,8 @@ export default {
       attachmentParsingFailed: 'Ошибка разбора вложений',
       queryUnderstanding: 'Анализ запроса...',
       queryUnderstandDone: 'Запрос понят',
+      graphIntentTrialing: 'Распознавание интента графа...',
+      graphIntentTrialDone: 'Интент графа распознан',
       called: 'Вызван {name}',
       calledFailed: 'Ошибка вызова {name}',
       shellExecRunning: 'Выполнение команды в песочнице...'
@@ -1213,6 +1215,7 @@ export default {
       attachmentParsing: 'Разбор вложения',
       imageAnalysis: 'Анализ изображения',
       queryUnderstand: 'Понимание запроса',
+      graphIntentTrial: 'Распознавание интента графа',
       queryKnowledgeGraph: 'Запрос графа знаний',
       readSkill: 'Чтение навыка',
       executeSkillScript: 'Выполнение скрипта навыка',

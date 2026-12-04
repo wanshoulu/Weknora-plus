@@ -1215,6 +1215,7 @@ export default {
       attachmentParsing: 'Parsing Attachment',
       imageAnalysis: 'Image Analysis',
       queryUnderstand: 'Understand Query',
+      graphIntentTrial: 'Graph intent recognition',
       queryKnowledgeGraph: 'Knowledge Graph Query',
       readSkill: 'Read Skill',
       executeSkillScript: 'Execute Skill Script',
@@ -1636,6 +1637,8 @@ export default {
       attachmentParsingFailed: 'Attachment parsing failed',
       queryUnderstanding: 'Understanding query...',
       queryUnderstandDone: 'Query understood',
+      graphIntentTrialing: 'Recognizing graph intent...',
+      graphIntentTrialDone: 'Graph intent recognized',
       called: 'Called {name}',
       calledFailed: 'Failed to call {name}',
       shellExecRunning: 'Running sandbox command...'

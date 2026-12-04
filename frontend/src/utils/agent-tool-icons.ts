@@ -39,6 +39,9 @@ export function getAgentToolIconName(
   if (toolName === 'get_document_content' || toolName === 'wiki_read_page' || toolName === 'wiki_read_source_doc') {
     return 'file-search'
   }
+  if (toolName === 'graph_intent_trial' || toolName === 'query_knowledge_graph') {
+    return 'ai-search'
+  }
   if (toolName === 'todo_write') {
     return 'task'
   }

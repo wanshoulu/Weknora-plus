@@ -1215,6 +1215,7 @@ export default {
       attachmentParsing: '添付ファイルを解析',
       imageAnalysis: '画像解析',
       queryUnderstand: 'クエリを理解',
+      graphIntentTrial: 'グラフ意図認識',
       queryKnowledgeGraph: 'ナレッジグラフ照会',
       readSkill: 'スキルを読み取り',
       executeSkillScript: 'スキルスクリプトを実行',
@@ -1636,6 +1637,8 @@ export default {
       attachmentParsingFailed: '添付ファイルの解析に失敗しました',
       queryUnderstanding: 'クエリを理解中...',
       queryUnderstandDone: 'クエリを理解しました',
+      graphIntentTrialing: 'グラフ意図を認識中...',
+      graphIntentTrialDone: 'グラフ意図の認識が完了',
       called: '{name}を呼び出しました',
       calledFailed: '{name}の呼び出しに失敗しました',
       shellExecRunning: 'サンドボックスコマンドを実行中...'

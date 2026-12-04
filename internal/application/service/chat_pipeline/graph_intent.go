@@ -83,6 +83,8 @@ type intentTrialResult struct {
 	Segments      []intentTrialSegment `json:"segments"`
 	Reason        string               `json:"reason"`
 	IntentNodeCnt int                  `json:"intent_node_count"`
+	Model         string               `json:"model"`
+	Stages        map[string]string    `json:"stages"`
 }
 
 // OnEvent trials the selected graph KBs and stores matched intents for the

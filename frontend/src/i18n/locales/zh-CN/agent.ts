@@ -1130,6 +1130,8 @@ export default {
       attachmentParsingFailed: '附件解析失败',
       queryUnderstanding: '正在理解问题...',
       queryUnderstandDone: '已完成问题理解',
+      graphIntentTrialing: '正在识别图谱意图...',
+      graphIntentTrialDone: '已完成图谱意图识别',
       called: '调用 {name}',
       calledFailed: '调用 {name} 失败',
       shellExecRunning: '正在执行沙箱命令...'
@@ -1213,6 +1215,7 @@ export default {
       attachmentParsing: '解析附件',
       imageAnalysis: '查看图片内容',
       queryUnderstand: '理解问题',
+      graphIntentTrial: '图谱意图识别',
       queryKnowledgeGraph: '知识图谱查询',
       readSkill: '读取技能',
       executeSkillScript: '执行技能脚本',

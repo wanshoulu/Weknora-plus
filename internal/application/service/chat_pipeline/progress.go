@@ -43,6 +43,13 @@ func IsConsolidatedRetrievalStage(stage types.EventType, chatManage *types.ChatM
 	}
 	switch stage {
 	case types.CHUNK_SEARCH_PARALLEL, types.CHUNK_RERANK, types.CHUNK_MERGE, types.FILTER_TOP_K, types.GRAPH_INTENT:
+		// Intent-direct turns run no retrieval at all: the GRAPH_INTENT stage
+		// emits its own graph_intent_trial progress events. Folding them into
+		// the knowledge_search window showed a "searching knowledge base"
+		// spinner for a turn that never searches.
+		if chatManage.IntentDirectMode {
+			return false
+		}
 		return chatManage.NeedsRetrieval()
 	case types.WEB_FETCH:
 		return chatManage.WebSearchEnabled

@@ -1130,6 +1130,8 @@ export default {
       attachmentParsingFailed: '첨부 파일 파싱 실패',
       queryUnderstanding: '질문 이해 중...',
       queryUnderstandDone: '질문 이해 완료',
+      graphIntentTrialing: '그래프 의도 인식 중...',
+      graphIntentTrialDone: '그래프 의도 인식 완료',
       called: '{name} 호출 완료',
       calledFailed: '{name} 호출 실패',
       shellExecRunning: '샌드박스 명령 실행 중...'
@@ -1213,6 +1215,7 @@ export default {
       attachmentParsing: '첨부 파일 파싱',
       imageAnalysis: '이미지 내용 분석',
       queryUnderstand: '질문 이해',
+      graphIntentTrial: '그래프 의도 인식',
       queryKnowledgeGraph: '지식 그래프 조회',
       readSkill: '스킬 읽기',
       executeSkillScript: '스킬 스크립트 실행',
