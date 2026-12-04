@@ -71,9 +71,29 @@ type intentTrialCandidate struct {
 	LocalScore    int      `json:"localScore"`
 	SemanticScore int      `json:"semanticScore"`
 	Evidence      []string `json:"evidence"`
+	// The engine emits these on every candidate; carrying them lets the timeline
+	// say what a candidate is about instead of only its blended score.
+	BusinessObject string `json:"businessObject"`
+	Domain         string `json:"domain"`
 }
 
 // intentTrialSegment mirrors one query segment with its candidates.
+// intentTrialJudgment is the model's raw verdict for one segment. decide() folds
+// only reason/clarification into the segment, which hides whether the judge
+// accepted the top-scoring candidate or overruled it; keeping the raw judgment
+// alongside lets the timeline show the choice, the overrule and the question the
+// model wanted to ask.
+type intentTrialJudgment struct {
+	ID       string `json:"id"`
+	Clarify  bool   `json:"clarify"`
+	Question string `json:"question"`
+	Reason   string `json:"reason"`
+	// The blended ranking the judge was handed, so an overrule is visible
+	// without the consumer re-deriving which id scored highest.
+	TopCandidateID   string `json:"topCandidateId"`
+	TopCandidateName string `json:"topCandidateName"`
+}
+
 type intentTrialSegment struct {
 	Text           string                 `json:"text"`
 	Status         string                 `json:"status"`
@@ -82,6 +102,9 @@ type intentTrialSegment struct {
 	Clarification  string                 `json:"clarification"`
 	InferredAction string                 `json:"inferredAction"`
 	SelectedID     string                 `json:"selectedId"`
+	// Nil when no judge ran (rules-only strategy, model off, or a degraded call),
+	// so the timeline can say the verdict came from scores alone.
+	Judgment *intentTrialJudgment `json:"judgment"`
 }
 
 // intentTrialPolicy echoes the thresholds the verdict was decided against, so

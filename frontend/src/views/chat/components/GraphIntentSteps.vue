@@ -24,13 +24,109 @@
           <span class="gi-io-label">{{ t('agentStream.graphIntent.io.output') }}</span>
           <span class="gi-io-value">{{ stage.output }}</span>
         </div>
+
+        <!-- The judge's own verdict: which candidate it took, whether that
+             overruled the blended ranking, and the reason in its words. -->
+        <div v-if="stage.key === 'model' && judgment" class="gi-detail">
+          <div class="gi-detail-row">
+            <span class="gi-detail-label">{{ t('agentStream.graphIntent.detail.judgePicked') }}</span>
+            <span class="gi-detail-value">
+              {{ judgment.pickedName }}
+              <span class="gi-detail-id">{{ judgment.pickedId }}</span>
+            </span>
+          </div>
+          <div class="gi-detail-row">
+            <span class="gi-detail-label">{{ t('agentStream.graphIntent.detail.judgeStance') }}</span>
+            <span class="gi-detail-value">
+              <span v-if="judgment.clarify" class="gi-flag warn">
+                {{ t('agentStream.graphIntent.detail.judgeClarify') }}
+              </span>
+              <span v-else-if="judgment.overruled" class="gi-flag warn">
+                {{ t('agentStream.graphIntent.detail.judgeOverruled', { name: judgment.topName }) }}
+              </span>
+              <span v-else class="gi-flag ok">
+                {{ t('agentStream.graphIntent.detail.judgeAgreed') }}
+              </span>
+            </span>
+          </div>
+          <div v-if="judgment.clarify && judgment.question" class="gi-detail-row">
+            <span class="gi-detail-label">{{ t('agentStream.graphIntent.detail.judgeQuestion') }}</span>
+            <span class="gi-detail-value">{{ judgment.question }}</span>
+          </div>
+          <div v-if="judgment.reason" class="gi-detail-row">
+            <span class="gi-detail-label">{{ t('agentStream.graphIntent.detail.judgeReason') }}</span>
+            <span class="gi-detail-value">{{ judgment.reason }}</span>
+          </div>
+        </div>
+        <div v-else-if="stage.key === 'model' && !judgment" class="gi-detail">
+          <div class="gi-detail-row">
+            <span class="gi-detail-value gi-detail-muted">
+              {{ t('agentStream.graphIntent.detail.judgeNone') }}
+            </span>
+          </div>
+        </div>
+
+        <!-- The shortlist the verdict was decided on, with the two recall
+             scores behind each blended score and the evidence that produced it. -->
+        <div v-if="stage.key === 'verdict' && candidates.length" class="gi-cands">
+          <button
+            type="button"
+            class="gi-cands-toggle"
+            :aria-expanded="candsOpen ? 'true' : 'false'"
+            @click="candsOpen = !candsOpen"
+          >
+            <ChatTimelineIcon
+              class="gi-cands-chevron"
+              width="12"
+              height="12"
+              :name="candsOpen ? 'chevron-down' : 'chevron-right'"
+            />
+            {{ t('agentStream.graphIntent.detail.candidatesTitle', { count: candidates.length }) }}
+          </button>
+          <div v-if="candsOpen" class="gi-cand-list">
+            <div
+              v-for="(cand, ci) in candidates"
+              :key="cand.id || ci"
+              class="gi-cand"
+              :class="{ 'is-picked': cand.picked }"
+            >
+              <div class="gi-cand-head">
+                <span class="gi-cand-rank">{{ ci + 1 }}</span>
+                <span class="gi-cand-name">{{ cand.name }}</span>
+                <span v-if="cand.intentType" class="gi-cand-type">{{ cand.intentType }}</span>
+                <span v-if="cand.picked" class="gi-flag ok">
+                  {{ t('agentStream.graphIntent.detail.candSelected') }}
+                </span>
+                <span class="gi-cand-score">{{ cand.score }}</span>
+              </div>
+              <div class="gi-cand-scores">
+                {{ t('agentStream.graphIntent.detail.candScoreBreakdown', {
+                  score: cand.score, local: cand.localScore, sem: cand.semLabel,
+                }) }}
+                <span v-if="cand.businessObject" class="gi-cand-object">{{ cand.businessObject }}</span>
+              </div>
+              <button
+                v-if="cand.evidence.length"
+                type="button"
+                class="gi-cand-ev-toggle"
+                :aria-expanded="evOpen[cand.id] ? 'true' : 'false'"
+                @click="toggleEvidence(cand.id)"
+              >
+                {{ t('agentStream.graphIntent.detail.candEvidence', { count: cand.evidence.length }) }}
+              </button>
+              <ul v-if="cand.evidence.length && evOpen[cand.id]" class="gi-cand-ev">
+                <li v-for="(ev, ei) in cand.evidence" :key="ei">{{ ev }}</li>
+              </ul>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatTimelineIcon from '@/components/ChatTimelineIcon.vue';
 
@@ -175,7 +271,10 @@ const stages = computed(() => {
   // Verdict row: the thresholds it was decided against and the intent chosen.
   const statusKey = text(data.status);
   const selectedId = text(data.selected_id);
-  const picked = candidates.find((c) => text(c.id) === selectedId) || candidates[0];
+  // No candidates[0] fallback: an empty selected_id means the engine did not
+  // pick anything (clarify / no_match), and naming the top scorer here would
+  // contradict the verdict badge on the same row.
+  const picked = selectedId ? candidates.find((c) => text(c.id) === selectedId) : undefined;
   const match = num(policy.matchThreshold);
   const clarify = num(policy.clarifyThreshold);
   const margin = num(policy.ambiguityMargin);
@@ -209,6 +308,60 @@ const stages = computed(() => {
   });
 
   return rows;
+});
+
+/** The shortlist the verdict was decided on. Open by default because the user
+ *  asked to see the top candidates; each evidence list stays collapsed. */
+const candsOpen = ref(true);
+const evOpen = reactive<Record<string, boolean>>({});
+
+function toggleEvidence(id: string): void {
+  evOpen[id] = !evOpen[id];
+}
+
+const candidates = computed(() => {
+  const data = (props.toolData ?? {}) as Record<string, unknown>;
+  const list = Array.isArray(data.candidates) ? (data.candidates as Array<Record<string, unknown>>) : [];
+  const selectedId = text(data.selected_id);
+  return list.map((c) => ({
+    id: text(c.id),
+    name: text(c.name) || text(c.id),
+    intentType: text(c.intentType),
+    businessObject: text(c.businessObject),
+    score: num(c.score),
+    localScore: num(c.localScore),
+    // A null semantic score means the semantic path never scored this candidate
+    // (rules-only strategy), which reads differently from a genuine zero.
+    semLabel: c.semanticScore === null || c.semanticScore === undefined
+      ? t('agentStream.graphIntent.detail.candSemanticNone')
+      : String(num(c.semanticScore)),
+    evidence: Array.isArray(c.evidence) ? (c.evidence as unknown[]).map((e) => text(e)).filter(Boolean) : [],
+    picked: !!selectedId && text(c.id) === selectedId,
+  }));
+});
+
+/** The judge's raw verdict. Absent when no judge ran, which is itself worth
+ *  stating: the verdict then came from scores alone. */
+const judgment = computed(() => {
+  const data = (props.toolData ?? {}) as Record<string, unknown>;
+  const j = data.judgment;
+  if (!j || typeof j !== 'object') return null;
+  const raw = j as Record<string, unknown>;
+  const pickedId = text(raw.id);
+  const topId = text(raw.topCandidateId);
+  const list = Array.isArray(data.candidates) ? (data.candidates as Array<Record<string, unknown>>) : [];
+  const picked = list.find((c) => text(c.id) === pickedId);
+  return {
+    pickedId,
+    pickedName: text(picked && picked.name) || pickedId || t('agentStream.graphIntent.detail.judgeNoPick'),
+    // An overrule is when the judge took something other than the candidate the
+    // blended ranking put first; that is the case worth surfacing.
+    overruled: !!pickedId && !!topId && pickedId !== topId,
+    topName: text(raw.topCandidateName) || topId,
+    clarify: raw.clarify === true,
+    question: text(raw.question),
+    reason: text(raw.reason),
+  };
 });
 
 // The badge carries one word; the engine's reason for a degraded path is shown
@@ -355,5 +508,163 @@ function stateLabelOf(state: StageState): string {
   min-width: 0;
   color: var(--agent-step-color);
   word-break: break-word;
+}
+
+.gi-detail {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: var(--td-radius-default, 3px);
+  background: var(--td-bg-color-container-hover, rgba(0, 0, 0, 0.03));
+}
+
+.gi-detail-row {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.gi-detail-label {
+  flex-shrink: 0;
+  min-width: 60px;
+  color: var(--td-text-color-placeholder);
+}
+
+.gi-detail-value {
+  min-width: 0;
+  color: var(--agent-step-color);
+  word-break: break-word;
+}
+
+.gi-detail-muted {
+  color: var(--td-text-color-placeholder);
+}
+
+.gi-detail-id {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+  font-family: var(--td-font-family-medium, monospace);
+  word-break: break-all;
+}
+
+.gi-flag {
+  display: inline-block;
+  padding: 0 5px;
+  font-size: 11px;
+  border-radius: var(--td-radius-default, 3px);
+
+  &.ok {
+    color: var(--td-brand-color);
+    background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
+  }
+
+  &.warn {
+    color: var(--td-warning-color);
+    background: color-mix(in srgb, var(--td-warning-color) 12%, transparent);
+  }
+}
+
+.gi-cands {
+  margin-top: 6px;
+}
+
+.gi-cands-toggle,
+.gi-cand-ev-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--td-text-color-secondary, var(--agent-step-color));
+
+  &:hover {
+    color: var(--td-brand-color);
+  }
+}
+
+.gi-cands-chevron {
+  flex-shrink: 0;
+}
+
+.gi-cand-list {
+  margin-top: 5px;
+  padding-left: 16px;
+  border-left: 1px solid var(--agent-step-line-color);
+}
+
+.gi-cand {
+  padding: 4px 0;
+
+  & + .gi-cand {
+    border-top: 1px dashed var(--agent-step-line-color);
+  }
+
+  &.is-picked .gi-cand-name {
+    color: var(--td-brand-color);
+    font-weight: 500;
+  }
+}
+
+.gi-cand-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.gi-cand-rank {
+  flex-shrink: 0;
+  min-width: 14px;
+  color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
+}
+
+.gi-cand-name {
+  color: var(--agent-step-color);
+  word-break: break-word;
+}
+
+.gi-cand-type {
+  padding: 0 4px;
+  font-size: 11px;
+  border-radius: var(--td-radius-default, 3px);
+  color: var(--td-text-color-placeholder);
+  background: var(--td-bg-color-component, rgba(0, 0, 0, 0.05));
+}
+
+.gi-cand-score {
+  margin-left: auto;
+  color: var(--agent-step-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.gi-cand-scores {
+  padding-left: 20px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--td-text-color-placeholder);
+}
+
+.gi-cand-object {
+  margin-left: 6px;
+}
+
+.gi-cand-ev-toggle {
+  margin-left: 20px;
+}
+
+.gi-cand-ev {
+  margin: 2px 0 0 20px;
+  padding-left: 16px;
+  list-style: disc;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--td-text-color-placeholder);
 }
 </style>

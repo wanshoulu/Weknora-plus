@@ -172,6 +172,9 @@ func (p *PluginGraphIntentDirect) endTrialProgress(ctx context.Context,
 			data["clarification"] = seg.Clarification
 			data["selected_id"] = seg.SelectedID
 			data["candidates"] = seg.Candidates
+			// Raw judge output, nil when no judge ran. Without it the timeline can
+			// only show the folded reason, not which candidate the model picked.
+			data["judgment"] = seg.Judgment
 		}
 	}
 	_ = chatManage.EventBus.Emit(ctx, types.Event{

@@ -401,8 +401,20 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   const segments = selected.map((candidates, index) => {
     const judgment = judgments.find((item) => item.segment === index);
     const decision = decide(shape.segments[index], candidates, policy, judgment, transfer);
+    // decide() folds only reason/clarification into the decision. The raw
+    // judgment is reported alongside it so a consumer can tell whether the
+    // judge picked the top-scoring candidate or overruled the blended ranking,
+    // and can show the question the model itself wanted to ask.
+    const judgmentView = judgment
+      ? { id: string(judgment.id), clarify: judgment.clarify === true,
+          question: string(judgment.question), reason: string(judgment.reason),
+          // The blended ranking the model was handed, so an overrule is visible
+          // without the consumer having to re-derive which id scored highest.
+          topCandidateId: candidates.length ? string(candidates[0].id) : '',
+          topCandidateName: candidates.length ? string(candidates[0].name) : '' }
+      : null;
     return { text: shape.segments[index], inferredAction: transfer ? 'DO' : inferAction(shape.segments[index]),
-      candidates: candidates.map(compact), ...decision };
+      candidates: candidates.map(compact), judgment: judgmentView, ...decision };
   });
   const allMatched = segments.length > 0 && segments.every((s) => s.status === 'matched');
   const anyClarify = segments.some((s) => s.status === 'clarify');
