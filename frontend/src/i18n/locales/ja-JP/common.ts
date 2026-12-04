@@ -73,7 +73,9 @@ export default {
     logoutSuccess: 'ログアウトしました',
     myChats: 'マイチャット',
     apiChats: 'APIセッション',
-    noSessions: '会話はまだありません'
+    noSessions: '会話はまだありません',
+    expandMore: 'さらに {count} 件表示',
+    collapseGroup: '折りたたむ'
   },
   assistantEntryGuide: {
     stepOf: 'v0.9.0 の新機能',

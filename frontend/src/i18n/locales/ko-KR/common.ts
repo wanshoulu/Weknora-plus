@@ -663,6 +663,8 @@ export default {
     logoutSuccess: '로그아웃되었습니다',
     myChats: '내 대화',
     apiChats: 'API 세션',
-    noSessions: '대화가 없습니다'
+    noSessions: '대화가 없습니다',
+    expandMore: '{count}개 더 보기',
+    collapseGroup: '접기'
   }
 }

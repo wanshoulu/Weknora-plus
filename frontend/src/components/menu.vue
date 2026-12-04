@@ -155,13 +155,13 @@
                         <div class="submenu_empty">{{ t('menu.noSessions') }}</div>
                     </template>
                     <template v-else>
-                        <template v-for="group in filteredGroupedSessions" :key="group.key">
+                        <template v-for="group in renderedGroups" :key="group.key">
                             <div v-if="group.label" class="timeline_header session-list-row session-list-row--flat">
                                 <span class="session-list-row__body">
                                     <span class="timeline_header-label">{{ group.label }}</span>
                                 </span>
                             </div>
-                            <div v-for="subitem in group.items" :key="subitem.id"
+                            <div v-for="subitem in group.visibleItems" :key="subitem.id"
                                 class="submenu_item_p session-chat-row" :data-session-id="subitem.id" :class="{
                                     'session-chat-row--active': !batchMode && subitem.path === currentSecondpath,
                                     'session-chat-row--selected': batchMode && batchSelectedIds.includes(subitem.id),
@@ -182,6 +182,20 @@
                                     </div>
                                 </div>
                             </div>
+                            <button v-if="group.showToggle" type="button" class="session-group-toggle
+                                session-list-row session-list-row--flat" :aria-expanded="group.expanded"
+                                @click="toggleGroupExpanded(group.key)">
+                                <span class="session-group-toggle__label">
+                                    {{ group.expanded ? t('menu.collapseGroup')
+                                        : t('menu.expandMore', { count: group.hiddenCount }) }}
+                                </span>
+                                <svg class="session-group-toggle__chevron"
+                                    :class="{ 'is-expanded': group.expanded }" viewBox="0 0 16 16"
+                                    width="12" height="12" fill="none" aria-hidden="true">
+                                    <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5"
+                                        stroke-linecap="round" stroke-linejoin="round" />
+                                </svg>
+                            </button>
                         </template>
                         <div v-if="activeBucket?.loading && filteredGroupedSessions.length > 0"
                             class="session-list-loading session-list-row session-list-row--flat">
@@ -242,6 +256,7 @@ import {
 import SessionSourceFilter from './SessionSourceFilter.vue';
 import {
     SIDEBAR_BUCKET_PAGE_SIZE,
+    SIDEBAR_GROUP_VISIBLE_LIMIT,
     applyBucketCountProbe,
     buildBucketDefinitions,
     bucketHasMore,
@@ -250,9 +265,12 @@ import {
     flattenBucketItems,
     isChannelBucket,
     isChannelBucketKey,
+    loadExpandedGroups,
     mergeBucketPage,
     prependSessionToWebBucket,
     removeSessionFromBuckets,
+    sliceGroupItems,
+    writeExpandedGroups,
     type SidebarSessionBucket,
 } from './sessionSidebarBuckets';
 import type { SessionForGrouping } from './sessionGrouping';
@@ -581,6 +599,51 @@ const refreshSessionListScrollability = async () => {
     sessionListCanScroll.value = !!container && container.scrollHeight > container.clientHeight + 1;
 };
 
+// Each date group keeps a handful of rows on screen and folds the rest behind a
+// "show more" button; which groups the user opened survives a reload.
+const expandedGroups = ref<string[]>(loadExpandedGroups());
+
+// Groups the code opens for the user: batch select-all is about to act on every
+// row, so none of them may stay hidden, and the row currently in view (or a just
+// created fork) has to be reachable instead of buried in a folded group.
+const forcedOpenGroupKeys = computed<Set<string>>(() => {
+    const groups = filteredGroupedSessions.value;
+    if (batchMode.value) return new Set(groups.map((group) => group.key));
+
+    const activeId = currentSecondpath.value.startsWith('chat/')
+        ? currentSecondpath.value.slice('chat/'.length)
+        : '';
+    const focusIds = [activeId, pendingForkRevealId.value, revealedSessionId.value]
+        .filter((id): id is string => Boolean(id));
+    if (!focusIds.length) return new Set<string>();
+
+    const keys = new Set<string>();
+    for (const group of groups) {
+        if (group.items.some((item) => focusIds.includes(item.id))) keys.add(group.key);
+    }
+    return keys;
+});
+
+const renderedGroups = computed(() => {
+    const forced = forcedOpenGroupKeys.value;
+    return filteredGroupedSessions.value.map((group) => {
+        const userExpanded = expandedGroups.value.includes(group.key);
+        const isForced = forced.has(group.key);
+        const expanded = userExpanded || isForced;
+        const sliced = sliceGroupItems(group.items, SIDEBAR_GROUP_VISIBLE_LIMIT, expanded);
+        return {
+            ...group,
+            visibleItems: sliced.visible,
+            hiddenCount: sliced.hiddenCount,
+            expanded,
+            // A forced group is open for a reason the user did not ask for, so it
+            // offers no collapse control unless the user opened it themselves.
+            showToggle: group.items.length > SIDEBAR_GROUP_VISIBLE_LIMIT
+                && (userExpanded || !isForced),
+        };
+    });
+});
+
 /** 列表未撑满滚动区时自动续页（按当前可见 DOM 测量，避免折叠导致误判） */
 const ensureBucketFillsViewport = async (key: string) => {
     const MAX_ITERATIONS = 20;
@@ -590,6 +653,9 @@ const ensureBucketFillsViewport = async (key: string) => {
         const container = scrollContainer.value;
         const bucket = sessionBuckets.value[key];
         if (!container || !bucket || !bucketHasMore(bucket) || bucket.loading) break;
+        // Folding shortens the list by design, so a short scroll area no longer
+        // proves we ran out of rows. Refilling here would drain every page.
+        if (renderedGroups.value.some((group) => !group.expanded && group.hiddenCount > 0)) break;
 
         const hasOverflow = container.scrollHeight > container.clientHeight + 1;
         if (hasOverflow) break;
@@ -598,6 +664,15 @@ const ensureBucketFillsViewport = async (key: string) => {
         await loadBucketPage(key);
         if ((sessionBuckets.value[key]?.items.length ?? 0) <= prevCount) break;
     }
+};
+
+const toggleGroupExpanded = (key: string) => {
+    const expanded = expandedGroups.value.includes(key);
+    const next = expanded
+        ? expandedGroups.value.filter((item) => item !== key)
+        : [...expandedGroups.value, key];
+    expandedGroups.value = next;
+    writeExpandedGroups(next);
 };
 
 const mouseenteBotDownr = (val: string) => {
@@ -1647,6 +1722,46 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
         align-items: center;
         min-height: 26px;
         color: var(--td-text-color-placeholder);
+    }
+
+    // Per-group "show more" / "collapse" control. Shares the row paddings so its
+    // label lines up with the group header and the session rows around it.
+    .session-group-toggle {
+        width: 100%;
+        min-height: 26px;
+        margin: 0;
+        border: none;
+        background: none;
+        cursor: pointer;
+        font-family: var(--app-font-family);
+        font-size: var(--app-text-xs);
+        color: var(--td-text-color-placeholder);
+        text-align: left;
+        border-radius: var(--app-radius-sm);
+        transition: color var(--app-motion-fast) ease;
+
+        &:hover,
+        &:focus-visible {
+            color: var(--td-brand-color);
+        }
+    }
+
+    .session-group-toggle__label {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .session-group-toggle__chevron {
+        flex: 0 0 auto;
+        margin-left: 4px;
+        transition: transform var(--app-motion-fast) ease;
+
+        &.is-expanded {
+            transform: rotate(180deg);
+        }
     }
 
     .timeline_header {

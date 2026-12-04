@@ -73,7 +73,9 @@ export default {
     logoutSuccess: 'Logged out successfully',
     myChats: 'My chats',
     apiChats: 'API sessions',
-    noSessions: 'No conversations yet'
+    noSessions: 'No conversations yet',
+    expandMore: 'Show {count} more',
+    collapseGroup: 'Show less'
   },
   assistantEntryGuide: {
     stepOf: 'NEW IN v0.9.0',

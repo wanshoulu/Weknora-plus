@@ -5,6 +5,11 @@ import type { SessionForGrouping } from './sessionGrouping'
 
 export const SIDEBAR_BUCKET_PAGE_SIZE = 30
 
+/** Rows a date group keeps on screen before the rest fold behind "show more". */
+export const SIDEBAR_GROUP_VISIBLE_LIMIT = 5
+
+export const SESSION_GROUPS_EXPANDED_STORAGE_KEY = 'weknora:session-groups-expanded'
+
 export type SidebarBucketKind = 'web' | 'im' | 'embed' | 'api'
 
 export interface SidebarSessionBucket {
@@ -192,4 +197,54 @@ export function removeSessionFromBuckets(
     }
   }
   return next
+}
+
+export interface SlicedGroup<T extends SessionForGrouping> {
+  visible: T[]
+  hiddenCount: number
+}
+
+/**
+ * Fold a group down to `limit` rows. `expanded` short-circuits the slice so a
+ * caller can force a group open (batch select-all, the row being viewed) while
+ * still learning how much was hidden.
+ */
+export function sliceGroupItems<T extends SessionForGrouping>(
+  items: T[],
+  limit: number,
+  expanded: boolean,
+): SlicedGroup<T> {
+  if (expanded || limit <= 0 || items.length <= limit) {
+    return { visible: items, hiddenCount: 0 }
+  }
+  return { visible: items.slice(0, limit), hiddenCount: items.length - limit }
+}
+
+/** Parse the persisted fold state; anything unreadable means "nothing folded open". */
+export function readExpandedGroups(raw: string | null): string[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? parsed.filter((key): key is string => typeof key === 'string')
+      : []
+  } catch {
+    return []
+  }
+}
+
+export function loadExpandedGroups(): string[] {
+  try {
+    return readExpandedGroups(localStorage.getItem(SESSION_GROUPS_EXPANDED_STORAGE_KEY))
+  } catch {
+    return []
+  }
+}
+
+export function writeExpandedGroups(keys: string[]): void {
+  try {
+    localStorage.setItem(SESSION_GROUPS_EXPANDED_STORAGE_KEY, JSON.stringify(keys))
+  } catch {
+    // Private mode or quota: the fold simply stops surviving a reload.
+  }
 }

@@ -663,6 +663,8 @@ export default {
     logoutSuccess: '已退出登录',
     myChats: '我的对话',
     apiChats: 'API 会话',
-    noSessions: '暂无对话'
+    noSessions: '暂无对话',
+    expandMore: '展开更多（还有 {count} 条）',
+    collapseGroup: '收起'
   }
 }

@@ -663,6 +663,8 @@ export default {
     logoutSuccess: 'Вы вышли из системы',
     myChats: 'Мои чаты',
     apiChats: 'Сессии API',
-    noSessions: 'Пока нет диалогов'
+    noSessions: 'Пока нет диалогов',
+    expandMore: 'Показать ещё {count}',
+    collapseGroup: 'Свернуть'
   }
 }

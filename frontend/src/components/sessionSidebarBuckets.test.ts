@@ -7,6 +7,8 @@ import {
   buildBucketDefinitions,
   createEmptyBucket,
   prependSessionToWebBucket,
+  readExpandedGroups,
+  sliceGroupItems,
   type BucketDefinition,
 } from './sessionSidebarBuckets.ts'
 
@@ -86,4 +88,31 @@ test('buildBucketDefinitions hides channel buckets unless admin', () => {
     adminDefs.map((def) => def.key),
     ['im:feishu', 'embed:ch1', 'api', 'web'],
   )
+})
+
+test('sliceGroupItems folds a group down to the limit and reports the rest', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ id: `s${i}` }))
+  assert.deepEqual(sliceGroupItems(rows, 5, false), {
+    visible: rows.slice(0, 5),
+    hiddenCount: 7,
+  })
+})
+
+test('sliceGroupItems keeps every row when expanded or when nothing overflows', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ id: `s${i}` }))
+  assert.deepEqual(sliceGroupItems(rows, 5, true), { visible: rows, hiddenCount: 0 })
+
+  const exact = Array.from({ length: 5 }, (_, i) => ({ id: `s${i}` }))
+  assert.deepEqual(sliceGroupItems(exact, 5, false), { visible: exact, hiddenCount: 0 })
+
+  // limit <= 0 means "do not fold", never "show nothing".
+  assert.deepEqual(sliceGroupItems(rows, 0, false), { visible: rows, hiddenCount: 0 })
+})
+
+test('readExpandedGroups tolerates absent, malformed, and non-string entries', () => {
+  assert.deepEqual(readExpandedGroups(null), [])
+  assert.deepEqual(readExpandedGroups(''), [])
+  assert.deepEqual(readExpandedGroups('not json'), [])
+  assert.deepEqual(readExpandedGroups('{"today":true}'), [])
+  assert.deepEqual(readExpandedGroups('["today",7,"earlier"]'), ['today', 'earlier'])
 })
