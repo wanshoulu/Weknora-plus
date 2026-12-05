@@ -145,6 +145,17 @@ type KnowledgeBase struct {
 	// the recall path. Empty counts as "hybrid" (keyword+vector fusion), so
 	// rows written before the field existed keep the full engine.
 	GraphIntentStrategy string `yaml:"graph_intent_strategy" json:"graph_intent_strategy" gorm:"column:graph_intent_strategy;type:varchar(16)"`
+	// GraphIntentMatchThreshold is the minimum candidate score the intent
+	// engine accepts as a matched intent for this KB (engine clamps 40..85;
+	// engine default 55). 0 keeps the engine default, so rows written before
+	// the column existed are untouched. High-precision deployments raise it to
+	// force clarification instead of a weak match.
+	GraphIntentMatchThreshold int `yaml:"graph_intent_match_threshold" json:"graph_intent_match_threshold" gorm:"column:graph_intent_match_threshold"`
+	// GraphIntentClarifyThreshold is the minimum score for a candidate to be
+	// offered as a clarification choice (engine clamps 25..70; engine default
+	// 40). 0 keeps the engine default. Must stay at or below the match
+	// threshold; the service layer enforces it.
+	GraphIntentClarifyThreshold int `yaml:"graph_intent_clarify_threshold" json:"graph_intent_clarify_threshold" gorm:"column:graph_intent_clarify_threshold"`
 	// IsPinned and PinnedAt are computed per-caller from user_kb_pins
 	// (see migration 000050). They used to be stored on the row itself,
 	// which made pinning a workspace-wide ordering decision gated behind
@@ -963,6 +974,8 @@ func (kb *KnowledgeBase) EnsureDefaults() {
 		kb.GraphBuildMode = ""
 		kb.GraphTemplateKey = ""
 		kb.GraphIntentStrategy = ""
+		kb.GraphIntentMatchThreshold = 0
+		kb.GraphIntentClarifyThreshold = 0
 	}
 }
 
@@ -1010,6 +1023,51 @@ func (kb *KnowledgeBase) EffectiveGraphIntentStrategy() string {
 		return GraphIntentStrategyHybrid
 	}
 	return kb.GraphIntentStrategy
+}
+
+// Threshold bounds accepted for the per-KB intent thresholds. They mirror the
+// engine's own clamp (policyOptions) so a value the API stores can never be
+// silently rewritten by the engine into something the operator did not ask
+// for; validating here makes that impossible instead of invisible.
+const (
+	// GraphIntentMatchThresholdMin is the lowest accepted match threshold.
+	GraphIntentMatchThresholdMin = 40
+	// GraphIntentMatchThresholdMax is the highest accepted match threshold.
+	GraphIntentMatchThresholdMax = 85
+	// GraphIntentClarifyThresholdMin is the lowest accepted clarify threshold.
+	GraphIntentClarifyThresholdMin = 25
+	// GraphIntentClarifyThresholdMax is the highest accepted clarify threshold.
+	GraphIntentClarifyThresholdMax = 70
+)
+
+// EffectiveGraphIntentMatchThreshold returns the match threshold to send to
+// the engine, or 0 when this KB does not configure one. Zero means "omit the
+// field from the request" so the engine applies its own default -- the engine
+// stays the single source of truth for defaults, and a KB created before the
+// column existed keeps behaving exactly as it did.
+func (kb *KnowledgeBase) EffectiveGraphIntentMatchThreshold() int {
+	if kb == nil {
+		return 0
+	}
+	v := kb.GraphIntentMatchThreshold
+	if v < GraphIntentMatchThresholdMin || v > GraphIntentMatchThresholdMax {
+		return 0
+	}
+	return v
+}
+
+// EffectiveGraphIntentClarifyThreshold returns the clarify threshold to send
+// to the engine, or 0 when this KB does not configure one (see
+// EffectiveGraphIntentMatchThreshold for why zero means omit).
+func (kb *KnowledgeBase) EffectiveGraphIntentClarifyThreshold() int {
+	if kb == nil {
+		return 0
+	}
+	v := kb.GraphIntentClarifyThreshold
+	if v < GraphIntentClarifyThresholdMin || v > GraphIntentClarifyThresholdMax {
+		return 0
+	}
+	return v
 }
 
 // DefaultGraphTemplateKey is the graph-builder template library key used when

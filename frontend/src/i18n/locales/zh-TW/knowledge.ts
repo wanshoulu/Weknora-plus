@@ -1338,6 +1338,15 @@ export default {
         rulesTip: '完全離線、最快，口語變體召回弱',
         offTip: '提問不再觸發圖譜意圖識別',
       },
+      graphThreshold: {
+        title: '意圖識別閾值',
+        description: '命中與澄清的分數線，儲存後即時生效；留空或 0 表示使用引擎預設值（命中 55 / 澄清 40）。命中線必須不低於澄清線。',
+        match: '命中閾值（40-85）',
+        matchTip: '候選意圖達到該分數才直接命中；調高更保守，傾向發起澄清',
+        clarify: '澄清閾值（25-70）',
+        clarifyTip: '低於該分數的候選不參與澄清；調低可讓弱證據候選也有澄清機會',
+        defaultPlaceholder: '預設',
+      },
 graphTemplate: {
       title: '領域模板',
       description: '選擇圖譜的領域模板；未選可稍後在圖譜頁選。',

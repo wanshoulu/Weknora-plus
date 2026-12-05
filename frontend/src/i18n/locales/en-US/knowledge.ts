@@ -1056,6 +1056,15 @@ export default {
         rulesTip: 'Fully offline and fastest; weaker on spoken variants',
         offTip: 'Questions no longer trigger graph intent recognition',
       },
+      graphThreshold: {
+        title: 'Intent thresholds',
+        description: 'Score bars for matching and clarification. Applies instantly; leave empty or 0 for engine defaults (match 55 / clarify 40). The match bar must be no lower than the clarify bar.',
+        match: 'Match threshold (40-85)',
+        matchTip: 'A candidate scores at least this to match directly; raise it to be stricter and prefer clarification',
+        clarify: 'Clarify threshold (25-70)',
+        clarifyTip: 'Candidates below this score are excluded from clarification; lower it to let weak-evidence candidates be clarified',
+        defaultPlaceholder: 'Default',
+      },
 graphTemplate: {
       title: 'Domain template',
       description: 'Pick a domain template; you can also choose one later in the Graph tab.',

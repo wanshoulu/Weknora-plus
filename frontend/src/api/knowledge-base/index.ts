@@ -330,6 +330,10 @@ export function createKnowledgeBase(data: {
   graph_build_mode?: 'schema' | 'native';
   // 图谱意图识别召回策略：off=关闭；rules=关键词；semantic=向量；hybrid=融合（默认）。
   graph_intent_strategy?: 'off' | 'rules' | 'semantic' | 'hybrid';
+  // 图谱意图识别阈值覆盖：0（或缺省）= 用引擎默认（match 55 / clarify 40）。
+  // match 命中线 40..85，clarify 澄清线 25..70，且 match 必须 >= clarify。
+  graph_intent_match_threshold?: number;
+  graph_intent_clarify_threshold?: number;
   chunking_config?: any;
   image_processing_config?: ImageProcessingConfig;
   embedding_model_id?: string;
@@ -477,6 +481,17 @@ export function switchGraphBuildMode(kbId: string, mode: 'schema' | 'native') {
  */
 export function setGraphIntentStrategy(kbId: string, strategy: 'off' | 'rules' | 'semantic' | 'hybrid') {
   return put(`/api/v1/knowledge-bases/${kbId}/graph-intent-strategy`, { strategy });
+}
+
+/**
+ * 图谱意图识别阈值（match 命中线 40..85 / clarify 澄清线 25..70，0=引擎默认）。
+ * 即时生效、无破坏；match 必须 >= clarify，否则后端 400。
+ */
+export function setGraphIntentThresholds(kbId: string, matchThreshold: number, clarifyThreshold: number) {
+  return put(`/api/v1/knowledge-bases/${kbId}/graph-intent-thresholds`, {
+    match_threshold: matchThreshold,
+    clarify_threshold: clarifyThreshold,
+  });
 }
 
 /** 原生实体图节点（native 模式）。attributes[0] 可作为类型分色依据。 */

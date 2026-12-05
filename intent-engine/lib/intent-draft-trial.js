@@ -154,8 +154,22 @@ function localRecall(document, query, transfer) {
       evidence.push(`转账执行：给${transfer.payees.join('、')}转${transfer.amount || '金额'}`);
       if (transfer.payeeCount > 1) evidence.push(`多收款人：${transfer.payees.join('、')}`);
     }
-    const actionMismatch = !!(action && type && type !== action && !(action === 'ASK' && type === 'HELP') && !(action === 'DO' && type === 'TRANSFER'));
-    if (action) { raw += actionMismatch ? -0.28 : 0.27; evidence.push(actionMismatch ? `动作不符：${action}/${type}` : `动作一致：${type}`); }
+    // ASK is an interrogative WRAPPER ("怎么/如何/能否"), not a substantive
+    // action: "怎么还信用卡" asks how to do the REPAY action, so penalizing the
+    // REPAY intent for "action mismatch" is exactly backwards -- it starved the
+    // correct intent (local 78 -> 4) and let an absurd one win. Under an ASK
+    // query, ASK- and HELP-type intents keep the +0.27 agreement bonus (a
+    // genuine consultation), while every other type is NEUTRAL: no bonus, no
+    // penalty; literal + semantic evidence decides. Mismatch penalties between
+    // substantive actions (QUERY/DO/CANCEL/CHANGE) are unchanged.
+    const askNeutral = action === 'ASK' && type !== 'HELP' && type !== 'ASK';
+    const actionMismatch = !!(action && type && type !== action && !(action === 'ASK' && type === 'HELP') && !(action === 'DO' && type === 'TRANSFER')) && !askNeutral;
+    // Literal evidence supporting this candidate, captured BEFORE the action
+    // term is folded in. Only used to decide who is allowed into the semantic
+    // pool (see poolRank); every verdict still runs on `raw`/localScore, so no
+    // threshold, cap or ranking downstream changes meaning.
+    const literalEvidence = raw;
+    if (action && !askNeutral) { raw += actionMismatch ? -0.28 : 0.27; evidence.push(actionMismatch ? `动作不符：${action}/${type}` : `动作一致：${type}`); }
     if (negative) {
       raw -= 0.32;
       evidence.push(`命中排除边界：${negativeTerms.slice(0, 2).join('、')}`);
@@ -179,6 +193,7 @@ function localRecall(document, query, transfer) {
     return {
       id: node.id, name, domain: string(p.domain), intentType: type, businessObject: object,
       score: Math.max(0, Math.min(100, Math.round(raw * 100))), localScore: Math.max(0, Math.min(100, Math.round(raw * 100))),
+      literalEvidence: Math.max(0, Math.min(100, Math.round(literalEvidence * 100))),
       semanticScore: null, evidence, actionMismatch, negative, qualifierGap,
       // Which literal signals actually fired on this node. They are folded
       // into `raw` above, so without them the path can only report a count.
@@ -291,12 +306,13 @@ function cosine(a, b) {
   return aa && bb ? dot / Math.sqrt(aa * bb) : 0;
 }
 // A penalty that fires on every candidate is a constant, not a signal. It cannot
-// reorder anything, but it CAN drag the whole pool under clarifyThreshold (the
-// qualifier cap is 39, the threshold is 40) and turn an answerable query into
-// no_match. When the topic test fails for essentially the whole graph the topic
-// itself is unusable -- an interrogative left in, or a phrase the graph's
-// vocabulary never states -- so the cap is withheld and the reason reported
-// rather than silently flattening every score to 39.
+// reorder anything, but it CAN drag the whole pool under the clarify line and
+// turn an answerable query into no_match (caps are anchored just below
+// clarifyThreshold, so a fully-capped pool sits exactly on that edge). When the
+// topic test fails for essentially the whole graph the topic itself is unusable
+// -- an interrogative left in, or a phrase the graph's vocabulary never states
+// -- so the cap is withheld and the reason reported rather than silently
+// flattening every score.
 const QUALIFIER_GAP_INERT_RATE = 0.9;
 // Measured over the scored set, not the pool: the pool is the top of the
 // literal ranking and is systematically richer in the topic, so measuring there
@@ -304,11 +320,20 @@ const QUALIFIER_GAP_INERT_RATE = 0.9;
 // is too noisy to call inert.
 const QUALIFIER_GAP_MIN_SCORED = 20;
 
-async function semanticRecall(query, candidates, embed = embedTexts) {
+async function semanticRecall(query, candidates, embed = embedTexts, policy = DEFAULT_POLICY) {
   // 大图预筛：全量候选（>1000）一次 embedding 会被本地服务拒收（400），
-  // 且绝大多数候选 localScore=0、语义也救不回来。按字面分预筛 top 60 再进语义路。
+  // 且绝大多数候选字面证据为 0、语义也救不回来。按字面证据预筛 top 60 再进语义路。
+  //
+  // 排序键用 poolRank 而非 localScore：localScore 已经把「动作不符」-0.28 惩罚折进去，
+  // 而疑问句（"怎么还信用卡"→ASK）会把正确的动作型意图（还款=REPAY）字面分压到个位数，
+  // 导致它进不了池、向量路径永远看不到它、最终被无关意图顶替。poolRank 取「动作惩罚
+  // 之前的字面证据 literalEvidence」与 localScore 的较大值：动作一致的候选 localScore 更大、
+  // 行为不变；动作不符的候选凭其真实字面证据（命中业务对象/相近表达）争取进池资格，
+  // 让语义相似度有机会翻盘。进池后封顶仍照常运行（见 actionMismatch cap），所以这只是
+  // 准入，不是放行。池大小仍是 60，embedding 调用量不变。
+  const poolRank = (c) => Math.max(Number(c.localScore) || 0, Number(c.literalEvidence) || 0);
   const pool = candidates.length > 60
-    ? [...candidates].sort((a, b) => b.localScore - a.localScore || a.id.localeCompare(b.id)).slice(0, 60)
+    ? [...candidates].sort((a, b) => poolRank(b) - poolRank(a) || a.id.localeCompare(b.id)).slice(0, 60)
     : candidates;
   const scoredCount = candidates.length;
   const qualifierGapCount = candidates.reduce((n, c) => n + (c.qualifierGap ? 1 : 0), 0);
@@ -317,6 +342,12 @@ async function semanticRecall(query, candidates, embed = embedTexts) {
   const texts = [query, ...pool.map((c) => c.semanticText)];
   const vectors = await embed(texts);
   const caps = { actionMismatch: 0, negative: 0, qualifierGap: 0 };
+  // The action/qualifier caps must not sink a candidate BELOW the clarify
+  // line or it loses even the right to be clarified (the old fixed cap 39 vs
+  // threshold 40 turned answerable queries into silent no_match; decide()
+  // compares `score < clarifyThreshold`, so landing exactly ON the line keeps
+  // clarify eligibility). negative is a hard boundary and stays at 24.
+  const softCap = policy.clarifyThreshold;
   let semanticEvidence = 0;
   let semanticSum = 0;
   let semanticMax = 0;
@@ -328,9 +359,14 @@ async function semanticRecall(query, candidates, embed = embedTexts) {
     // Same cap order and same thresholds as before; a cap is only counted when
     // it actually lowered this candidate's score, which is what makes the
     // number mean something instead of restating a flag.
+    // actionMismatch is a soft signal about WORDING ("怎么还款" is phrased as a
+    // question but the intent is an action), so its cap keeps the candidate
+    // alive just above the clarify line: it must be clarifyable, never silently
+    // no_match. negative is a hard boundary the query crossed, so its cap stays
+    // fixed at 24 -- well below any clarify line -- on purpose.
     let score = Math.max(c.localScore, Math.round(c.semanticScore * 0.7 + c.localScore * 0.3));
     if (c.actionMismatch) {
-      const capped = Math.min(score, 39);
+      const capped = Math.min(score, softCap);
       if (capped < score) { caps.actionMismatch += 1; score = capped; }
     }
     if (c.negative) {
@@ -340,7 +376,7 @@ async function semanticRecall(query, candidates, embed = embedTexts) {
     // 业务限定词封顶只在语义证据不足时生效：semanticScore>=70 说明深层语义已对齐，
     // 豁免字面封顶（避免语义正确的结果被字面未覆盖压死）
     if (c.qualifierGap && !qualifierCapInert && c.semanticScore < 70) {
-      const capped = Math.min(score, 39);
+      const capped = Math.min(score, softCap);
       if (capped < score) { caps.qualifierGap += 1; score = capped; }
     }
     c.score = score;
@@ -832,7 +868,7 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
       const embed = dependencies.embed || embedTexts;
       const runs = [];
       for (let i = 0; i < shape.segments.length; i++) {
-        const run = await semanticRecall(shape.segments[i], perSegment[i], embed);
+        const run = await semanticRecall(shape.segments[i], perSegment[i], embed, policy);
         runs.push(run);
         stats.semanticPool += Number(run && run.pool) || 0;
       }

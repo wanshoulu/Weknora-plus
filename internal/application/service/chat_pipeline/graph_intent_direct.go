@@ -61,23 +61,78 @@ const graphIntentDirectTopK = 5
 // graphIntentClarifyState keeps the previous turn's clarify candidates per
 // session so a bare-number reply can be resolved (choiceId flow). A session
 // runs one turn at a time; entries clear when the question is not a choice.
+//
+// Entries expire after clarifyTTL and the map is bounded by
+// clarifyMaxSessions. Before this it grew without limit -- every session that
+// ever produced a clarification left an entry forever -- and a long-lived
+// process accumulated stale sessions indefinitely. The TTL matches the product
+// reality: a clarification answered ten minutes later is a new question, not a
+// continuation. Expiry is lazy on read plus a sweep on write; no background
+// goroutine, because the map is small and writes are rare (one per clarify
+// turn). State remains process-local: replicas still do not share it, which is
+// acceptable only while the deployment runs a single app instance.
+const (
+	clarifyTTL         = 10 * time.Minute
+	clarifyMaxSessions = 1000
+)
+
+type clarifyEntry struct {
+	cands    []intentTrialCandidate
+	storedAt time.Time
+}
+
 // The RWMutex guards the map: concurrent sessions hit it concurrently even
 // though each session itself is serial.
 var (
 	graphIntentClarifyMu    sync.RWMutex
-	graphIntentClarifyState = map[string][]intentTrialCandidate{}
+	graphIntentClarifyState = map[string]clarifyEntry{}
 )
 
 func clarifyCandidates(sessionID string) []intentTrialCandidate {
 	graphIntentClarifyMu.RLock()
-	defer graphIntentClarifyMu.RUnlock()
-	return graphIntentClarifyState[sessionID]
+	entry, ok := graphIntentClarifyState[sessionID]
+	graphIntentClarifyMu.RUnlock()
+	if !ok {
+		return nil
+	}
+	if time.Since(entry.storedAt) <= clarifyTTL {
+		return entry.cands
+	}
+	// Expired: drop it under the write lock, re-checking first in case another
+	// goroutine just replaced it with a fresh entry.
+	graphIntentClarifyMu.Lock()
+	if current, still := graphIntentClarifyState[sessionID]; still && time.Since(current.storedAt) > clarifyTTL {
+		delete(graphIntentClarifyState, sessionID)
+	}
+	graphIntentClarifyMu.Unlock()
+	return nil
 }
 
 func setClarifyCandidates(sessionID string, cands []intentTrialCandidate) {
 	graphIntentClarifyMu.Lock()
 	defer graphIntentClarifyMu.Unlock()
-	graphIntentClarifyState[sessionID] = cands
+	now := time.Now()
+	graphIntentClarifyState[sessionID] = clarifyEntry{cands: cands, storedAt: now}
+	if len(graphIntentClarifyState) <= clarifyMaxSessions {
+		return
+	}
+	// Over the bound: sweep expired entries first (usually enough), then evict
+	// the oldest until back under it.
+	for key, entry := range graphIntentClarifyState {
+		if now.Sub(entry.storedAt) > clarifyTTL {
+			delete(graphIntentClarifyState, key)
+		}
+	}
+	for len(graphIntentClarifyState) > clarifyMaxSessions {
+		var oldestKey string
+		var oldestAt time.Time
+		for key, entry := range graphIntentClarifyState {
+			if oldestKey == "" || entry.storedAt.Before(oldestAt) {
+				oldestKey, oldestAt = key, entry.storedAt
+			}
+		}
+		delete(graphIntentClarifyState, oldestKey)
+	}
 }
 
 func clearClarifyCandidates(sessionID string) {
@@ -186,7 +241,12 @@ func (p *PluginGraphIntentDirect) endTrialProgress(ctx context.Context,
 		output = "意图识别失败"
 		data["error"] = err.Error()
 	} else if res != nil {
-		output = fmt.Sprintf("识别完成：%s（%d 个候选）", trialStatusText(res.Status), candidateCount(res))
+		if len(res.Segments) > 1 {
+			output = fmt.Sprintf("识别完成：%s（%d 个问题，%d 个候选）",
+				trialStatusText(res.Status), len(res.Segments), candidateCount(res))
+		} else {
+			output = fmt.Sprintf("识别完成：%s（%d 个候选）", trialStatusText(res.Status), candidateCount(res))
+		}
 		data["status"] = res.Status
 		data["stages"] = res.Stages
 		data["model"] = res.Model
@@ -198,6 +258,12 @@ func (p *PluginGraphIntentDirect) endTrialProgress(ctx context.Context,
 		data["policy"] = res.Policy
 		data["shape"] = res.Shape
 		data["query"] = query
+		// The per-segment verdicts. GraphIntentSteps already reads
+		// data.segments (to divide local hits by segment count) and can now
+		// show what each segment decided instead of assuming there was one.
+		if len(res.Segments) > 0 {
+			data["segments"] = res.Segments
+		}
 		if seg := firstUsableSegment(res); seg != nil {
 			data["segment_text"] = seg.Text
 			data["inferred_action"] = seg.InferredAction
@@ -361,7 +427,15 @@ func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
 	}
 	p.updateTrialProgress(ctx, chatManage, toolCallID, kb, query, progress)
 
-	strategy := kb.EffectiveGraphIntentStrategy()
+	// Per-KB thresholds ride with the strategy so a precision-tuned KB reaches
+	// the engine instead of silently running on the defaults (the whole point
+	// of issue ⑥: the engine always supported thresholds, Go never sent them).
+	pol := graphIntentTrialPolicy{
+		strategy:         kb.EffectiveGraphIntentStrategy(),
+		topK:             graphIntentDirectTopK,
+		matchThreshold:   kb.EffectiveGraphIntentMatchThreshold(),
+		clarifyThreshold: kb.EffectiveGraphIntentClarifyThreshold(),
+	}
 
 	// The callback runs on this goroutine inside the NDJSON read loop, so the
 	// slice needs no lock. Every stage is kept and resent as a whole: the
@@ -377,7 +451,7 @@ func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
 		combined = append(combined, trialProgress...)
 		p.updateTrialProgress(ctx, chatManage, toolCallID, kb, query, combined)
 	}
-	res, err := p.inner.trialTopKStream(ctx, graph, query, strategy, graphIntentDirectTopK,
+	res, err := p.inner.trialTopKStream(ctx, graph, query, pol,
 		func(stage trialStageEvent) {
 			if stage.Stage == "verdict" {
 				// The verdict arrives with the result line; the tool_result
@@ -409,25 +483,63 @@ func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
 			sendProgress()
 		})
 	if err != nil {
-		logger.Warnf(ctx, "[GraphIntentDirect] trial KB %s (strategy %s): %v", kb.ID, strategy, err)
+		logger.Warnf(ctx, "[GraphIntentDirect] trial KB %s (strategy %s): %v", kb.ID, pol.strategy, err)
 		p.endTrialProgress(ctx, chatManage, toolCallID, kb, query, start, nil, err)
 		return ""
 	}
 	p.endTrialProgress(ctx, chatManage, toolCallID, kb, query, start, res, nil)
-	seg := firstUsableSegment(res)
-	if seg == nil {
+
+	// Every usable segment is rendered, not just the first: the engine already
+	// split the query, judged each segment (paying an LLM call per segment) and
+	// decided a status per segment. Dropping segments past the first meant
+	// "查余额然后转账给张三100" answered only the balance half while the
+	// transfer verdict -- computed and billed -- was silently discarded.
+	var usable []*intentTrialSegment
+	for i := range res.Segments {
+		if len(res.Segments[i].Candidates) > 0 {
+			usable = append(usable, &res.Segments[i])
+		}
+	}
+	if len(usable) == 0 {
 		return "识别结果：未识别到匹配意图。\n当前图谱没有可判定的意图节点，请确认意图是否已录入图谱。"
 	}
 
 	var b strings.Builder
+	// Clarify candidates across ALL segments are stored as one flat list, so a
+	// bare-number reply resolves against the numbering the user actually sees.
+	var pendingClarify []intentTrialCandidate
+	for si, seg := range usable {
+		if len(usable) > 1 {
+			if si > 0 {
+				b.WriteString("\n\n")
+			}
+			fmt.Fprintf(&b, "问题%d「%s」\n", si+1, seg.Text)
+		}
+		b.WriteString(renderSegmentVerdict(seg, &pendingClarify))
+	}
+	// Only write when this KB produced a clarification. The pending state was
+	// already cleared at the top of renderVerdict for any non-choice question;
+	// clearing again here would let a second KB's matched verdict wipe a first
+	// KB's clarify candidates in a multi-KB turn.
+	if len(pendingClarify) > 0 {
+		setClarifyCandidates(chatManage.SessionID, pendingClarify)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// renderSegmentVerdict renders one segment's verdict exactly the way the
+// single-segment path always did, appending clarify candidates (with their
+// display numbering already applied by the caller's flat list) to pending.
+func renderSegmentVerdict(seg *intentTrialSegment, pending *[]intentTrialCandidate) string {
+	var b strings.Builder
 	// clarify: engine's clarification text first, then numbered candidates.
 	if seg.Status == "clarify" && len(seg.Candidates) > 0 {
 		fmt.Fprintf(&b, "识别结果：意图不明确。\n%s\n候选意图（回复序号确认）：\n", seg.Clarification)
-		for i, c := range seg.Candidates {
-			fmt.Fprintf(&b, "%d. %s（%s，%d分）\n", i+1, c.Name, intentTypeOf(c), c.Score)
+		for _, c := range seg.Candidates {
+			*pending = append(*pending, c)
+			fmt.Fprintf(&b, "%d. %s（%s，%d分）\n", len(*pending), c.Name, intentTypeOf(c), c.Score)
 		}
 		b.WriteString("\n回复序号（如\"1\"）确认对应意图；都不是请换个说法描述需求。")
-		setClarifyCandidates(chatManage.SessionID, seg.Candidates)
 		return strings.TrimRight(b.String(), "\n")
 	}
 

@@ -923,6 +923,15 @@ export default {
         rulesTip: '完全离线、最快，口语变体召回弱',
         offTip: '提问不再触发图谱意图识别',
       },
+      graphThreshold: {
+        title: '意图识别阈值',
+        description: '命中与澄清的分数线，保存后即时生效；留空或 0 表示使用引擎默认值（命中 55 / 澄清 40）。命中线必须不低于澄清线。',
+        match: '命中阈值（40-85）',
+        matchTip: '候选意图达到该分数才直接命中；调高更保守，倾向发起澄清',
+        clarify: '澄清阈值（25-70）',
+        clarifyTip: '低于该分数的候选不参与澄清；调低可让弱证据候选也有澄清机会',
+        defaultPlaceholder: '默认',
+      },
 graphTemplate: {
       title: '领域模板',
       description: '选择图谱的领域模板；未选可稍后在图谱页选。',

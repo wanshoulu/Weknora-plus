@@ -61,6 +61,12 @@ const server = http.createServer(async (req, res) => {
       if (!query) return send(res, 400, { error: 'ORG_GRAPH_TRIAL_QUERY', message: 'query required' });
       const doc = toIntentDocument(graph);
       const policy = body.policy || { strategy: 'rules', topK: 5 };
+      // One access line per trial: endpoint, query head and policy. This is
+      // what makes "is the engine being called once or twice per turn?"
+      // answerable from `docker logs intent-engine` instead of from timing
+      // arithmetic alone. On stderr so it survives a stdout redirect and shows
+      // in container logs at any LOG_LEVEL of the Go app.
+      console.error(`[intent-engine] ${streaming ? 'STREAM' : 'TRIAL  '} q="${query.slice(0, 30)}" strategy=${policy.strategy || '-'} match=${policy.matchThreshold ?? '-'} clarify=${policy.clarifyThreshold ?? '-'} nodes=${graph.nodes.length}`);
 
       // Single trial call, same contract as the graph-builder /trial
       // consumer: the engine's normalize() already strips spoken fillers.

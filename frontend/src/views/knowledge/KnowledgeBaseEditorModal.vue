@@ -91,6 +91,42 @@
                 </t-radio-group>
                 <p class="form-tip">{{ $t('knowledgeEditor.graphStrategy.' + formData.graphIntentStrategy + 'Tip') }}</p>
               </div>
+              <!-- 意图识别阈值：命中线与澄清线，0 = 引擎默认（55 / 40）。仅 strategy != off 时有意义 -->
+              <div
+                class="form-item kb-graph-thresholds"
+                :class="{ 'is-disabled': formData.graphIntentStrategy === 'off' }"
+              >
+                <label class="form-label">{{ $t('knowledgeEditor.graphThreshold.title') }}</label>
+                <p class="form-tip">{{ $t('knowledgeEditor.graphThreshold.description') }}</p>
+                <div class="kb-graph-threshold-row">
+                  <div class="kb-graph-threshold-field">
+                    <label class="kb-graph-threshold-label">{{ $t('knowledgeEditor.graphThreshold.match') }}</label>
+                    <t-input-number
+                      v-model="formData.graphIntentMatchThreshold"
+                      :min="0"
+                      :max="85"
+                      :step="1"
+                      theme="normal"
+                      :disabled="formData.graphIntentStrategy === 'off'"
+                      :placeholder="$t('knowledgeEditor.graphThreshold.defaultPlaceholder')"
+                    />
+                    <p class="form-tip">{{ $t('knowledgeEditor.graphThreshold.matchTip') }}</p>
+                  </div>
+                  <div class="kb-graph-threshold-field">
+                    <label class="kb-graph-threshold-label">{{ $t('knowledgeEditor.graphThreshold.clarify') }}</label>
+                    <t-input-number
+                      v-model="formData.graphIntentClarifyThreshold"
+                      :min="0"
+                      :max="70"
+                      :step="1"
+                      theme="normal"
+                      :disabled="formData.graphIntentStrategy === 'off'"
+                      :placeholder="$t('knowledgeEditor.graphThreshold.defaultPlaceholder')"
+                    />
+                    <p class="form-tip">{{ $t('knowledgeEditor.graphThreshold.clarifyTip') }}</p>
+                  </div>
+                </div>
+              </div>
               <p v-if="editorMode === 'edit' && formData.graphBuildMode !== initialGraphBuildMode" class="locked-tip">
                 <t-icon name="warning-circle" class="locked-tip-icon" />
                 <span>{{ $t('knowledgeEditor.graphMode.switchWarning') }}</span>
@@ -697,6 +733,8 @@ import {
   updateKnowledgeBase,
   rebuildKBIndex,
   switchGraphBuildMode,
+  setGraphIntentStrategy,
+  setGraphIntentThresholds,
   generateKnowledgeBaseProfile,
   mergeImageActions,
   fetchImageAttrSchema,
@@ -843,6 +881,11 @@ const tenantDefaultStorageProvider = ref('local')
 const initialIndexingStrategy = ref<any>(null)
 // 加载时的建图方式（仅 graph KB），用于编辑模式提交时检测模式切换
 const initialGraphBuildMode = ref<'schema' | 'native'>('schema')
+// 加载时的意图策略与阈值快照：编辑模式保存时只在变化时才调用对应 setter，
+// 避免每次保存都发无意义的 PUT
+const initialGraphIntentStrategy = ref<'off' | 'rules' | 'semantic' | 'hybrid'>('hybrid')
+const initialGraphIntentMatchThreshold = ref(0)
+const initialGraphIntentClarifyThreshold = ref(0)
 const dsCount = ref(0)
 // Identifier of the user who created this KB. Empty for older rows
 // that predate per-KB ownership tracking; those KBs have no "owner" and
@@ -1055,6 +1098,9 @@ const initFormData = (type: 'document' | 'faq' | 'graph' = 'document') => {
     graphBuildMode: 'schema' as 'schema' | 'native',
     graphTemplateKey: '',
     graphIntentStrategy: 'hybrid' as 'off' | 'rules' | 'semantic' | 'hybrid',
+    // 意图识别阈值覆盖（仅 graph 类型）：0 = 引擎默认（match 55 / clarify 40）
+    graphIntentMatchThreshold: 0,
+    graphIntentClarifyThreshold: 0,
     name: '',
     description: '',
     faqConfig: {
@@ -1225,6 +1271,9 @@ const loadKBData = async (
       graphBuildMode: (kb as any).graph_build_mode === 'native' ? 'native' : 'schema',
       graphTemplateKey: (kb as any).graph_template_key || '',
       graphIntentStrategy: (kb as any).graph_intent_strategy || 'hybrid',
+      // 阈值覆盖：0/缺省 = 引擎默认；Number() 防后端返回字符串
+      graphIntentMatchThreshold: Number((kb as any).graph_intent_match_threshold) || 0,
+      graphIntentClarifyThreshold: Number((kb as any).graph_intent_clarify_threshold) || 0,
       name: kb.name || '',
       description: kb.description || '',
       faqConfig: {
@@ -1356,6 +1405,9 @@ const loadKBData = async (
     initialStorageProvider.value = formData.value.storageProvider
     initialIndexingStrategy.value = { ...formData.value.indexingStrategy }
     initialGraphBuildMode.value = formData.value.graphBuildMode
+    initialGraphIntentStrategy.value = formData.value.graphIntentStrategy
+    initialGraphIntentMatchThreshold.value = formData.value.graphIntentMatchThreshold
+    initialGraphIntentClarifyThreshold.value = formData.value.graphIntentClarifyThreshold
   } catch (error) {
     if (!isCurrentKBLoad(generation, kbId)) return
     console.error('Failed to load knowledge base data:', error)
@@ -1715,7 +1767,7 @@ const buildSubmitData = () => {
     description: formData.value.description,
     type: formData.value.type,
     // 建图方式（仅 graph 类型；创建时随 body 提交，后端空值当 schema）
-    ...(formData.value.type === 'graph' ? { graph_build_mode: formData.value.graphBuildMode, graph_template_key: formData.value.graphTemplateKey || '', graph_intent_strategy: formData.value.graphIntentStrategy } : {}),
+    ...(formData.value.type === 'graph' ? { graph_build_mode: formData.value.graphBuildMode, graph_template_key: formData.value.graphTemplateKey || '', graph_intent_strategy: formData.value.graphIntentStrategy, graph_intent_match_threshold: formData.value.graphIntentMatchThreshold || 0, graph_intent_clarify_threshold: formData.value.graphIntentClarifyThreshold || 0 } : {}),
     chunking_config: {
       chunk_size: formData.value.chunkingConfig.chunkSize,
       chunk_overlap: formData.value.chunkingConfig.chunkOverlap,
@@ -2058,6 +2110,37 @@ const doSubmit = async () => {
       await updateKBConfig(kbId, config)
       MessagePlugin.success(t('knowledgeEditor.messages.updateSuccess'))
 
+      // 意图识别策略/阈值变更（graph KB）：即时生效、无破坏，只在值确实
+      // 变化时调用专用 setter。策略此前编辑模式漏保存（setGraphIntentStrategy
+      // 从未被调用，radio 改了等于没改），这里一并修复。
+      if (isGraphKb.value && formData.value) {
+        if (formData.value.graphIntentStrategy !== initialGraphIntentStrategy.value) {
+          try {
+            await setGraphIntentStrategy(kbId, formData.value.graphIntentStrategy)
+            initialGraphIntentStrategy.value = formData.value.graphIntentStrategy
+          } catch (e: any) {
+            console.error('Set graph intent strategy failed:', e)
+            MessagePlugin.error(e?.message || t('common.operationFailed'))
+          }
+        }
+        const matchChanged = formData.value.graphIntentMatchThreshold !== initialGraphIntentMatchThreshold.value
+        const clarifyChanged = formData.value.graphIntentClarifyThreshold !== initialGraphIntentClarifyThreshold.value
+        if (matchChanged || clarifyChanged) {
+          try {
+            await setGraphIntentThresholds(
+              kbId,
+              formData.value.graphIntentMatchThreshold || 0,
+              formData.value.graphIntentClarifyThreshold || 0,
+            )
+            initialGraphIntentMatchThreshold.value = formData.value.graphIntentMatchThreshold
+            initialGraphIntentClarifyThreshold.value = formData.value.graphIntentClarifyThreshold
+          } catch (e: any) {
+            console.error('Set graph intent thresholds failed:', e)
+            MessagePlugin.error(e?.message || t('common.operationFailed'))
+          }
+        }
+      }
+
       // 建图方式切换（graph KB）：清空原生实体图与 Graph 画布已发布图数据，
       // 有文档时立即触发重新解析重建
       if (isGraphKb.value && formData.value && formData.value.graphBuildMode !== initialGraphBuildMode.value) {
@@ -2147,6 +2230,9 @@ const resetState = () => {
   tenantDefaultStorageProvider.value = 'local'
   initialIndexingStrategy.value = null
   initialGraphBuildMode.value = 'schema'
+  initialGraphIntentStrategy.value = 'hybrid'
+  initialGraphIntentMatchThreshold.value = 0
+  initialGraphIntentClarifyThreshold.value = 0
   saving.value = false
   loading.value = false
   chunkingDirty.value = false
@@ -2427,6 +2513,29 @@ watch(() => chatResources.allModels, (list) => {
   &:last-child {
     margin-bottom: 0;
   }
+}
+
+// 意图阈值双列输入：窄屏折行，禁用态整体降透明度（strategy=off 时无意义）
+.kb-graph-threshold-row {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.kb-graph-threshold-field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.kb-graph-threshold-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+}
+
+.kb-graph-thresholds.is-disabled {
+  opacity: 0.55;
 }
 
 .form-label {

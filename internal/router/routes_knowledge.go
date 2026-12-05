@@ -254,6 +254,10 @@ func RegisterKnowledgeBaseRoutes(r *gin.RouterGroup, handler *handler.KnowledgeB
 	// 下一次提问即按新策略走 GRAPH_INTENT 阶段；off 为显式关闭意图识别。
 	kbManagement.PUT("/:id/graph-intent-strategy", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"),
 		handler.UpdateGraphIntentStrategy)
+	// 图谱意图识别阈值（match 40..85 / clarify 25..70，0=引擎默认）— 即时生效无破坏，
+	// 下一次提问即按新阈值判定；match 必须 >= clarify。
+	kbManagement.PUT("/:id/graph-intent-thresholds", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"),
+		handler.UpdateGraphIntentThresholds)
 		kbManagement.PATCH("/:id", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.PatchKnowledgeBase)
 		// 立即重新生成知识库 AI 描述 — 与更新知识库同档鉴权；同步执行一次小模型调用。
 		kbManagement.POST("/:id/profile/generate", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"),

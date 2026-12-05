@@ -1248,6 +1248,63 @@ func (s *knowledgeBaseService) SetGraphIntentStrategy(ctx context.Context, id, s
 	return kb, nil
 }
 
+// SetGraphIntentThresholds records the per-KB intent-engine score thresholds.
+// Like the strategy this is instant and lossless — the very next question is
+// judged against the new bars. 0 means "no override": the Go trial layer omits
+// the field so the engine applies its own default (55 match / 40 clarify).
+//
+// A threshold of 0 is always accepted (it is the documented "reset to
+// default"); any non-zero value must sit inside the engine's own clamp range
+// so a stored value can never be silently rewritten by the engine. The match
+// bar must be at least the clarify bar: a candidate that clears clarify but
+// not match is exactly the case that should be offered as a clarification, and
+// inverting them would make that state unreachable.
+func (s *knowledgeBaseService) SetGraphIntentThresholds(ctx context.Context, id string, matchThreshold, clarifyThreshold int) (*types.KnowledgeBase, error) {
+	if matchThreshold != 0 && (matchThreshold < types.GraphIntentMatchThresholdMin || matchThreshold > types.GraphIntentMatchThresholdMax) {
+		return nil, apperrors.NewBadRequestError(
+			fmt.Sprintf("graph intent match threshold must be 0 (engine default) or between %d and %d",
+				types.GraphIntentMatchThresholdMin, types.GraphIntentMatchThresholdMax))
+	}
+	if clarifyThreshold != 0 && (clarifyThreshold < types.GraphIntentClarifyThresholdMin || clarifyThreshold > types.GraphIntentClarifyThresholdMax) {
+		return nil, apperrors.NewBadRequestError(
+			fmt.Sprintf("graph intent clarify threshold must be 0 (engine default) or between %d and %d",
+				types.GraphIntentClarifyThresholdMin, types.GraphIntentClarifyThresholdMax))
+	}
+	// Resolve 0 to the engine default before comparing, so "match=0
+	// (default 55), clarify=60" is correctly rejected as inverted instead of
+	// passing because 0 < 60.
+	effectiveMatch := matchThreshold
+	if effectiveMatch == 0 {
+		effectiveMatch = 55
+	}
+	effectiveClarify := clarifyThreshold
+	if effectiveClarify == 0 {
+		effectiveClarify = 40
+	}
+	if effectiveMatch < effectiveClarify {
+		return nil, apperrors.NewBadRequestError(
+			"graph intent match threshold must be greater than or equal to the clarify threshold")
+	}
+	kb, err := s.GetKnowledgeBaseByIDOnly(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if kb.Type != types.KnowledgeBaseTypeGraph {
+		return nil, apperrors.NewBadRequestError("only graph-type knowledge bases have graph intent thresholds")
+	}
+	if kb.GraphIntentMatchThreshold == matchThreshold && kb.GraphIntentClarifyThreshold == clarifyThreshold {
+		return kb, nil
+	}
+	kb.GraphIntentMatchThreshold = matchThreshold
+	kb.GraphIntentClarifyThreshold = clarifyThreshold
+	if err := s.repo.UpdateKnowledgeBase(ctx, kb); err != nil {
+		logger.ErrorWithFields(ctx, err, map[string]interface{}{"knowledge_base_id": kb.ID})
+		return nil, apperrors.NewInternalServerError("failed to persist graph intent thresholds")
+	}
+	logger.Infof(ctx, "graph KB %s intent thresholds set to match=%d clarify=%d", kb.ID, matchThreshold, clarifyThreshold)
+	return kb, nil
+}
+
 // ProcessKBDelete handles async knowledge base deletion task
 // This method performs heavy cleanup operations: deleting embeddings, chunks, files, and graph data
 func (s *knowledgeBaseService) ProcessKBDelete(ctx context.Context, t *asynq.Task) (err error) {

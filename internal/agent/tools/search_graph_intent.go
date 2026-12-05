@@ -205,10 +205,20 @@ func (t *SearchGraphIntentTool) trialKB(ctx context.Context, kbID, query string)
 		hit.Err = err.Error()
 		return hit
 	}
+	// Per-KB thresholds ride with the strategy, mirroring the chat pipeline's
+	// trialTopKStream: omit them (not send zero) so an unconfigured KB keeps
+	// the engine default and the wire payload is unchanged from before.
+	policy := map[string]any{"strategy": kbIntentStrategy(kb), "topK": 5}
+	if v := kb.EffectiveGraphIntentMatchThreshold(); v > 0 {
+		policy["matchThreshold"] = v
+	}
+	if v := kb.EffectiveGraphIntentClarifyThreshold(); v > 0 {
+		policy["clarifyThreshold"] = v
+	}
 	body := sidecarRequest{
 		Graph:  graph,
 		Query:  query,
-		Policy: map[string]any{"strategy": kbIntentStrategy(kb), "topK": 5},
+		Policy: policy,
 	}
 	buf, err := json.Marshal(body)
 	if err != nil {

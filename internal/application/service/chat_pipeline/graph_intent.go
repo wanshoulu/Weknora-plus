@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -29,9 +30,15 @@ type PluginGraphIntent struct {
 	enabled           bool
 }
 
-// graphIntentTimeout bounds the sidecar call. The engine is pure in-process
-// rules in "rules" mode; 10s is generous even with a slow cold start.
-const graphIntentTimeout = 45 * time.Second
+// graphIntentTimeout bounds the sidecar call, including reading the whole
+// NDJSON stream. Measured on the live 2237-node graph: a cold single trial is
+// 9.2s (7.3s of that the LLM judge) and a warm one 4.0s. 45s was ~5x the cold
+// case, which for an agent whose entire purpose is answering in one breath
+// means a user can watch a spinner for three quarters of a minute before the
+// turn is given up on. 25s keeps ~2.7x cold headroom -- enough for a
+// multi-segment query that judges each segment -- while failing fast enough
+// that a hung provider degrades the turn instead of owning it.
+const graphIntentTimeout = 25 * time.Second
 
 // NewPluginGraphIntent creates the plugin and registers it on the event
 // manager. It is inert unless GRAPH_INTENT_ENGINE_ADDR is set.
@@ -268,6 +275,19 @@ func (p *PluginGraphIntent) OnEvent(ctx context.Context,
 	if !p.enabled || chatManage == nil || !chatManage.NeedsRetrieval() {
 		return next()
 	}
+	// In intent-direct mode PluginGraphIntentDirect (registered right after
+	// this plugin on the same event) trials the graph KBs itself and streams
+	// the verdict as the final answer. This plugin's job -- computing
+	// GraphIntentHits for the retrieval prompt -- is dead weight there: the
+	// hits are never read. Worse, both plugins share the GRAPH_INTENT event, so
+	// without this guard the engine is called TWICE per turn (this one runs a
+	// non-streaming /trial whose result is discarded, then next() lets direct
+	// run a streaming /trial/stream): measured 13.4s pipeline = 9.2s cold inner
+	// + 4.0s warm direct, i.e. 2x graph load, 2x embedding, 2x LLM judge. Hand
+	// the turn straight to direct.
+	if chatManage.IntentDirectMode {
+		return next()
+	}
 
 	// Only graph-type KBs in this turn's targets participate. SearchTargets
 	// already carries the access checks; reuse it verbatim.
@@ -342,11 +362,18 @@ func (p *PluginGraphIntent) trialKB(ctx context.Context,
 		logger.Warnf(ctx, "[GraphIntent] load graph KB %s: %v", kb.ID, err)
 		return types.GraphIntentHit{}, false
 	}
-	// Empty / unknown values fall back to the full fusion engine.
-	strategy := kb.EffectiveGraphIntentStrategy()
-	res, err := p.trial(ctx, graph, query, strategy)
+	// Empty / unknown values fall back to the full fusion engine; per-KB
+	// thresholds ride along so a precision-tuned KB actually reaches the
+	// engine instead of silently running on defaults.
+	pol := graphIntentTrialPolicy{
+		strategy:         kb.EffectiveGraphIntentStrategy(),
+		topK:             5,
+		matchThreshold:   kb.EffectiveGraphIntentMatchThreshold(),
+		clarifyThreshold: kb.EffectiveGraphIntentClarifyThreshold(),
+	}
+	res, err := p.trial(ctx, graph, query, pol)
 	if err != nil {
-		logger.Warnf(ctx, "[GraphIntent] trial KB %s (strategy %s): %v", kb.ID, strategy, err)
+		logger.Warnf(ctx, "[GraphIntent] trial KB %s (strategy %s): %v", kb.ID, pol.strategy, err)
 		return types.GraphIntentHit{}, false
 	}
 
@@ -395,9 +422,87 @@ func buildEvidence(seg *intentTrialSegment) string {
 	return strings.Join(parts, "，")
 }
 
-// loadGraph fetches the draft graph document from graph-builder using the
-// same addressing/token contract as the graph-builder proxy handler.
+// loadGraph returns the KB's draft graph, from a short-lived cache when
+// possible. The live CCB graph is 5.1MB / 2237 nodes and every fetch costs a
+// graph-builder round trip plus full JSON decoding of both node and edge
+// lists; with two KB-scoped pipeline plugins on the same event a single turn
+// used to pay that twice, and consecutive turns in one conversation paid it
+// again for an identical document.
+//
+// The cache is process-local with a 60s TTL: a graph publish becomes visible
+// to the agent at most one minute later, which matches how the rest of the
+// pipeline already treats drafts (the trial itself is stateless per call).
+// Concurrent misses for the same KB share one in-flight fetch so a burst of
+// parallel turns cannot stampede graph-builder.
+const graphCacheTTL = 60 * time.Second
+
+// graphCacheMaxEntries bounds memory (each entry is ~5MB decoded for the live
+// graph; 8 entries ≈ 40MB worst case). On overflow the oldest entries are
+// dropped -- KBs are few and an evicted entry only costs one refetch.
+const graphCacheMaxEntries = 8
+
+type graphCacheEntry struct {
+	graph   map[string]any
+	fetched time.Time
+}
+
+type graphLoadCall struct {
+	done  chan struct{}
+	graph map[string]any
+	err   error
+}
+
+var (
+	graphCacheMu       sync.Mutex
+	graphCache         = map[string]graphCacheEntry{}
+	graphCacheInflight = map[string]*graphLoadCall{}
+)
+
 func (p *PluginGraphIntent) loadGraph(ctx context.Context, kbID string) (map[string]any, error) {
+	graphCacheMu.Lock()
+	if entry, ok := graphCache[kbID]; ok && time.Since(entry.fetched) < graphCacheTTL {
+		graphCacheMu.Unlock()
+		return entry.graph, nil
+	}
+	if call, ok := graphCacheInflight[kbID]; ok {
+		graphCacheMu.Unlock()
+		select {
+		case <-call.done:
+			return call.graph, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &graphLoadCall{done: make(chan struct{})}
+	graphCacheInflight[kbID] = call
+	graphCacheMu.Unlock()
+
+	call.graph, call.err = p.fetchGraph(ctx, kbID)
+	if call.err == nil {
+		graphCacheMu.Lock()
+		graphCache[kbID] = graphCacheEntry{graph: call.graph, fetched: time.Now()}
+		if len(graphCache) > graphCacheMaxEntries {
+			var oldestKey string
+			var oldest time.Time
+			for key, entry := range graphCache {
+				if oldestKey == "" || entry.fetched.Before(oldest) {
+					oldestKey, oldest = key, entry.fetched
+				}
+			}
+			delete(graphCache, oldestKey)
+		}
+		graphCacheMu.Unlock()
+	}
+	graphCacheMu.Lock()
+	delete(graphCacheInflight, kbID)
+	graphCacheMu.Unlock()
+	close(call.done)
+	return call.graph, call.err
+}
+
+// fetchGraph fetches the draft graph document from graph-builder using the
+// same addressing/token contract as the graph-builder proxy handler.
+func (p *PluginGraphIntent) fetchGraph(ctx context.Context, kbID string) (map[string]any, error) {
 	addr := strings.TrimSpace(os.Getenv("GRAPH_BUILDER_ADDR"))
 	token := strings.TrimSpace(os.Getenv("GRAPH_BUILDER_SERVICE_TOKEN"))
 	if addr == "" || token == "" {
@@ -468,17 +573,47 @@ func gbFoldID(kbID string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// trial calls the intent-engine sidecar. strategy is the KB's graph intent
-// recall policy ("rules" / "semantic" / "hybrid"); "off" never reaches here.
-func (p *PluginGraphIntent) trial(ctx context.Context, graph map[string]any, query, strategy string) (*intentTrialResult, error) {
-	return p.trialTopK(ctx, graph, query, strategy, 5)
+// graphIntentTrialPolicy is the recall policy handed to the engine sidecar for
+// one KB. strategy/topK are always set; matchThreshold/clarifyThreshold are 0
+// when the KB does not override them, in which case they are OMITTED from the
+// request so the engine applies its own default. Omitting rather than sending a
+// zero keeps a KB created before the columns existed byte-for-byte identical on
+// the wire, and never lets a Go zero-value masquerade as "threshold = 0".
+type graphIntentTrialPolicy struct {
+	strategy         string
+	topK             int
+	matchThreshold   int
+	clarifyThreshold int
 }
 
-// trialTopK calls the engine with an explicit recall breadth; the engine
-// clamps topK into 1..10 (policyOptions). topX is the consumer contract:
-// the verdict lists up to topK candidates as-is.
-func (p *PluginGraphIntent) trialTopK(ctx context.Context, graph map[string]any, query, strategy string, topK int) (*intentTrialResult, error) {
-	return p.trialTopKStream(ctx, graph, query, strategy, topK, nil)
+// body builds the engine policy object, omitting thresholds left at their
+// default and clamping topK into the engine's accepted 1..10 range.
+func (pol graphIntentTrialPolicy) body() map[string]any {
+	topK := pol.topK
+	if topK < 1 {
+		topK = 1
+	}
+	if topK > 10 {
+		topK = 10
+	}
+	p := map[string]any{"strategy": pol.strategy, "topK": topK}
+	if pol.matchThreshold > 0 {
+		p["matchThreshold"] = pol.matchThreshold
+	}
+	if pol.clarifyThreshold > 0 {
+		p["clarifyThreshold"] = pol.clarifyThreshold
+	}
+	return p
+}
+
+// trial calls the intent-engine sidecar. pol carries the KB's recall strategy
+// ("rules" / "semantic" / "hybrid"; "off" never reaches here) plus any per-KB
+// threshold overrides.
+func (p *PluginGraphIntent) trial(ctx context.Context, graph map[string]any, query string, pol graphIntentTrialPolicy) (*intentTrialResult, error) {
+	if pol.topK == 0 {
+		pol.topK = 5
+	}
+	return p.trialTopKStream(ctx, graph, query, pol, nil)
 }
 
 // trialStageEvent is one line of the engine's NDJSON progress channel. State is
@@ -491,7 +626,7 @@ type trialStageEvent struct {
 	Summary map[string]any `json:"summary"`
 }
 
-// trialTopKStream is trialTopK with an optional progress callback: each stage
+// trialTopKStream is trial with an optional progress callback: each stage
 // the engine finishes is handed to onStage as it arrives instead of after the
 // whole trial. A nil onStage keeps the single-shot behaviour, and any failure of
 // the callback itself is ignored -- progress is a presentation concern and must
@@ -500,17 +635,11 @@ type trialStageEvent struct {
 // Falls back to the non-streaming endpoint when the engine does not offer it
 // (404) or answers with something other than NDJSON, so an older sidecar still
 // resolves intents instead of failing the turn.
-func (p *PluginGraphIntent) trialTopKStream(ctx context.Context, graph map[string]any, query, strategy string, topK int, onStage func(trialStageEvent)) (*intentTrialResult, error) {
-	if topK < 1 {
-		topK = 1
-	}
-	if topK > 10 {
-		topK = 10
-	}
+func (p *PluginGraphIntent) trialTopKStream(ctx context.Context, graph map[string]any, query string, pol graphIntentTrialPolicy, onStage func(trialStageEvent)) (*intentTrialResult, error) {
 	body := map[string]any{
 		"graph":  graph,
 		"query":  query,
-		"policy": map[string]any{"strategy": strategy, "topK": topK},
+		"policy": pol.body(),
 	}
 	buf, err := json.Marshal(body)
 	if err != nil {
@@ -539,7 +668,7 @@ func (p *PluginGraphIntent) trialTopKStream(ctx context.Context, graph map[strin
 	if streaming && resp.StatusCode == http.StatusNotFound {
 		// The deferred Close handles this body; retry on the endpoint every
 		// engine version has always served.
-		return p.trialTopKStream(ctx, graph, query, strategy, topK, nil)
+		return p.trialTopKStream(ctx, graph, query, pol, nil)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("trial HTTP %d", resp.StatusCode)

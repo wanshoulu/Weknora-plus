@@ -102,6 +102,12 @@ type KnowledgeBaseService interface {
 	// data is touched, the next question picks it up.
 	SetGraphIntentStrategy(ctx context.Context, id, strategy string) (*types.KnowledgeBase, error)
 
+	// SetGraphIntentThresholds records the per-KB intent-engine score
+	// thresholds (match / clarify) a schema-mode graph KB feeds to the
+	// GRAPH_INTENT chat stage. 0 clears an override and returns the KB to
+	// the engine default. Instant and lossless, like the strategy.
+	SetGraphIntentThresholds(ctx context.Context, id string, matchThreshold, clarifyThreshold int) (*types.KnowledgeBase, error)
+
 	// SetGraphTemplateKey records the graph-builder schema template key a
 	// schema-mode graph KB registers its asset with. Callers should only
 	// invoke it while no graph-builder asset exists yet; afterwards the
