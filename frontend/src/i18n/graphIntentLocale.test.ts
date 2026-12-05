@@ -4,8 +4,17 @@ import { test } from 'node:test'
 
 import { LOCALE_BUNDLES, getLocaleValueAtPath, collectLocaleKeys, type LocaleName } from './localeKeyAudit.ts'
 
-const COMPONENT = 'src/views/chat/components/GraphIntentSteps.vue'
-const src = readFileSync(new URL(`../../${COMPONENT}`, import.meta.url), 'utf8')
+// Both components render this pipeline: GraphIntentSteps reports a finished
+// trial, GraphIntentProgress reports the same paths while the run is still in
+// flight. They share one key namespace, so the audit covers both call-site sets
+// together rather than auditing half the keys this pipeline can request.
+const COMPONENTS = [
+  'src/views/chat/components/GraphIntentSteps.vue',
+  'src/views/chat/components/GraphIntentProgress.vue',
+]
+const src = COMPONENTS
+  .map((component) => readFileSync(new URL(`../../${component}`, import.meta.url), 'utf8'))
+  .join('\n')
 
 const LOCALES = Object.keys(LOCALE_BUNDLES) as LocaleName[]
 
@@ -18,8 +27,13 @@ const staticKeys = [...new Set(src.match(/agentStream\.graphIntent[A-Za-z0-9_.]*
 
 /** Dynamic keys are built from a runtime variable, so enumerate every value the
  *  variable can take. Missing ones render as the raw key path in the UI, which
- *  no static audit can catch. */
-const STAGE_KEYS = ['local', 'semantic', 'graph', 'model']
+ *  no static audit can catch.
+ *
+ *  'load' is only ever emitted by the live component: reading the graph out of
+ *  the store is not one of the engine's four stages, it happens in the Go layer
+ *  before the engine is called at all, and it costs about as much as the trial.
+ */
+const STAGE_KEYS = ['load', 'local', 'semantic', 'graph', 'model']
 const VERDICT_KEYS = ['matched', 'clarify', 'no_match']
 const dynamicKeys = [
   ...STAGE_KEYS.map((k) => `agentStream.graphIntent.steps.${k}`),
@@ -48,6 +62,30 @@ test('the graph stage label exists (newly added this round, highest risk)', () =
     assert.ok((value as string).length > 0, `steps.graph empty in ${locale}`)
     // Must not fall back to the raw key path.
     assert.ok(!(value as string).includes('agentStream.'), `steps.graph looks like a raw key in ${locale}: ${value}`)
+  }
+})
+
+/** The two keys only the live-progress component can request. Both were added
+ *  this round, and a missing one renders as a raw key path in the middle of a
+ *  spinner the user is watching, so each is asserted on its own rather than
+ *  relying on the bulk sweep above to name it. */
+test('the live-only load stage label and summary exist in all 6 locales', () => {
+  for (const key of [
+    'agentStream.graphIntent.steps.load',
+    'agentStream.graphIntent.io.loadOut',
+  ]) {
+    for (const locale of LOCALES) {
+      const value = getLocaleValueAtPath(LOCALE_BUNDLES[locale], key)
+      assert.equal(typeof value, 'string', `${key} missing in ${locale}`)
+      assert.ok((value as string).length > 0, `${key} empty in ${locale}`)
+      assert.ok(!(value as string).includes('agentStream.'), `${key} looks like a raw key in ${locale}: ${value}`)
+    }
+  }
+  // The summary is a count of what was read; without the placeholder the row
+  // would state "nodes loaded" with no number and read as a stalled stage.
+  for (const locale of LOCALES) {
+    const value = getLocaleValueAtPath(LOCALE_BUNDLES[locale], 'agentStream.graphIntent.io.loadOut') as string
+    assert.ok(value.includes('{nodes}'), `io.loadOut [${locale}] must interpolate {nodes}: "${value}"`)
   }
 })
 

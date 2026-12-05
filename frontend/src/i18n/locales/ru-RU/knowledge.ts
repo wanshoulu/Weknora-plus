@@ -588,8 +588,9 @@ export default {
       deletedN: 'Deleted {n} nodes',
       detailGroupUndeclared: 'Undeclared fields (data fallback)',
       sceneEmpty: 'Нет сценариев — добавьте кнопкой выше',
-      layerShowAll: 'All',
-      layerStructureOnly: 'Structure',
+      layerShowAllLabels: 'Показывать все метки узлов (автопоказ при увеличении)',
+      layerShowAll: 'Все',
+      layerStructureOnly: 'Только структура',
       layerNodeTypes: 'Типы узлов',
       layerEdgeTypes: 'Типы связей',
       tagsPlaceholder: 'Разделяйте запятыми',
@@ -623,6 +624,10 @@ export default {
         rollbackSuccess: 'Rolled back to {version}; a new draft was created'
       },
       nodeTypes: {
+        ROOT: 'Корневой узел',
+        DOMAIN: 'Область',
+        CATEGORY: 'Категория',
+        LEAF: 'Конечная функция',
         product: 'Product',
         share_class: 'Share class',
         fee_rate: 'Fee rate',

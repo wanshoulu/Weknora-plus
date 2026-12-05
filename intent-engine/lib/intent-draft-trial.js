@@ -290,12 +290,30 @@ function cosine(a, b) {
   for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; }
   return aa && bb ? dot / Math.sqrt(aa * bb) : 0;
 }
+// A penalty that fires on every candidate is a constant, not a signal. It cannot
+// reorder anything, but it CAN drag the whole pool under clarifyThreshold (the
+// qualifier cap is 39, the threshold is 40) and turn an answerable query into
+// no_match. When the topic test fails for essentially the whole graph the topic
+// itself is unusable -- an interrogative left in, or a phrase the graph's
+// vocabulary never states -- so the cap is withheld and the reason reported
+// rather than silently flattening every score to 39.
+const QUALIFIER_GAP_INERT_RATE = 0.9;
+// Measured over the scored set, not the pool: the pool is the top of the
+// literal ranking and is systematically richer in the topic, so measuring there
+// would hide an unusable topic. 20 candidates is the floor below which a rate
+// is too noisy to call inert.
+const QUALIFIER_GAP_MIN_SCORED = 20;
+
 async function semanticRecall(query, candidates, embed = embedTexts) {
   // 大图预筛：全量候选（>1000）一次 embedding 会被本地服务拒收（400），
   // 且绝大多数候选 localScore=0、语义也救不回来。按字面分预筛 top 60 再进语义路。
   const pool = candidates.length > 60
     ? [...candidates].sort((a, b) => b.localScore - a.localScore || a.id.localeCompare(b.id)).slice(0, 60)
     : candidates;
+  const scoredCount = candidates.length;
+  const qualifierGapCount = candidates.reduce((n, c) => n + (c.qualifierGap ? 1 : 0), 0);
+  const qualifierCapInert = scoredCount >= QUALIFIER_GAP_MIN_SCORED
+    && qualifierGapCount / scoredCount >= QUALIFIER_GAP_INERT_RATE;
   const texts = [query, ...pool.map((c) => c.semanticText)];
   const vectors = await embed(texts);
   const caps = { actionMismatch: 0, negative: 0, qualifierGap: 0 };
@@ -321,7 +339,7 @@ async function semanticRecall(query, candidates, embed = embedTexts) {
     }
     // 业务限定词封顶只在语义证据不足时生效：semanticScore>=70 说明深层语义已对齐，
     // 豁免字面封顶（避免语义正确的结果被字面未覆盖压死）
-    if (c.qualifierGap && c.semanticScore < 70) {
+    if (c.qualifierGap && !qualifierCapInert && c.semanticScore < 70) {
       const capped = Math.min(score, 39);
       if (capped < score) { caps.qualifierGap += 1; score = capped; }
     }
@@ -354,6 +372,11 @@ async function semanticRecall(query, candidates, embed = embedTexts) {
     semanticEvidence,
     rankChanges,
     caps,
+    // Report the withheld cap with its rate. Showing "限定词未覆盖 1759" alone
+    // would imply 1759 intents were penalised; without this field the consumer
+    // has no way to say that the penalty was withheld as non-discriminating.
+    qualifierCapInert: qualifierCapInert || undefined,
+    qualifierGapRate: scoredCount ? +(qualifierGapCount / scoredCount).toFixed(3) : 0,
     topSemantic: [...pool]
       .sort((a, b) => b.semanticScore - a.semanticScore || idTie(a, b))
       .slice(0, 3)
@@ -483,25 +506,56 @@ function annotateConfusable(shortlist, graph) {
 /**
  * Turn the graph's own annotated distinction rule into the clarification.
  * Returns '' when no annotated neighbour exists, so callers can fall back.
+ *
+ * Derived from clarificationAlternativeRows so the question can never name an
+ * intent that decide() has not also made selectable.
  */
 function graphClarification(candidate) {
   const rows = Array.isArray(candidate && candidate.confusable) ? candidate.confusable : [];
   const annotated = rows.find((row) => row && row.note);
   if (!annotated) return '';
-  let others = rows.filter((row) => row !== annotated).map((row) => `“${row.name}”`);
-  // The dominant shape in the live graph is a single annotated pair. Without
-  // this the intent the note was written to separate is never named, and the
-  // user gets a yes/no question about something they may not have meant.
-  if (!others.length && annotated.name && annotated.name !== candidate.name) {
-    others = [`“${annotated.name}”`];
-  }
+  const others = clarificationAlternativeRows(candidate).map((row) => `“${row.name}”`);
   const question = others.length
     ? `您是想办理“${candidate.name}”，还是${others.join('、')}？`
     : `您是想办理“${candidate.name}”吗？`;
   return `${annotated.note} ${question}`;
 }
 
-/** The annotated rules behind a clarification, so the UI can cite its source. */
+/**
+ * The neighbour rows a clarification built from this candidate would offer,
+ * ids included. A confusable_with note is written for the PAIR, so every
+ * neighbour sharing that note is an intent the rule separates; filtering on row
+ * identity (the previous behaviour) dropped the other endpoints of the same
+ * rule, because the CCB rule distinguishing 搜索/筛选/推荐 is stored
+ * identically on both edges.
+ */
+function clarificationAlternativeRows(candidate) {
+  const rows = Array.isArray(candidate && candidate.confusable) ? candidate.confusable : [];
+  const annotated = rows.find((row) => row && row.note);
+  if (!annotated) return [];
+  const shared = rows.filter((row) => row && row.note === annotated.note);
+  const named = shared.filter((row) => string(row.name) && string(row.name) !== string(candidate.name));
+  // The dominant shape in the live graph is a single annotated pair: without
+  // this fallback the intent the note was written to separate is never named.
+  const picked = named.length ? named
+    : (annotated.name && annotated.name !== candidate.name ? [annotated] : []);
+  const seen = new Set();
+  return picked.filter((row) => {
+    const id = string(row.id) || string(row.name);
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/** Every intent name a clarification built from this candidate would offer. */
+function clarificationAlternatives(candidate) {
+  return clarificationAlternativeRows(candidate).map((row) => string(row.name)).filter(Boolean);
+}
+
+/**
+ * The annotated rows behind a clarification, so the UI can cite its source.
+ */
 function graphBasisOf(candidate) {
   const rows = Array.isArray(candidate && candidate.confusable) ? candidate.confusable : [];
   // A confusable_with note describes the *pair*, and both endpoints of that edge
@@ -599,10 +653,20 @@ function summarizeLocal(lists, segments) {
   summary.topics = segments.map((segment) => coreTopic(segment)).filter((topic) => topic.length >= 2);
   return summary;
 }
+// Interrogative openers carry no business meaning: "有哪些理财产品" asks about
+// 理财产品, it is not a product called "有哪些理财产品". Left in the topic they
+// make every qualifier check unsatisfiable -- no intent's semanticText can
+// contain an interrogative phrase -- so the literal path flags all 1811 CCB
+// intents as qualifierGap and decide() short-circuits into clarify before the
+// model judgment is ever read. Strip them so the topic is the business object.
+const TOPIC_INTERROGATIVE_PREFIX = /^(?:有哪些|有什么|都有哪些|有些什么|有什么样的|哪一些|哪些|什么|啥)/;
 function coreTopic(query) {
   return normalize(string(query)
     .replace(/^(?:再|然后|请|帮我|我想|我要|给我)*/g, '')
     .replace(/^(?:咨询|了解|介绍|查询|查看|查一下|查查|查下|查|看看|办理|申请|修改|取消|怎么查|如何查)*/g, '')
+    // "查有哪些理财产品" -> "理财产品": the leading 查 is already gone, so what
+    // remains is a bare interrogative plus the object. Strip the interrogative.
+    .replace(TOPIC_INTERROGATIVE_PREFIX, '')
     .replace(/给[\u4e00-\u9fa5]+(?:转|打|汇)\s*[0-9]+(?:\.[0-9]+)?[\u4e00-\u9fa5]*/g, '转账')
     .replace(/给[\u4e00-\u9fa5]{2,4}(?:\s*[0-9]+(?:\.[0-9]+)?)?[\u4e00-\u9fa5]*/g, '')
     .replace(/(?:有什么规则|规则是什么|怎么办|怎么操作|怎么查|如何|怎么|在哪里|在哪|一下|相关知识)$/g, ''));
@@ -620,50 +684,89 @@ async function modelJudge(query, segments, selected, routeInfo, call = postProvi
   const parsed = JSON.parse(json[0]);
   return Array.isArray(parsed.decisions) ? parsed.decisions : [];
 }
+/**
+ * Decide one segment's verdict.
+ *
+ * Returns `promoteIds`: intents the clarification names but the shortlist does
+ * not contain. A confusable neighbour is found in the whole graph (1811 CCB
+ * intents), so the rule the clarification quotes can name an intent that never
+ * reached the top-K. The consumer numbers the candidate list for the user to
+ * answer with, so an absent intent makes the question unanswerable -- the
+ * observed "您是想办理“理财产品搜索”，还是“理财推荐”？" offered 理财推荐 with no
+ * row to pick. The caller resolves these ids against the full scored list and
+ * appends them, so every name in the question becomes selectable.
+ *
+ * Only the graph's own rule promotes. A model-authored question or a configured
+ * prompt can name an intent that is not a confusable neighbour of the
+ * candidate, so there is no id to resolve and guessing would promote wrong rows.
+ */
 function decide(segment, candidates, policy, judgment, transfer) {
   const top = candidates[0];
-  const bareTopic = !inferAction(segment) && normalize(segment).length <= 6;
-  if (bareTopic && top && top.score >= 15) return { status: 'clarify', selectedId: '',
-    reason: '只说出了业务主题，尚不清楚是咨询、查询还是办理。',
-    graphBasis: graphBasisOf(top),
-    clarification: `您提到“${segment}”，是想咨询相关规则、查询已有信息，还是办理业务？` };
-  if (!top || top.score < policy.clarifyThreshold) return { status: 'no_match', selectedId: '', reason: '没有足够证据命中当前草稿。', clarification: '', graphBasis: [] };
-  const margin = top.score - (candidates[1] && candidates[1].score || 0);
   const selected = judgment && candidates.find((c) => c.id === judgment.id);
   const candidate = selected || top;
+  const presentIds = candidates.map((c) => string(c.id));
+  const promote = (ids) => ids.filter((id) => id && !presentIds.includes(id));
+  // An affirmative judgment is the one signal in this pipeline that actually
+  // read the user's words rather than pattern-matched them: the model was shown
+  // the shortlist with its evidence and named a winner without asking for more
+  // information. Every literal heuristic below is weaker evidence than that, so
+  // none of them may veto it. Without this guard the judge runs (2.6s, ~60% of
+  // the trial's wall clock), picks an intent, and its choice is then discarded
+  // by a string-containment check -- the model stage becomes decoration.
+  // A low score still vetoes: matchThreshold is a statement about evidence
+  // strength, not about wording, so it stays in force either way.
+  const modelAffirmed = !!(judgment && selected && judgment.clarify !== true);
+  const bareTopic = !inferAction(segment) && normalize(segment).length <= 6;
+  if (!modelAffirmed && bareTopic && top && top.score >= 15) return { status: 'clarify', selectedId: '',
+    reason: '只说出了业务主题，尚不清楚是咨询、查询还是办理。',
+    graphBasis: graphBasisOf(top),
+    promoteIds: [],
+    clarification: `您提到“${segment}”，是想咨询相关规则、查询已有信息，还是办理业务？` };
+  if (!top || top.score < policy.clarifyThreshold) return { status: 'no_match', selectedId: '', reason: '没有足够证据命中当前草稿。', clarification: '', graphBasis: [], promoteIds: [] };
+  const margin = top.score - (candidates[1] && candidates[1].score || 0);
   const topic = coreTopic(segment);
   const topicCovered = topic.length < 4 || candidate.evidence.some((e) => e.startsWith('表达精确命中'))
     || normalize(candidate.semanticText).includes(topic);
-  if (!topicCovered) {
+  if (!topicCovered && !modelAffirmed) {
     // The graph's annotated distinction rule beats the generic template: it was
     // written by the graph author to separate exactly these two intents.
     const fromGraph = graphClarification(candidate);
+    const clarification = fromGraph || `您是想了解“${candidate.businessObject || candidate.name}”，还是其他具体业务？请补充业务名称。`;
     return { status: 'clarify', selectedId: '',
       reason: fromGraph
         ? `“${topic}”的限定信息未在候选意图中找到可靠对应；图谱标注了与“${candidate.name}”易混淆的意图及区分规则。`
         : `“${topic}”的限定信息未在候选意图中找到可靠对应，不能直接命中“${candidate.name}”。`,
       graphBasis: graphBasisOf(candidate),
-      clarification: fromGraph || `您是想了解“${candidate.businessObject || candidate.name}”，还是其他具体业务？请补充业务名称。` };
+      promoteIds: promote(clarificationAlternativeRows(candidate).map((row) => string(row.id))),
+      clarification };
   }
   if (transfer && transfer.payeeCount > 1) {
     const amt = transfer.amount || '这笔金额';
     return { status: 'clarify', selectedId: '',
       reason: `多收款人转账：${transfer.payees.join('、')}，需确认金额分配方式。`,
       graphBasis: [],
+      promoteIds: [],
       clarification: `您要给${transfer.payees.join('、')}转账。请问是每人转${amt}，还是${amt}为总金额？` };
   }
   const modelClarify = judgment && judgment.clarify === true;
   if (modelClarify || candidate.score < policy.matchThreshold || (!judgment && margin < policy.ambiguityMargin)) {
     const configured = candidate.clarificationPrompt;
     const fromGraph = graphClarification(candidate);
+    // Precedence matters: the judge's own question is the most context-aware,
+    // then the intent's configured prompt, then the graph's annotated rule,
+    // and only then the name-listing fallback.
+    const clarification = string(judgment && judgment.question) || configured || fromGraph || `您是想${candidates.slice(0, 3).map((c) => `“${c.name}”`).join('，还是')}？`;
     return { status: 'clarify', selectedId: '', reason: string(judgment && judgment.reason) || '候选接近或证据不足，请先确认具体目标。',
       graphBasis: graphBasisOf(candidate),
-      // Precedence matters: the judge's own question is the most context-aware,
-      // then the intent's configured prompt, then the graph's annotated rule,
-      // and only then the name-listing fallback.
-      clarification: string(judgment && judgment.question) || configured || fromGraph || `您是想${candidates.slice(0, 3).map((c) => `“${c.name}”`).join('，还是')}？` };
+      // Promotion only follows the graph rule. A model-authored question can
+      // name an intent that is not a confusable neighbour of the candidate, so
+      // there is no id to resolve and nothing safe to promote.
+      promoteIds: clarification === fromGraph
+        ? promote(clarificationAlternativeRows(candidate).map((row) => string(row.id)))
+        : [],
+      clarification };
   }
-  return { status: 'matched', selectedId: candidate.id, reason: string(judgment && judgment.reason) || '表达、业务对象和动作证据支持该意图。', clarification: '', graphBasis: [] };
+  return { status: 'matched', selectedId: candidate.id, reason: string(judgment && judgment.reason) || '表达、业务对象和动作证据支持该意图。', clarification: '', graphBasis: [], promoteIds: [] };
 }
 async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies = {}) {
   if (!document || !Array.isArray(document.nodes) || !Array.isArray(document.edges)) throw new Error('缺少当前图谱草稿');
@@ -684,20 +787,47 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   // Per-path wall clock and volume, so a consumer can show what each path cost
   // and what it moved on to the next one instead of only whether it ran.
   const stageTimings = { local: 0, graph: 0, semantic: 0, model: 0 };
+  // Progressive reporting. A consumer that streams (the Go side relaying to the
+  // browser) wants to show each path as it finishes, not four stages at once
+  // after the whole trial is done. Absent by default, so every existing caller
+  // and every test keeps the single-shot behaviour.
+  const onStage = typeof dependencies.onStage === 'function' ? dependencies.onStage : null;
+  const reportStage = (stage, state, ms, summary) => {
+    if (!onStage) return;
+    // Best effort only: a consumer whose sink is closed or whose serializer
+    // throws must not take the trial down with it, and must not change the
+    // verdict the user gets.
+    try { onStage({ stage, state, ms, summary: summary || null }); } catch { /* ignore */ }
+  };
   const stats = {
     scoredCandidates: 0, localHits: 0, semanticPool: 0, shortlisted: 0, judged: 0,
+    // Candidates appended to a shortlist so that a clarification which names a
+    // graph neighbour offers it as an answerable choice. Always 0 unless a
+    // confusable rule named an intent outside the top-K.
+    promoted: 0,
     // Per-path detail. Null until that path has actually run, so a skipped or
     // degraded path cannot be mistaken for one that ran and found nothing.
     local: null, graph: null, semantic: null, model: null,
   };
   const localStartedAt = Date.now();
+  // "running" precedes each stage's result so a consumer can move its spinner
+  // to the path that is actually in flight. Without it the UI can only infer
+  // "the next one" from the last completed stage, which is wrong whenever a
+  // stage is skipped entirely.
+  reportStage('local', 'running', 0, null);
   const perSegment = shape.segments.map((segment) => localRecall(document, segment, transfer));
   stageTimings.local = Date.now() - localStartedAt;
   stats.scoredCandidates = perSegment.reduce((sum, list) => sum + list.length, 0);
   stats.localHits = perSegment.reduce((sum, list) => sum + list.filter((c) => c.localScore > 0).length, 0);
   stats.local = summarizeLocal(perSegment, shape.segments);
+  reportStage('local', stages.local, stageTimings.local, {
+    scored: stats.scoredCandidates,
+    hits: stats.localHits,
+    topics: (stats.local && stats.local.topics) || [],
+  });
   if (policy.strategy !== 'rules') {
     const semanticStartedAt = Date.now();
+    reportStage('semantic', 'running', 0, null);
     try {
       const embed = dependencies.embed || embedTexts;
       const runs = [];
@@ -707,6 +837,12 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
         stats.semanticPool += Number(run && run.pool) || 0;
       }
       const sumOf = (pick) => runs.reduce((total, run) => total + (Number(pick(run)) || 0), 0);
+      // Multi-segment: the cap is withheld if it was inert for ANY segment, and
+      // the rate reported is the worst (highest) across segments. Both keep the
+      // single-segment case a plain passthrough while never understating how
+      // widespread an unusable topic was.
+      const anyInert = runs.some((run) => run && run.qualifierCapInert);
+      const worstRate = runs.reduce((max, run) => Math.max(max, Number((run && run.qualifierGapRate) || 0)), 0);
       stats.semantic = {
         pool: stats.semanticPool,
         embedded: sumOf((run) => run.embedded),
@@ -721,12 +857,23 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
           negative: sumOf((run) => run.caps && run.caps.negative),
           qualifierGap: sumOf((run) => run.caps && run.caps.qualifierGap),
         },
+        qualifierCapInert: anyInert || undefined,
+        qualifierGapRate: +worstRate.toFixed(3),
         topSemantic: (runs[0] && runs[0].topSemantic) || [],
       };
       stages.semantic = 'ok';
     } catch (error) { stages.semantic = `degraded: ${error.message}`; }
     stageTimings.semantic = Date.now() - semanticStartedAt;
   }
+  // Reported outside the strategy branch: a rules-strategy run never enters it,
+  // but a live consumer still needs the "skipped" event to stop showing the
+  // stage as in flight.
+  reportStage('semantic', stages.semantic, stageTimings.semantic, stats.semantic ? {
+    pool: stats.semantic.pool,
+    embedded: stats.semantic.embedded,
+    max: stats.semantic.semanticMax,
+    reordered: stats.semantic.rankChanges,
+  } : null);
   const selected = perSegment.map((list, index) => list.filter((c) => c.score >= (!inferAction(shape.segments[index]) && !transfer ? 15 : 25))
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, policy.topK));
   let judgments = [];
@@ -738,16 +885,28 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   // are available to the clarification the user actually reads. It annotates
   // rather than rescores: 56 of 1786 intents have a confusable neighbour, so a
   // score adjustment would mostly be noise while the notes are always usable.
+  // Held outside the try so the segment assembly below can annotate promoted
+  // candidates with the same index; null when graph reasoning degraded.
+  let graphIndex = null;
   const graphStartedAt = Date.now();
+  reportStage('graph', 'running', 0, null);
   try {
-    const graph = buildGraphIndex(document);
-    stats.graph = { ...graph.stats, annotatedCandidates: annotateConfusable(selected, graph) };
+    graphIndex = buildGraphIndex(document);
+    stats.graph = { ...graphIndex.stats, annotatedCandidates: annotateConfusable(selected, graphIndex) };
     stages.graph = 'ok';
   } catch (error) {
+    graphIndex = null;
     stats.graph = null;
     stages.graph = `degraded: ${error.message}`;
   }
   stageTimings.graph = Date.now() - graphStartedAt;
+  reportStage('graph', stages.graph, stageTimings.graph, stats.graph ? {
+    edges: stats.graph.edgesScanned,
+    confusable: stats.graph.confusableUsable,
+    equivalent: stats.graph.equivalentUsable,
+    annotated: stats.graph.annotatedCandidates,
+    shortlisted: stats.shortlisted,
+  } : null);
   if (policy.strategy === 'hybrid' && policy.model !== 'off' && selected.some((list) => list.length)) {
     // embed and judgeCall are injected as functions and called as such;
     // modelRoute used to be read as a plain value, so injecting a function --
@@ -760,6 +919,7 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
       : (injectedRoute || modelRoute(policy.model));
     if (routeInfo) {
       const modelStartedAt = Date.now();
+      reportStage('model', 'running', 0, null);
       try {
         // Which candidates were actually put in front of the judge, not just how
         // many: the same count can hide a very different shortlist.
@@ -781,9 +941,35 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
       stageTimings.model = Date.now() - modelStartedAt;
     } else stages.model = 'unavailable';
   }
+  reportStage('model', stages.model, stageTimings.model, stats.model ? {
+    judged: stats.judged,
+    submitted: (stats.model.submitted || []).length,
+  } : null);
   const segments = selected.map((candidates, index) => {
     const judgment = judgments.find((item) => item.segment === index);
     const decision = decide(shape.segments[index], candidates, policy, judgment, transfer);
+    const { promoteIds, ...verdict } = decision;
+    // Every intent the clarification names must be answerable. The consumer
+    // numbers this list and the user replies with a number, so a name that is
+    // not a row here is a question with no valid answer. The ids come from the
+    // graph's own confusable edges, and buildGraphIndex only indexes nodes that
+    // localRecall scored, so each one resolves against the full scored list --
+    // but resolve defensively anyway and skip anything absent.
+    const listed = candidates.map((c) => c.id);
+    const scored = perSegment[index] || [];
+    const promoted = (promoteIds || [])
+      .filter((id) => !listed.includes(id))
+      .map((id) => scored.find((c) => c.id === id))
+      .filter(Boolean);
+    // A promoted row is rendered by the same template as the shortlist, which
+    // reads cand.confusable.length; annotate it so the shapes match and its own
+    // confusable neighbours are available. Reuses the index built above, and
+    // folds into the reported count so "为 N 个候选挂上标注" covers every
+    // candidate the user is shown rather than only the original shortlist.
+    if (promoted.length && graphIndex) {
+      stats.graph.annotatedCandidates += annotateConfusable([promoted], graphIndex);
+    }
+    stats.promoted += promoted.length;
     // decide() folds only reason/clarification into the decision. The raw
     // judgment is reported alongside it so a consumer can tell whether the
     // judge picked the top-scoring candidate or overruled the blended ranking,
@@ -797,11 +983,27 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
           topCandidateName: candidates.length ? string(candidates[0].name) : '' }
       : null;
     return { text: shape.segments[index], inferredAction: transfer ? 'DO' : inferAction(shape.segments[index]),
-      candidates: candidates.map(compact), judgment: judgmentView, ...decision };
+      candidates: [
+        ...candidates.map(compact),
+        // Marked, and appended after the shortlist rather than re-sorted into
+        // it: these rows exist so the question is answerable, not because they
+        // outscored anything. An 18-point candidate appearing unexplained in a
+        // "Top5" list would look like a ranking bug.
+        ...promoted.map((c) => ({ ...compact(c), promoted: true })),
+      ],
+      promotedCount: promoted.length,
+      judgment: judgmentView, ...verdict };
   });
   const allMatched = segments.length > 0 && segments.every((s) => s.status === 'matched');
   const anyClarify = segments.some((s) => s.status === 'clarify');
-  return { query, shape: shape.shape, status: anyClarify ? 'clarify' : allMatched ? 'matched' : 'no_match',
+  const overallStatus = anyClarify ? 'clarify' : allMatched ? 'matched' : 'no_match';
+  reportStage('verdict', overallStatus, 0, {
+    status: overallStatus,
+    shortlisted: stats.shortlisted,
+    promoted: stats.promoted,
+    segments: segments.length,
+  });
+  return { query, shape: shape.shape, status: overallStatus,
     segments, intentCount, engine: 'draft_hybrid', policy, stages, model: usedModel,
     stageTimings, stats,
     reason: shape.shape === 'multi_task_same_intent' ? `多收款人转账：${transfer.payees.join('、')}，共享同一转账意图。` : shape.shape === 'multi_intent' ? `识别到 ${segments.length} 个独立问题，逐项判断。` : segments[0] && segments[0].reason || '当前草稿没有叶子意图。' };
@@ -810,5 +1012,5 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
 module.exports = {
   DEFAULT_POLICY, capabilities, policyOptions, splitQuery, localRecall, runDraftIntentTrial,
   semanticRecall, decide, buildGraphIndex, annotateConfusable, graphClarification, graphBasisOf,
-  summarizeLocal,
+  clarificationAlternatives, clarificationAlternativeRows, summarizeLocal,
 };

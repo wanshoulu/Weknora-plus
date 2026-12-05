@@ -136,6 +136,39 @@ func (p *PluginGraphIntentDirect) beginTrialProgress(ctx context.Context,
 	return toolCallID
 }
 
+// updateTrialProgress re-emits the pending tool_call with the stages finished so
+// far. The frontend keys a tool card by tool_call_id and merges arguments into
+// the card it already holds, so a repeated tool_call updates that card in place
+// instead of adding a second one -- the same mechanism that lets a shell command
+// stream its output while it runs.
+//
+// The whole list is resent every time rather than one new stage: the merge is a
+// shallow key overwrite, so a partial update would leave the consumer stitching
+// fragments together, and a reconnect or a replayed stream then shows the
+// complete picture with no bookkeeping.
+func (p *PluginGraphIntentDirect) updateTrialProgress(ctx context.Context,
+	chatManage *types.ChatManage, toolCallID string, kb *types.KnowledgeBase,
+	query string, stages []map[string]any,
+) {
+	if chatManage.EventBus == nil || toolCallID == "" || len(stages) == 0 {
+		return
+	}
+	_ = chatManage.EventBus.Emit(ctx, types.Event{
+		ID:        fmt.Sprintf("gi-tc-%s-%s-p%d", chatManage.MessageID, kb.ID, len(stages)),
+		Type:      types.EventType(event.EventAgentToolCall),
+		SessionID: chatManage.SessionID,
+		Data: event.AgentToolCallData{
+			ToolCallID: toolCallID,
+			ToolName:   graphIntentTrialTool,
+			Arguments: map[string]any{
+				"knowledge_base_id": kb.ID,
+				"query":             query,
+				"stage_progress":    stages,
+			},
+		},
+	})
+}
+
 // endTrialProgress emits the matching tool_result with the engine stage
 // report: recall strategy, candidate count and the per-path stage flags
 // (local/semantic/model) mirrored from the engine response.
@@ -292,14 +325,89 @@ func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
 	toolCallID := p.beginTrialProgress(ctx, chatManage, kb, query)
 	start := time.Now()
 
+	// Reading an 1811-intent graph out of the store costs about as much as the
+	// whole trial that follows it, so it gets its own live row: without one the
+	// card sits on "calling" for the first second and the user has no evidence
+	// anything is happening.
+	progress := []map[string]any{{"stage": "load", "state": "running"}}
+	p.updateTrialProgress(ctx, chatManage, toolCallID, kb, query, progress)
+
 	graph, err := p.inner.loadGraph(ctx, kb.ID)
 	if err != nil {
 		logger.Warnf(ctx, "[GraphIntentDirect] load graph KB %s: %v", kb.ID, err)
 		p.endTrialProgress(ctx, chatManage, toolCallID, kb, query, start, nil, err)
 		return ""
 	}
+	// Intent count is not known until the graph is read, and the row is more
+	// useful with it than without.
+	//
+	// loadGraph builds the node list as []map[string]any, not []any, so a plain
+	// .([]any) assertion would silently yield 0 and the row would report an
+	// empty graph that in fact carries every intent. Both shapes are accepted
+	// because the value has already crossed a JSON boundary once and a future
+	// caller may hand over the decoded form instead.
+	var nodeCount int
+	switch nodes := graph["nodes"].(type) {
+	case []map[string]any:
+		nodeCount = len(nodes)
+	case []any:
+		nodeCount = len(nodes)
+	}
+	progress[0] = map[string]any{
+		"stage":   "load",
+		"state":   "ok",
+		"ms":      time.Since(start).Milliseconds(),
+		"summary": map[string]any{"nodes": nodeCount},
+	}
+	p.updateTrialProgress(ctx, chatManage, toolCallID, kb, query, progress)
+
 	strategy := kb.EffectiveGraphIntentStrategy()
-	res, err := p.inner.trialTopK(ctx, graph, query, strategy, graphIntentDirectTopK)
+
+	// The callback runs on this goroutine inside the NDJSON read loop, so the
+	// slice needs no lock. Every stage is kept and resent as a whole: the
+	// frontend replaces the key rather than appending to it, and a "running"
+	// entry for the stage in flight is what puts the spinner on the right row.
+	//
+	// sendProgress copies into a fresh slice every time, so an event already on
+	// the bus never sees a later in-place replacement of a stage's state.
+	var trialProgress []map[string]any
+	sendProgress := func() {
+		combined := make([]map[string]any, 0, len(progress)+len(trialProgress))
+		combined = append(combined, progress...)
+		combined = append(combined, trialProgress...)
+		p.updateTrialProgress(ctx, chatManage, toolCallID, kb, query, combined)
+	}
+	res, err := p.inner.trialTopKStream(ctx, graph, query, strategy, graphIntentDirectTopK,
+		func(stage trialStageEvent) {
+			if stage.Stage == "verdict" {
+				// The verdict arrives with the result line; the tool_result
+				// event supersedes it with the full report, so showing it as a
+				// separate live row would only flash.
+				return
+			}
+			entry := map[string]any{
+				"stage": stage.Stage,
+				"state": stage.State,
+			}
+			if stage.Ms > 0 {
+				entry["ms"] = stage.Ms
+			}
+			if stage.Summary != nil {
+				entry["summary"] = stage.Summary
+			}
+			// One entry per stage: a "running" line is replaced by that stage's
+			// outcome rather than added under it, so the card never grows past
+			// the paths the pipeline actually has.
+			for i, existing := range trialProgress {
+				if existing["stage"] == stage.Stage {
+					trialProgress[i] = entry
+					sendProgress()
+					return
+				}
+			}
+			trialProgress = append(trialProgress, entry)
+			sendProgress()
+		})
 	if err != nil {
 		logger.Warnf(ctx, "[GraphIntentDirect] trial KB %s (strategy %s): %v", kb.ID, strategy, err)
 		p.endTrialProgress(ctx, chatManage, toolCallID, kb, query, start, nil, err)

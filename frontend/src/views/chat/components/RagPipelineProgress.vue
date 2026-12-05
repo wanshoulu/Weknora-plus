@@ -75,6 +75,10 @@
                   <span class="action-name" :class="{ 'is-running': step.pending }">{{ step.title }}</span>
                 </div>
               </div>
+              <GraphIntentProgress
+                v-if="step.pending && step.stageProgress.length"
+                :stage-progress="step.stageProgress"
+              />
               <GraphIntentSteps
                 v-if="step.isGraphIntent"
                 :tool-data="step.graphIntentData"
@@ -205,6 +209,10 @@
                     <span class="action-name" :class="{ 'is-running': step.pending }">{{ step.title }}</span>
                   </div>
                 </div>
+                <GraphIntentProgress
+                  v-if="step.pending && step.stageProgress.length"
+                  :stage-progress="step.stageProgress"
+                />
                 <GraphIntentSteps
                   v-if="step.isGraphIntent"
                   :tool-data="step.graphIntentData"
@@ -271,6 +279,7 @@ import {
 } from '@/utils/agent-tool-display'
 import { getAttachmentParsingSummaryHtml } from '@/utils/attachmentParsingDisplay'
 import GraphIntentSteps from './GraphIntentSteps.vue'
+import GraphIntentProgress from './GraphIntentProgress.vue'
 import { RAG_RETRIEVAL_TOOL_NAMES, RAG_TIMELINE_TOOL_NAMES } from '@/utils/rag-pipeline-history'
 import { useChatReferencesDrawer } from '@/composables/useChatReferencesDrawer'
 import { buildReferenceSections } from '@/utils/referenceSources'
@@ -353,6 +362,20 @@ const hasReferences = computed(
 
 const referenceSections = computed(() => buildReferenceSections(props.session?.knowledge_references))
 
+/**
+ * Stage rows from a pending graph_intent_trial tool_call. Entries arrive as JSON
+ * over the event bus, so anything that is not a plain object is dropped rather
+ * than rendered as "[object Object]".
+ */
+const extractStageProgress = (args: unknown): Array<Record<string, unknown>> => {
+  const raw = (args as Record<string, unknown> | null | undefined)?.stage_progress
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (row: unknown): row is Record<string, unknown> =>
+      !!row && typeof row === 'object' && !Array.isArray(row),
+  )
+}
+
 const steps = computed(() => {
   const stream = props.session?.agentEventStream
   if (!stream?.length) return []
@@ -387,6 +410,15 @@ const steps = computed(() => {
       }
       const canOpenReferences = !pending && isSearchTool && hasReferences.value
 
+      // Live stage list while the trial is in flight. The backend re-emits this
+      // tool_call with an accumulating arguments.stage_progress each time a path
+      // finishes; when it is absent (engine without the streaming endpoint, or a
+      // replayed history record) this is empty and the pending card renders the
+      // plain spinner title exactly as before.
+      const stageProgress = isGraphIntentTool
+        ? extractStageProgress(event.arguments)
+        : []
+
       return {
         id: String(event.tool_call_id || `${toolName}-${event.timestamp || 0}`),
         toolName,
@@ -406,6 +438,7 @@ const steps = computed(() => {
         }),
         summaryHtml,
         canOpenReferences,
+        stageProgress,
       }
     })
 })

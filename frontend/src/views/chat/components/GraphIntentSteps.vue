@@ -154,7 +154,8 @@
                 <span v-if="cand.businessObject" class="gi-cand-object">{{ cand.businessObject }}</span>
                 <span v-else-if="cand.domain" class="gi-cand-object">{{ cand.domain }}</span>
               </div>
-              <!-- What graph reasoning contributed to this candidate: the intents
+              <!-- What the graph annotation lookup contributed to this candidate:
+                   the intents
                    the graph says are confusable with it, and the rule written to
                    tell them apart. This is the input behind a clarification that
                    quotes the graph. One row per rule, not per neighbour: the rule
@@ -233,7 +234,10 @@ interface StageDetail {
 }
 
 // The order the user reads the pipeline in: literal recall, vector recall,
-// graph reasoning, model verdict.
+// graph annotation lookup, model verdict. The third stage indexes confusable_with
+// edges into a Map and reads each shortlisted candidate's neighbours back out;
+// it does not walk the graph, and same_as edges are counted but never followed.
+// The stage name below says so instead of claiming reasoning it does not do.
 const STAGE_ORDER = ['local', 'semantic', 'graph', 'model'] as const;
 const VERDICTS = new Set(['matched', 'clarify', 'no_match']);
 
@@ -434,6 +438,13 @@ const stages = computed(() => {
         const caps = obj(semanticStats.caps);
         const topSemantic = Array.isArray(semanticStats.topSemantic)
           ? (semanticStats.topSemantic as Array<Record<string, unknown>>) : [];
+        // A qualifier no candidate satisfies carries no signal, so the engine
+        // reports the rate and declines to cap. Without saying so here the local
+        // stage's "N intents lack the qualifier" sits next to this stage's
+        // "qualifier capped 0" and reads as a contradiction rather than a
+        // deliberate refusal to penalise everyone equally.
+        const capInert = semanticStats.qualifierCapInert === true;
+        const capInertRate = Math.round(num(semanticStats.qualifierGapRate) * 100);
         detail = {
           rows: rows([
             [t('agentStream.graphIntent.detail.semanticCost'), t('agentStream.graphIntent.detail.semanticCostValue', {
@@ -454,6 +465,12 @@ const stages = computed(() => {
                   negative: num(caps.negative),
                   qualifierGap: num(caps.qualifierGap),
                 })
+              : ''],
+            // Only rendered when the cap was declined: the number alone would
+            // show "qualifier 0" with no explanation of why a qualifier that no
+            // candidate satisfied did not penalise anyone.
+            [t('agentStream.graphIntent.detail.semanticCapInert'), capInert
+              ? t('agentStream.graphIntent.detail.semanticCapInertValue', { rate: capInertRate })
               : ''],
           ]),
           lists: [{
@@ -1121,7 +1138,7 @@ function stateLabelOf(state: StageState): string {
   color: var(--agent-step-color);
 }
 
-/* Confusable neighbours attached to a candidate by graph reasoning. */
+/* Confusable neighbours attached to a candidate by the graph annotation index. */
 .gi-cand-conf {
   margin-left: 20px;
   padding-left: 8px;

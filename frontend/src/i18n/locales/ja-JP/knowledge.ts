@@ -588,8 +588,9 @@ export default {
       deletedN: 'Deleted {n} nodes',
       detailGroupUndeclared: 'Undeclared fields (data fallback)',
       sceneEmpty: 'シーンがありません。上のボタンで追加',
-      layerShowAll: 'All',
-      layerStructureOnly: 'Structure',
+      layerShowAllLabels: 'すべてのノードラベルを表示（拡大時に自動表示）',
+      layerShowAll: 'すべて',
+      layerStructureOnly: '構造のみ',
       layerNodeTypes: 'ノードタイプ',
       layerEdgeTypes: 'リレーションタイプ',
       tagsPlaceholder: 'カンマ区切りで入力',
@@ -623,6 +624,10 @@ export default {
         rollbackSuccess: 'Rolled back to {version}; a new draft was created'
       },
       nodeTypes: {
+        ROOT: 'ルートノード',
+        DOMAIN: 'ドメイン',
+        CATEGORY: 'カテゴリ',
+        LEAF: 'リーフ機能',
         product: 'Product',
         share_class: 'Share class',
         fee_rate: 'Fee rate',

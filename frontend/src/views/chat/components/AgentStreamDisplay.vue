@@ -239,6 +239,10 @@
                     </div>
                   </div>
 
+                  <GraphIntentProgress
+                    v-if="event.pending && event.tool_name === 'graph_intent_trial' && getGraphIntentStageProgress(event).length"
+                    :stage-progress="getGraphIntentStageProgress(event)"
+                  />
                   <GraphIntentSteps
                     v-if="!event.pending && event.tool_name === 'graph_intent_trial'"
                     :tool-data="event.tool_data"
@@ -656,6 +660,10 @@
                   </div>
                 </div>
 
+                <GraphIntentProgress
+                  v-if="event.pending && event.tool_name === 'graph_intent_trial' && getGraphIntentStageProgress(event).length"
+                  :stage-progress="getGraphIntentStageProgress(event)"
+                />
                 <GraphIntentSteps
                   v-if="!event.pending && event.tool_name === 'graph_intent_trial'"
                   :tool-data="event.tool_data"
@@ -822,6 +830,7 @@ import SecureFormCard from './SecureFormCard.vue';
 import ChatActionIcon from '@/components/ChatActionIcon.vue';
 import ChatTimelineIcon from '@/components/ChatTimelineIcon.vue';
 import GraphIntentSteps from './GraphIntentSteps.vue';
+import GraphIntentProgress from './GraphIntentProgress.vue';
 import HostApprovalCard from './HostApprovalCard.vue';
 import HostReviewRecord from './HostReviewRecord.vue';
 import { isHostApprovalEvent, isModelReview } from './hostApproval';
@@ -3511,6 +3520,26 @@ const formatJSON = (obj: any): string => {
   } catch {
     return String(obj);
   }
+};
+
+/**
+ * The stage rows a running graph-intent trial has reported so far.
+ *
+ * The backend re-emits the pending tool_call with the cumulative list under
+ * `arguments.stage_progress`, and the stream handler merges arguments onto the
+ * card it already holds, so the newest emission is the whole picture. Older
+ * payloads carry nothing here and the live block stays hidden: a trial that
+ * reports no progress renders exactly as it did before, which is what keeps an
+ * engine without the streaming endpoint from showing an empty checklist.
+ */
+const getGraphIntentStageProgress = (event: any): Array<Record<string, unknown>> => {
+  const raw = event?.arguments?.stage_progress;
+  if (!Array.isArray(raw)) return [];
+  // Entries come from JSON over the event bus, so anything that is not an
+  // object is dropped rather than rendered as "[object Object]".
+  return raw.filter(
+    (row: unknown): row is Record<string, unknown> => !!row && typeof row === 'object' && !Array.isArray(row),
+  );
 };
 
 // Helper function to get actual content (from answer or last thinking).

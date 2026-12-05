@@ -1,6 +1,7 @@
 package chatpipeline
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -477,6 +478,29 @@ func (p *PluginGraphIntent) trial(ctx context.Context, graph map[string]any, que
 // clamps topK into 1..10 (policyOptions). topX is the consumer contract:
 // the verdict lists up to topK candidates as-is.
 func (p *PluginGraphIntent) trialTopK(ctx context.Context, graph map[string]any, query, strategy string, topK int) (*intentTrialResult, error) {
+	return p.trialTopKStream(ctx, graph, query, strategy, topK, nil)
+}
+
+// trialStageEvent is one line of the engine's NDJSON progress channel. State is
+// "running" when a path begins and the path's own flag ("ok", "skipped",
+// "unavailable" or "degraded: reason") when it ends.
+type trialStageEvent struct {
+	Stage   string         `json:"stage"`
+	State   string         `json:"state"`
+	Ms      int64          `json:"ms"`
+	Summary map[string]any `json:"summary"`
+}
+
+// trialTopKStream is trialTopK with an optional progress callback: each stage
+// the engine finishes is handed to onStage as it arrives instead of after the
+// whole trial. A nil onStage keeps the single-shot behaviour, and any failure of
+// the callback itself is ignored -- progress is a presentation concern and must
+// never cost the user a verdict.
+//
+// Falls back to the non-streaming endpoint when the engine does not offer it
+// (404) or answers with something other than NDJSON, so an older sidecar still
+// resolves intents instead of failing the turn.
+func (p *PluginGraphIntent) trialTopKStream(ctx context.Context, graph map[string]any, query, strategy string, topK int, onStage func(trialStageEvent)) (*intentTrialResult, error) {
 	if topK < 1 {
 		topK = 1
 	}
@@ -492,25 +516,124 @@ func (p *PluginGraphIntent) trialTopK(ctx context.Context, graph map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.addr+"/trial", bytes.NewReader(buf))
+
+	streaming := onStage != nil
+	endpoint := "/trial"
+	if streaming {
+		endpoint = "/trial/stream"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.addr+endpoint, bytes.NewReader(buf))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if streaming {
+		req.Header.Set("Accept", "application/x-ndjson")
+	}
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+
+	if streaming && resp.StatusCode == http.StatusNotFound {
+		// The deferred Close handles this body; retry on the endpoint every
+		// engine version has always served.
+		return p.trialTopKStream(ctx, graph, query, strategy, topK, nil)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("trial HTTP %d", resp.StatusCode)
 	}
-	var wrapped struct {
-		Success bool              `json:"success"`
-		Data    intentTrialResult `json:"data"`
+
+	// A non-NDJSON answer means an older engine served the single-shot contract
+	// on this path; decode it as such rather than failing on a framing mismatch.
+	if streaming && !strings.Contains(resp.Header.Get("Content-Type"), "ndjson") {
+		var fallback struct {
+			Success bool              `json:"success"`
+			Data    intentTrialResult `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&fallback); err != nil {
+			return nil, err
+		}
+		return &fallback.Data, nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&wrapped); err != nil {
-		return nil, err
+
+	if !streaming {
+		var wrapped struct {
+			Success bool              `json:"success"`
+			Data    intentTrialResult `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&wrapped); err != nil {
+			return nil, err
+		}
+		return &wrapped.Data, nil
 	}
-	return &wrapped.Data, nil
+
+	// NDJSON: stage lines as they land, then one result line carrying exactly
+	// what /trial returns. Read line by line so a stage is relayed the moment
+	// the engine writes it; json.Decoder streams too but cannot be told where
+	// one object ended, which is what makes the flush timing observable.
+	scanner := bufio.NewScanner(resp.Body)
+	// The result line carries the whole verdict including every candidate and
+	// its evidence, far past the 64KB default buffer.
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	var result *intentTrialResult
+	var resultErr error
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var envelope struct {
+			Type    string          `json:"type"`
+			Success bool            `json:"success"`
+			Error   string          `json:"error"`
+			Message string          `json:"message"`
+			Data    json.RawMessage `json:"data"`
+			Stage   string          `json:"stage"`
+			State   string          `json:"state"`
+			Ms      int64           `json:"ms"`
+			Summary map[string]any  `json:"summary"`
+		}
+		if err := json.Unmarshal(line, &envelope); err != nil {
+			continue
+		}
+		switch envelope.Type {
+		case "stage":
+			onStage(trialStageEvent{
+				Stage:   envelope.Stage,
+				State:   envelope.State,
+				Ms:      envelope.Ms,
+				Summary: envelope.Summary,
+			})
+		case "result":
+			if !envelope.Success {
+				msg := envelope.Message
+				if msg == "" {
+					msg = envelope.Error
+				}
+				if msg == "" {
+					msg = "engine reported failure"
+				}
+				resultErr = fmt.Errorf("%s", msg)
+				continue
+			}
+			var data intentTrialResult
+			if err := json.Unmarshal(envelope.Data, &data); err != nil {
+				resultErr = err
+				continue
+			}
+			result = &data
+		}
+	}
+	if err := scanner.Err(); err != nil && resultErr == nil {
+		resultErr = err
+	}
+	if resultErr != nil {
+		return nil, resultErr
+	}
+	if result == nil {
+		return nil, fmt.Errorf("trial stream ended without a result line")
+	}
+	return result, nil
 }

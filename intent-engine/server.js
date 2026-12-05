@@ -6,6 +6,11 @@
  *
  * POST /trial  body: { graph:{nodes,edges}, query, policy? }
  *   -> { status, intentCount, segments, ... }
+ * POST /trial/stream  same body, NDJSON response:
+ *   one {type:'stage', stage, state, ms, summary} line per pipeline path as it
+ *   finishes (state 'running' when it begins), then one {type:'result',...} line
+ *   carrying the identical payload /trial returns. Consumers that ignore the
+ *   stage lines and read only the last line get the single-shot contract.
  * GET  /health -> { ok:true }
  *
  * Query normalization: spoken prefixes ("我要还信用卡" -> "还信用卡") often
@@ -44,7 +49,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (req.url === '/health' || req.url === '/')) {
       return send(res, 200, { ok: true, service: 'intent-engine', engine: 'draft_hybrid' });
     }
-    if (req.method === 'POST' && req.url === '/trial') {
+    if (req.method === 'POST' && (req.url === '/trial' || req.url === '/trial/stream')) {
+      const streaming = req.url === '/trial/stream';
       const raw = await readBody(req);
       const body = JSON.parse(raw || '{}');
       const graph = body.graph || body.document;
@@ -58,8 +64,45 @@ const server = http.createServer(async (req, res) => {
 
       // Single trial call, same contract as the graph-builder /trial
       // consumer: the engine's normalize() already strips spoken fillers.
-      const result = await runDraftIntentTrial(doc, query, policy, { embed: localEmbedTexts });
-      return send(res, 200, { success: true, data: { ...result, source_node_count: graph.nodes.length, intent_node_count: doc.nodes.length } });
+      if (!streaming) {
+        const result = await runDraftIntentTrial(doc, query, policy, { embed: localEmbedTexts });
+        return send(res, 200, { success: true, data: { ...result, source_node_count: graph.nodes.length, intent_node_count: doc.nodes.length } });
+      }
+
+      // Streaming variant: one NDJSON line per event. A "stage" line lands the
+      // moment that path finishes, and a single "result" line carries the same
+      // payload /trial returns, so a consumer that reads only the last line
+      // gets exactly the single-shot contract. Chunked (no Content-Length) and
+      // with Nagle off, otherwise the OS batches four 300-byte lines into one
+      // packet and the caller sees everything at once -- the very behaviour
+      // this endpoint exists to replace.
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+        'Connection': 'keep-alive',
+      });
+      if (typeof res.socket?.setNoDelay === 'function') res.socket.setNoDelay(true);
+      let closed = false;
+      req.on('close', () => { closed = true; });
+      const emitLine = (obj) => {
+        if (closed) return;
+        res.write(JSON.stringify(obj) + '\n');
+      };
+      try {
+        const result = await runDraftIntentTrial(doc, query, policy, {
+          embed: localEmbedTexts,
+          onStage: (event) => emitLine({ type: 'stage', ...event }),
+        });
+        emitLine({ type: 'result', success: true, data: { ...result, source_node_count: graph.nodes.length, intent_node_count: doc.nodes.length } });
+      } catch (error) {
+        // After headers are sent a status code cannot follow, so the failure
+        // rides the same channel as the successes and the consumer checks
+        // `success` rather than the HTTP status.
+        emitLine({ type: 'result', success: false, error: 'INTERNAL', message: String(error && error.message || error) });
+      }
+      if (!closed) res.end();
+      return;
     }
     return send(res, 404, { error: 'NOT_FOUND' });
   } catch (e) {

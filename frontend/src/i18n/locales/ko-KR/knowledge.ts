@@ -588,8 +588,9 @@ export default {
       deletedN: 'Deleted {n} nodes',
       detailGroupUndeclared: 'Undeclared fields (data fallback)',
       sceneEmpty: '장면이 없습니다. 위 버튼으로 추가',
-      layerShowAll: 'All',
-      layerStructureOnly: 'Structure',
+      layerShowAllLabels: '모든 노드 레이블 표시(확대 시 자동 표시)',
+      layerShowAll: '전체',
+      layerStructureOnly: '구조만',
       layerNodeTypes: '노드 유형',
       layerEdgeTypes: '관계 유형',
       tagsPlaceholder: '쉼표로 구분하여 입력',
@@ -623,6 +624,10 @@ export default {
         rollbackSuccess: 'Rolled back to {version}; a new draft was created'
       },
       nodeTypes: {
+        ROOT: '루트 노드',
+        DOMAIN: '도메인',
+        CATEGORY: '카테고리',
+        LEAF: '리프 기능',
         product: 'Product',
         share_class: 'Share class',
         fee_rate: 'Fee rate',
