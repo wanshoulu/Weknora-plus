@@ -31,6 +31,15 @@ func (s *graphSearchStoreStub) SearchGraph(
 	return s.candidates, s.err
 }
 
+// ListGraph satisfies interfaces.GraphSearchRepository. These tests exercise
+// SearchGraph only; ListGraph is inert here so the stub still implements the
+// full interface (which grew ListGraph after these tests were written).
+func (s *graphSearchStoreStub) ListGraph(
+	context.Context, types.NameSpace, int,
+) (*types.GraphData, error) {
+	return nil, nil
+}
+
 type graphSearchEvidenceStub struct {
 	rows     []types.GraphSearchSourceChunk
 	err      error

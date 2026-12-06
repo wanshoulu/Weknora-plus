@@ -117,6 +117,34 @@ func (s *stubKnowledgeBaseService) ProcessKBDelete(context.Context, *asynq.Task)
 	return nil
 }
 
+// Graph-mode setters. The tool under test only reads KB fields, so these are
+// inert; they exist to satisfy interfaces.KnowledgeBaseService, which grew the
+// graph-build-mode / intent-strategy / template-key setters when the intent
+// pipeline was wired up. Keeping them as no-ops mirrors the rest of the stub.
+func (s *stubKnowledgeBaseService) SwitchGraphBuildMode(
+	context.Context, string, string,
+) (*types.KnowledgeBase, error) {
+	return nil, nil
+}
+
+func (s *stubKnowledgeBaseService) SetGraphIntentStrategy(
+	context.Context, string, string,
+) (*types.KnowledgeBase, error) {
+	return nil, nil
+}
+
+func (s *stubKnowledgeBaseService) SetGraphIntentThresholds(
+	context.Context, string, int, int,
+) (*types.KnowledgeBase, error) {
+	return nil, nil
+}
+
+func (s *stubKnowledgeBaseService) SetGraphTemplateKey(
+	context.Context, string, string,
+) (*types.KnowledgeBase, error) {
+	return nil, nil
+}
+
 func TestQueryKnowledgeGraph_ReportsConfiguredEntityAndRelationTypes(t *testing.T) {
 	tool := NewQueryKnowledgeGraphTool(&stubKnowledgeBaseService{
 		kb: &types.KnowledgeBase{

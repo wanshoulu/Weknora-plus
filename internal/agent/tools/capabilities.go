@@ -13,6 +13,8 @@
 package tools
 
 import (
+	"slices"
+
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -247,6 +249,34 @@ func KBSatisfiesAgentRequirements(caps types.KBCapabilities, agentMode string, a
 		}
 	}
 	return false
+}
+
+// UsesIntentDirectMode reports whether a turn for this agent should be served
+// by the graph intent verdict alone, replacing the RAG answer.
+//
+// Intent-direct mode is a pipeline MODE switch, not a tool call: when it is on
+// the GRAPH_INTENT stage emits the verdict as the answer and both fallback
+// paths return early (see session_knowledge_qa.go handleFixedFallback /
+// handleModelFallback). That distinction is why the agent mode is part of the
+// test. A smart-reasoning agent may legitimately carry search_graph_intent as
+// one of many tools and call it inside a ReAct loop; treating that as "answer
+// with the verdict" would throw away the agent's own reasoning and its other
+// tools. Only quick-answer has the shape intent-direct assumes.
+//
+// Keyed on configuration rather than on the builtin's ID so that any agent
+// carrying the tool gets the mode, not just the one shipped in
+// builtin_agents.yaml. CopyAgent preserves Config wholesale, so copying the
+// builtin intent agent is how a second one is made — and under an ID test that
+// copy silently degraded to plain RAG, because its ID is a fresh UUID. The
+// shipped builtin is still matched by ID at the call site as a backstop: a row
+// seeded before its allowed_tools existed reads back null, and
+// EffectiveAllowedTools(nil) yields the defaults, which do not include this
+// tool.
+func UsesIntentDirectMode(agentMode string, allowedTools []string) bool {
+	if agentMode != types.AgentModeQuickAnswer {
+		return false
+	}
+	return slices.Contains(allowedTools, ToolSearchGraphIntent)
 }
 
 // ToolsConsumeFiles reports whether any tool in the allowed-tools list can

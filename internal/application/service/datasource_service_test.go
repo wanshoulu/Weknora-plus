@@ -207,6 +207,23 @@ func (s *processSyncKBService) ProcessKBDelete(context.Context, *asynq.Task) err
 	return nil
 }
 
+// Graph-mode setters. This stub exercises the sync/datasource path, which never
+// touches graph build mode, the intent strategy, or the template key; they are
+// here only to satisfy interfaces.KnowledgeBaseService, which grew them when the
+// intent pipeline was wired up.
+func (s *processSyncKBService) SwitchGraphBuildMode(context.Context, string, string) (*types.KnowledgeBase, error) {
+	return nil, nil
+}
+func (s *processSyncKBService) SetGraphIntentStrategy(context.Context, string, string) (*types.KnowledgeBase, error) {
+	return nil, nil
+}
+func (s *processSyncKBService) SetGraphIntentThresholds(context.Context, string, int, int) (*types.KnowledgeBase, error) {
+	return nil, nil
+}
+func (s *processSyncKBService) SetGraphTemplateKey(context.Context, string, string) (*types.KnowledgeBase, error) {
+	return nil, nil
+}
+
 var _ interfaces.KnowledgeBaseService = (*processSyncKBService)(nil)
 
 type processSyncSyncLogRepo struct {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -225,10 +226,20 @@ func (s *sessionService) applyAgentOverridesToChatManage(
 		return
 	}
 
-	// The builtin graph-intent QA agent turns the pipeline into an
-	// intent-recognition endpoint: the engine verdict is the answer.
-	// BuiltinGraphIntentQAID lives in the types package (custom_agent.go).
-	if customAgent.ID == types.BuiltinGraphIntentQAID {
+	// Intent-direct turns are answered by the graph intent verdict instead of
+	// a RAG summary, so the fallback paths below are skipped. Keyed on the
+	// agent's own configuration so any agent carrying search_graph_intent in
+	// quick-answer mode gets the mode — including a copy of the builtin, which
+	// CopyAgent makes with a fresh UUID.
+	//
+	// The ID test stays as a backstop for the shipped builtin only: its row may
+	// predate allowed_tools in builtin_agents.yaml, in which case the config
+	// above reads back null and the config test alone would silently turn the
+	// builtin into plain RAG on upgrade.
+	if tools.UsesIntentDirectMode(
+		customAgent.Config.AgentMode,
+		tools.EffectiveAllowedTools(customAgent.Config.AllowedTools),
+	) || customAgent.ID == types.BuiltinGraphIntentQAID {
 		cm.IntentDirectMode = true
 	}
 

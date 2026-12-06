@@ -61,7 +61,12 @@ var versionedSQLiteColumns = map[string][]string{
 	"tenants":               {"api_principal_config"},                                      // 000064
 	"users":                 {"is_system_admin"},                                           // 000053
 	"knowledges":            {"pending_subtasks_count", "profile"},                         // 000056, 000101
-	"knowledge_bases":       {"profile_config", "generated_profile"},                       // 000101
+	"knowledge_bases": {
+		"profile_config", "generated_profile", // 000101
+		// Graph builds are configured per knowledge base; sqlite 000054..000057.
+		"graph_build_mode", "graph_template_key", "graph_intent_strategy",
+		"graph_intent_match_threshold", "graph_intent_clarify_threshold",
+	},
 	// 000034/085/097/105/119
 	"messages": {"attachments", "usage", "sandbox_checkpoint", "context_checkpoint", "run_state"},
 	"sessions": {
@@ -89,7 +94,11 @@ var versionedSQLiteColumns = map[string][]string{
 	}, // 000028
 }
 
-const expectedSQLiteMigrationVersion = 53
+// expectedSQLiteMigrationVersion is the highest sqlite migration number under
+// migrations/sqlite. Bump it whenever a migration is added: every test below
+// asserts a fresh and an upgraded database both end up exactly here, so a new
+// migration that is not reflected here fails the whole suite.
+const expectedSQLiteMigrationVersion = 57
 
 func TestSQLiteMigrationsCreateVersionedSchema(t *testing.T) {
 	repoRoot := sqliteRepoRoot(t)

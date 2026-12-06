@@ -871,6 +871,11 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
 		storage_backend_id VARCHAR(36),
     wiki_config TEXT,
     indexing_strategy TEXT,
+    graph_build_mode TEXT,
+    graph_template_key TEXT,
+    graph_intent_strategy TEXT,
+    graph_intent_match_threshold INTEGER,
+    graph_intent_clarify_threshold INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     deleted_at DATETIME

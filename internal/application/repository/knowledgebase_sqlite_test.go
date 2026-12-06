@@ -12,9 +12,14 @@ import (
 )
 
 // knowledgeBasesTestDDL mirrors the `knowledge_bases` section of
-// migrations/sqlite/000000_init.up.sql. We inline the DDL here instead of
+// migrations/sqlite/000000_init.up.sql plus the graph columns added by
+// migrations/sqlite/000054..000057. We inline the DDL here instead of
 // using GORM AutoMigrate because KnowledgeBase carries fields tagged with
 // `type:jsonb`, which AutoMigrate does not map cleanly onto SQLite.
+//
+// Keep this in step with the KnowledgeBase model: GORM writes every mapped
+// column on insert, so one missing column fails every test sharing this DDL
+// with "table knowledge_bases has no column named ...".
 const knowledgeBasesTestDDL = `
 CREATE TABLE IF NOT EXISTS knowledge_bases (
     profile_config TEXT,
@@ -43,6 +48,11 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
     storage_backend_id VARCHAR(36),
     wiki_config TEXT,
     indexing_strategy TEXT,
+    graph_build_mode TEXT,
+    graph_template_key TEXT,
+    graph_intent_strategy TEXT,
+    graph_intent_match_threshold INTEGER,
+    graph_intent_clarify_threshold INTEGER,
     creator_id VARCHAR(36),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,

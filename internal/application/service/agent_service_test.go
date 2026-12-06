@@ -518,6 +518,61 @@ func TestSkillsManagerOffersTheInjectedInstalledSkills(t *testing.T) {
 	})
 }
 
+// reservedBuiltinAgentSlots are ordered-list positions that
+// config/builtin_agents.yaml deliberately does not define yet. The registry is
+// built from the YAML alone, so these IDs resolve to no agent: ListAgents skips
+// them silently and GetBuiltinAgent returns nil. They keep their display slot so
+// the picker order stays stable when the agents ship. Documented in
+// website-docs/03-features/07-agent.md.
+var reservedBuiltinAgentSlots = []string{
+	types.BuiltinDeepResearcherID,
+	types.BuiltinKnowledgeGraphExpertID,
+	types.BuiltinDocumentAssistantID,
+}
+
+// Every ID the picker walks must either be registered by the YAML or be a
+// declared reservation. An undeclared one renders as a missing agent that no
+// test would notice, and a reservation the YAML later fills in must stop being
+// treated as absent — otherwise the suite keeps asserting a state that no
+// longer matches the shipped config.
+func TestBuiltinAgentPickerListMatchesTheYAMLRegistry(t *testing.T) {
+	require.NoError(t, types.LoadBuiltinAgentsConfig(filepath.Join("..", "..", "..", "config")))
+
+	reserved := make(map[string]bool, len(reservedBuiltinAgentSlots))
+	for _, id := range reservedBuiltinAgentSlots {
+		reserved[id] = true
+	}
+
+	for _, id := range types.GetBuiltinAgentIDs() {
+		if reserved[id] {
+			require.Falsef(t, types.IsBuiltinAgentID(id),
+				"%s is registered now: drop it from reservedBuiltinAgentSlots", id)
+			require.Nil(t, types.GetBuiltinAgent(id, 1))
+			continue
+		}
+		require.Truef(t, types.IsBuiltinAgentID(id),
+			"%s is in the picker list but builtin_agents.yaml does not register it; "+
+				"add it to the YAML or declare it in reservedBuiltinAgentSlots", id)
+		require.NotNilf(t, types.GetBuiltinAgent(id, 1), "%s must resolve to an agent", id)
+	}
+
+	// Internal agents stay resolvable by ID but out of the picker; they ship
+	// write and shell tools and are opened from one specific surface each.
+	for _, id := range []string{
+		types.BuiltinWikiFixerID,
+		types.BuiltinSkillInstallerID,
+		types.BuiltinWeKnoraAssistantID,
+	} {
+		require.Truef(t, types.IsBuiltinAgentID(id), "%s must stay registered", id)
+		require.NotContains(t, types.GetBuiltinAgentIDs(), id)
+	}
+
+	// The graph intent agent is user-facing: unlike the internal ones it is
+	// selected from the picker, so a missing slot would hide the feature.
+	require.True(t, types.IsBuiltinAgentID(types.BuiltinGraphIntentQAID))
+	require.Contains(t, types.GetBuiltinAgentIDs(), types.BuiltinGraphIntentQAID)
+}
+
 func TestSkillInstallerIsHiddenFromThePicker(t *testing.T) {
 	require.NoError(t, types.LoadBuiltinAgentsConfig(filepath.Join("..", "..", "..", "config")))
 

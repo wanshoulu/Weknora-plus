@@ -145,12 +145,13 @@ Handler 层（`internal/handler/custom_agent.go`）提供 `CreateAgent`、`GetAg
 | `builtin-data-analyst` | 数据分析师 | `smart-reasoning` / `data-analysis` | 模板 `data_analyst`；temperature 0.3；`max_iterations: 30`；工具仅 data_schema + data_analysis；限定 csv/xlsx；关闭 web 搜索；多轮（历史按上下文窗口加载） |
 | `builtin-wiki-researcher` | 维基问答 | `smart-reasoning` / `wiki-qa` | 模板 `wiki_researcher`；`max_iterations: 30`；工具：wiki_search、wiki_read_page、read_document、wiki_flag_issue（只读 + 报障）；关闭 web 搜索 |
 | `builtin-wiki-fixer` | 维基修订 | `smart-reasoning` / `custom` | 模板 `wiki_fixer`；`retain_retrieval_history: true`（修订需要跨轮记住页面内容）；工具共 9 个：wiki_search、wiki_read_page、read_document、wiki_write_page、wiki_replace_text、wiki_rename_page、wiki_delete_page、wiki_read_issue、wiki_update_issue（不含 wiki_flag_issue）；`kb_selection_mode: selected` |
+| `builtin-graph-intent-qa` | 图谱意图问答 | `quick-answer` | 模板 `default_kb` + `default_context`；temperature 0.5；工具共 5 个：search_graph_intent、search_knowledge、read_document、list_documents、ask_user；关闭 web 搜索与 FAQ 优先；query expansion + rewrite 开；多轮（`history_turns: 5`）；`kb_selection_mode: all`；`fallback_strategy: model`。持有 search_graph_intent 使该模式进入 `IntentDirectMode`——意图引擎的裁决直接作为答案，不再走普通检索兜底；判定依据是 `agent_mode == quick-answer` + 工具白名单（见 `tools.UsesIntentDirectMode`），因此复制该智能体得到的副本同样享有直出语义。仅对意图族（intent-family）图谱生效 |
 | `builtin-skill-installer` | 技能安装器 | `smart-reasoning` / `custom` | 模板 `skill_installer`；temperature 0.2；`max_completion_tokens: 24576`；`max_iterations: 30`；工具：shell_exec、write_skill_file、edit_skill_file；`kb_selection_mode: none`；由沙箱配置的技能上传流程调用 |
 
 补充说明（来自 `internal/types/custom_agent.go`）：
 
 - `builtin-wiki-fixer` 与 `builtin-skill-installer` 不显示在用户可见的 Agent 列表（`builtinAgentIDsOrdered` 排除了它们）——前者由 Wiki 编辑器、后者由技能上传流程程序化调用，但仍可经 `GetAgentByID` 使用；
-- `builtinAgentIDsOrdered` 中还保留了 `builtin-deep-researcher`、`builtin-knowledge-graph-expert`、`builtin-document-assistant` 等 ID 常量位次，但当前 YAML 未定义这些条目，注册表以 YAML 为准；
+- `builtinAgentIDsOrdered` 中还保留了 `builtin-deep-researcher`、`builtin-knowledge-graph-expert`、`builtin-document-assistant` 三个 ID 常量位次，但当前 YAML 未定义这些条目，注册表以 YAML 为准（`ListAgents` 对未注册位次静默跳过）；这份预留清单由 `agent_service_test.go` 的 `reservedBuiltinAgentSlots` 锁定，YAML 一旦补上对应条目，测试会要求同步把它从预留清单移除；
 - `builtin_agents.yaml` 里除快速问答外的条目都带 `reflection_enabled`（数据分析师为 `true`，其余 `false`），但**后端目前不消费这个字段**——`internal/` 下既没有对应的结构体字段也没有引用，只有 YAML 与前端类型定义里存在。也就是说它当前不影响 Agent 的实际行为，看到它为 `true` 不要以为多了一轮反思。
 
 顺带一提，`internal/agent/prompts_wiki.go` 中的 `WikiSummaryPrompt`、`WikiKnowledgeExtractPrompt`、`WikiTaxonomyPlanPrompt` 等常量属于 **Wiki ingest 管道**（文档入库时 LLM 生成 wiki 页面/目录规划）使用的提示词，与 wiki 类 Agent 的运行时工具互补：前者生产 Wiki 内容，后者消费与维护。

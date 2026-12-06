@@ -112,6 +112,21 @@ var toolHandlePolicies = map[string]toolHandlePolicy{
 		sourceIDKeys: map[string]struct{}{"knowledge_base_ids": {}},
 		sourceOutput: true,
 	},
+	// search_graph_intent trials a question against intent graphs. Its
+	// knowledge_base_ids take the same kb://N handles as query_knowledge_graph,
+	// so the tool must receive bare durable KB IDs: with no entry here the codec
+	// falls through to DecodeDurableText and hands the tool a
+	// weknora://knowledge-base/<id> URI, which fails both the agent scope check
+	// and the KB lookup, so the tool is unusable from an agent turn.
+	//
+	// Having an entry at all is also what makes its output compactible
+	// (sourceCompactionAllowed): the rendered verdict quotes each KB UUID inline
+	// ("- KB <name> (<id>)"), and the model must see a handle instead. sourceOutput
+	// keeps it on the same structured-source path as its sibling graph reader.
+	"search_graph_intent": {
+		sourceIDKeys: map[string]struct{}{"knowledge_base_ids": {}},
+		sourceOutput: true,
+	},
 	toolDatabaseQuery: {
 		sourceTextKeys: map[string]struct{}{"sql": {}},
 		sourceOutput:   true,

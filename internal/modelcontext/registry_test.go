@@ -68,6 +68,33 @@ func TestRegistryProtocolOwnsResourceHandleRules(t *testing.T) {
 	require.Contains(t, prompt, "res://NNNN")
 }
 
+// search_graph_intent renders its verdict as prose that quotes each trialled
+// knowledge base by durable UUID ("- KB <name> (<id>)"). Without sourceOutput
+// the registry passes that text through verbatim, so the model would see and
+// could echo workspace identifiers the source protocol forbids.
+func TestGraphIntentVerdictDoesNotLeakDurableKBIDs(t *testing.T) {
+	const kbID = "250368ff-f5a2-4e9e-868a-07bc9b857c44"
+	registry := NewRegistry(true)
+	registry.RegisterKnowledgeBase(kbID)
+
+	result := &types.ToolResult{
+		Success: true,
+		Output: "Graph intent recognition results:\n\n" +
+			"- KB 手机银行 (" + kbID + "): MATCHED intent \"转账\" (score 92); evidence: 打钱\n",
+		Data: map[string]interface{}{"hits": []map[string]interface{}{{"kb_id": kbID}}},
+	}
+
+	modelOutput := registry.ModelToolResultForTool("search_graph_intent", result)
+	require.NotContains(t, modelOutput, kbID,
+		"the durable KB UUID must never reach the model")
+	require.Contains(t, modelOutput, "kb://1")
+	require.Contains(t, modelOutput, "MATCHED intent")
+	require.Contains(t, modelOutput, "转账")
+
+	// Compaction must not damage the evidence the model needs to answer with.
+	require.Contains(t, modelOutput, "打钱")
+}
+
 func TestOutputFilesAreRenderedOnlyForLiveModelResults(t *testing.T) {
 	result := &types.ToolResult{Success: true, Output: "generated", OutputFiles: []string{"sandbox:比赛信息.pptx"}}
 	registry := NewRegistry(true)
@@ -403,6 +430,11 @@ func TestRegistryDecodesCanonicalArgumentsForEveryBuiltInReferenceTool(t *testin
 			"knowledge graph", "query_knowledge_graph",
 			`{"knowledge_base_ids":["kb://1"],"query":"topic"}`,
 			`{"knowledge_base_ids":["kb-real"],"query":"topic"}`,
+		},
+		{
+			"graph intent", "search_graph_intent",
+			`{"knowledge_base_ids":["kb://1"],"query":"transfer money"}`,
+			`{"knowledge_base_ids":["kb-real"],"query":"transfer money"}`,
 		},
 		{
 			"data analysis SQL", "data_analysis",

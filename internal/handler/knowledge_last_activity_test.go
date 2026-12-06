@@ -16,6 +16,7 @@ import (
 type lastActivitySpanRepo struct {
 	repository.KnowledgeSpanRepository
 	activity map[string]time.Time
+	progress map[string]types.PostprocessBatchProgress
 	err      error
 	asked    []string
 }
@@ -23,6 +24,14 @@ type lastActivitySpanRepo struct {
 func (r *lastActivitySpanRepo) LastActivity(_ context.Context, ids []string) (map[string]time.Time, error) {
 	r.asked = ids
 	return r.activity, r.err
+}
+
+// attachLastActivity reads the batch progress for the same in-flight set, so
+// the stub has to answer it: the embedded interface is nil and panics instead.
+func (r *lastActivitySpanRepo) PostprocessProgress(
+	_ context.Context, _ []string,
+) (map[string]types.PostprocessBatchProgress, error) {
+	return r.progress, r.err
 }
 
 // Only in-flight rows get last_activity_at, and a span write newer than the
