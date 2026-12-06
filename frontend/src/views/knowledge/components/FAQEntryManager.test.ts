@@ -124,3 +124,40 @@ test('a stale paged response landing after a filter reset is discarded', async (
   assert.equal(api.listFAQEntries.mock.callCount(), callCount)
   await resetPromise
 })
+
+test('accepting a similar-question suggestion appends it, deduped and trimmed', async (t) => {
+  const { vm } = setup(t)
+  vm.editorForm.standard_question = '如何重置密码'
+  vm.editorForm.similar_questions = ['怎么改密码']
+
+  assert.equal(vm.acceptSimilarSuggestion('  密码怎么重置  '), true)
+  assert.deepEqual(vm.editorForm.similar_questions, ['怎么改密码', '密码怎么重置'])
+
+  // An exact duplicate is rejected and warns rather than adding twice.
+  assert.equal(vm.acceptSimilarSuggestion('密码怎么重置'), false)
+  assert.equal(vm.editorForm.similar_questions.length, 2)
+
+  // A blank suggestion is never written.
+  assert.equal(vm.acceptSimilarSuggestion('   '), false)
+  assert.equal(vm.editorForm.similar_questions.length, 2)
+})
+
+test('accepting a similar-question suggestion stops at the 10-item cap', async (t) => {
+  const { vm } = setup(t)
+  vm.editorForm.similar_questions = Array.from({ length: 10 }, (_, i) => `q${i}`)
+  assert.equal(vm.acceptSimilarSuggestion('one more'), false)
+  assert.equal(vm.editorForm.similar_questions.length, 10)
+})
+
+test('accepting an answer suggestion replaces the draft answer box', async (t) => {
+  const { vm } = setup(t)
+  vm.answerInput = 'draft being typed'
+  assert.equal(vm.acceptAnswerSuggestion('  A cleaner answer.  '), true)
+  assert.equal(vm.answerInput, 'A cleaner answer.')
+  // The accepted draft lands in the box, not in the saved answers list —
+  // the user still confirms it with the + button.
+  assert.equal(vm.editorForm.answers.length, 0)
+
+  assert.equal(vm.acceptAnswerSuggestion('   '), false)
+  assert.equal(vm.answerInput, 'A cleaner answer.')
+})

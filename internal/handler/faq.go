@@ -24,16 +24,22 @@ import (
 type FAQHandler struct {
 	knowledgeService interfaces.KnowledgeService
 	kbService        interfaces.KnowledgeBaseService
+	// modelService backs the stateless entry-suggestion endpoint
+	// (SuggestFAQEntries). Handlers built without it (tests) leave it nil, and
+	// the endpoint then reports "unavailable" instead of panicking.
+	modelService interfaces.ModelService
 }
 
 // NewFAQHandler creates a new FAQ handler.
 func NewFAQHandler(
 	knowledgeService interfaces.KnowledgeService,
 	kbService interfaces.KnowledgeBaseService,
+	modelService interfaces.ModelService,
 ) *FAQHandler {
 	return &FAQHandler{
 		knowledgeService: knowledgeService,
 		kbService:        kbService,
+		modelService:     modelService,
 	}
 }
 

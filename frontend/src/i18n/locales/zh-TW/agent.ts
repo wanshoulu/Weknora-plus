@@ -676,6 +676,11 @@ export default {
   },
   agentEditor: {
     builtinHint: '這是內建智慧代理，名稱和描述不可修改，但可以調整設定參數',
+    kb: {
+      familyIntent: '意圖圖譜',
+      familyEntity: '實體圖譜',
+      familyGeneral: '通用圖譜'
+    },
     fileTypes: {
       label: '支援的檔案類型',
       desc: '限制可選擇的檔案類型，留空表示支援所有類型',
@@ -902,6 +907,8 @@ export default {
       listChunksDesc: '獲取文件完整切塊內容',
       queryGraph: '查詢知識圖譜',
       queryGraphDesc: '從知識圖譜中查詢關係',
+      searchGraphIntent: '辨識圖譜意圖',
+      searchGraphIntentDesc: '在意圖族圖譜上進行關鍵字/向量/圖推理多路召回與模型裁決，辨識問題背後的商業意圖',
       getDocInfo: '獲取文件資訊',
       getDocInfoDesc: '查看文件元資料',
       dbQuery: '查詢資料庫',
@@ -913,6 +920,9 @@ export default {
       requiresKb: '（需要設定知識庫）',
       requiresRagKb: '（需要關聯啟用向量/關鍵字索引的知識庫）',
       requiresWikiKb: '（需要關聯啟用 Wiki 能力的知識庫）',
+      requiresGraphKb: '（需要關聯圖譜類知識庫）',
+      requiresGraphIntentKb: '（需要關聯意圖族圖譜知識庫，實體關係類圖譜不適用）',
+      requiresFaqKb: '（需要關聯 FAQ 類知識庫）',
       wikiSearch: '搜尋 Wiki',
       wikiSearchDesc: '在 Wiki 知識庫中按關鍵字/語義搜尋頁面',
       wikiReadPage: '閱讀 Wiki 頁面',

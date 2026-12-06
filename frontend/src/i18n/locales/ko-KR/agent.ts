@@ -676,6 +676,11 @@ export default {
   },
   agentEditor: {
     builtinHint: '내장 에이전트입니다. 이름과 설명은 수정할 수 없지만, 설정 매개변수는 조정할 수 있습니다.',
+    kb: {
+      familyIntent: '의도 그래프',
+      familyEntity: '엔티티 그래프',
+      familyGeneral: '일반 그래프'
+    },
     fileTypes: {
       label: '지원 파일 유형',
       desc: '선택 가능한 파일 유형을 제한합니다. 비워두면 모든 유형을 지원합니다.',
@@ -902,6 +907,8 @@ export default {
       listChunksDesc: '문서의 전체 청크 내용 조회',
       queryGraph: '지식 그래프 쿼리',
       queryGraphDesc: '지식 그래프에서 관계 조회',
+      searchGraphIntent: '그래프 의도 인식',
+      searchGraphIntentDesc: '의도 계열 그래프에서 키워드/벡터/그래프 추론 멀티 경로 검색과 모델 판정을 수행하여 질문 이면의 비즈니스 의도를 인식합니다',
       getDocInfo: '문서 정보 조회',
       getDocInfoDesc: '문서 메타데이터 보기',
       dbQuery: '데이터베이스 쿼리',
@@ -913,6 +920,9 @@ export default {
       requiresKb: '(지식베이스 설정 필요)',
       requiresRagKb: '(벡터/키워드 인덱싱이 활성화된 지식베이스가 필요합니다)',
       requiresWikiKb: '(Wiki 기능이 활성화된 지식베이스가 필요합니다)',
+      requiresGraphKb: '(지식 그래프 지식베이스 필요)',
+      requiresGraphIntentKb: '(의도 계열 그래프 지식베이스 필요, 엔티티/관계 그래프는 해당 없음)',
+      requiresFaqKb: '(FAQ 유형 지식베이스 필요)',
       wikiSearch: 'Wiki 검색',
       wikiSearchDesc: 'Wiki 지식베이스에서 키워드/의미 기반 검색',
       wikiReadPage: 'Wiki 페이지 읽기',

@@ -1759,6 +1759,11 @@ export default {
   },
   agentEditor: {
     builtinHint: 'これは組み込みエージェントです。名前と説明は変更できませんが、設定パラメータは調整できます。',
+    kb: {
+      familyIntent: '意図グラフ',
+      familyEntity: 'エンティティグラフ',
+      familyGeneral: '汎用グラフ'
+    },
     navGroups: {
       basic: '基本',
       knowledge: 'ナレッジと検索',
@@ -1889,6 +1894,8 @@ export default {
       listChunksDesc: 'ドキュメントの全チャンク内容を取得します',
       queryGraph: 'ナレッジグラフを照会',
       queryGraphDesc: 'ナレッジグラフからリレーションを照会します',
+      searchGraphIntent: 'グラフ意図を認識',
+      searchGraphIntentDesc: '意図ファミリーグラフ上でキーワード/ベクトル/グラフ推論のマルチパス検索とモデル判定を行い、質問の背後にあるビジネス意図を認識します',
       getDocInfo: 'ドキュメント情報を取得',
       getDocInfoDesc: 'ドキュメントのメタデータを表示します',
       dbQuery: 'データベースを照会',
@@ -1900,6 +1907,9 @@ export default {
       requiresKb: '（ナレッジベースの設定が必要）',
       requiresRagKb: '（ベクトル/キーワードインデックスが有効なナレッジベースが必要）',
       requiresWikiKb: '（Wikiが有効なナレッジベースが必要）',
+      requiresGraphKb: '（ナレッジグラフKBが必要）',
+      requiresGraphIntentKb: '（意図ファミリーのグラフKBが必要。エンティティ/関係グラフは対象外）',
+      requiresFaqKb: '（FAQタイプのナレッジベースが必要）',
       wikiSearch: 'Wikiを検索',
       wikiSearchDesc: 'Wikiページをキーワード/セマンティック検索します',
       wikiReadPage: 'Wikiページを読み取り',

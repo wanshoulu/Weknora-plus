@@ -199,6 +199,11 @@ func RegisterFAQRoutes(r *gin.RouterGroup, handler *handler.FAQHandler, g *rbacG
 		// Search is a read route: scoped API keys may call it with retrieve
 		// even though POST is otherwise an unsafe method.
 		faqRead.POST("/search", g.Viewer(), g.KBAccessRead("id"), handler.SearchFAQ)
+		// Entry-draft suggestions persist nothing, but they spend model tokens
+		// and only the editor (a write surface) triggers them, so they follow
+		// the same "creator OR Admin+" matrix as the mutations above.
+		// Accepting a suggestion still goes through those write routes.
+		faq.POST("/suggest", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.SuggestFAQEntries)
 		// FAQ import result display status
 		faq.PUT("/import/last-result/display", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.UpdateLastImportResultDisplayStatus)
 	}

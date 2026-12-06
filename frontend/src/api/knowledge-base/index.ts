@@ -916,6 +916,25 @@ export function searchFAQEntries(
   return post(`/api/v1/knowledge-bases/${kbId}/faq/search`, data);
 }
 
+// Stateless AI suggestions for one FAQ entry draft. Nothing is persisted
+// server-side: the accepted candidates are written into the local editor form
+// and saved through the regular FAQ update routes.
+export type FAQSuggestionKind = 'similar_questions' | 'answers';
+
+export function suggestFAQEntryContent(
+  kbId: string,
+  data: {
+    kind: FAQSuggestionKind
+    standard_question: string
+    similar_questions?: string[]
+    negative_questions?: string[]
+    answers?: string[]
+    draft_answer?: string
+  }
+) {
+  return post<{ data: { items: string[] } }>(`/api/v1/knowledge-bases/${kbId}/faq/suggest`, data);
+}
+
 // Export FAQ entries as CSV or JSON file
 export async function exportFAQEntries(kbId: string, format: 'csv' | 'json' = 'csv'): Promise<Blob> {
   const suffix = format === 'json' ? '?format=json' : ''

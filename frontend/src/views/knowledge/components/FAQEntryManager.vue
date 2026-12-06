@@ -470,14 +470,7 @@
             <!-- 相似问 -->
             <div class="setting-row vertical setting-row-optional setting-row-similar">
               <div class="setting-info">
-                <div class="setting-label-row">
-                  <label class="optional-label">{{ $t('knowledgeEditor.faq.similarQuestions') }}</label>
-                  <AssistantActionButton v-if="editorForm.standard_question.trim()"
-                    :label="$t('assistant.actions.suggestFaqQuestions')"
-                    :query="$t('assistant.prompts.suggestFaqQuestions', { count: Math.max(0, 10 - editorForm.similar_questions.length) })"
-                    :selection="faqAssistantSelection"
-                    :disabled="savingEntry || editorForm.similar_questions.length >= 10" />
-                </div>
+                <label class="optional-label">{{ $t('knowledgeEditor.faq.similarQuestions') }}</label>
                 <p class="desc optional-desc">{{ $t('knowledgeEditor.faq.similarQuestionsDesc') }}</p>
               </div>
               <div class="setting-control">
@@ -490,6 +483,12 @@
                     <t-icon name="add" size="16px" />
                   </t-button>
                 </div>
+                <!-- AI 补充问法：就地生成建议卡片，采纳即追加进相似问列表 -->
+                <FAQSuggestionCards v-if="editorForm.standard_question.trim()" ref="similarSuggestRef"
+                  :trigger-label="$t('assistant.actions.suggestFaqQuestions')"
+                  :generate="generateSimilarSuggestions" :accept="acceptSimilarSuggestion"
+                  :can-accept="editorForm.similar_questions.length < 10"
+                  :disabled="savingEntry || editorForm.similar_questions.length >= 10" />
                 <div v-if="editorForm.similar_questions.length > 0" class="item-list">
                   <div v-for="(question, index) in editorForm.similar_questions" :key="index" class="item-row">
                     <div class="item-content">{{ question }}</div>
@@ -547,10 +546,6 @@
                       <t-textarea v-model="answerInput" :placeholder="$t('knowledgeEditor.faq.answerPlaceholder')"
                         :autosize="{ minRows: 3, maxRows: 6 }" class="full-width-textarea" @keydown.ctrl.enter="addAnswer"
                         @keydown.meta.enter="addAnswer" />
-                      <AssistantActionButton v-if="editorForm.standard_question.trim()" class="faq-answer-action"
-                        :label="$t(answerInput.trim() ? 'assistant.actions.refineAnswer' : 'assistant.actions.writeAnswer')"
-                        :query="$t(answerInput.trim() ? 'assistant.prompts.refineFaqAnswer' : 'assistant.prompts.writeFaqAnswer')"
-                        :selection="faqAnswerSelection" :disabled="savingEntry || editorForm.answers.length >= 5" />
                     </div>
                     <t-button theme="primary" variant="outline"
                       :disabled="!answerInput.trim() || editorForm.answers.length >= 5" @click="addAnswer"
@@ -560,6 +555,11 @@
                   </div>
                   <div class="item-count">{{ editorForm.answers.length }}/5</div>
                 </div>
+                <!-- AI 优化答案：就地生成建议卡片，采纳即替换答案草稿，仍由用户点加号入库 -->
+                <FAQSuggestionCards v-if="editorForm.standard_question.trim()" ref="answerSuggestRef"
+                  :trigger-label="$t(answerInput.trim() ? 'assistant.actions.refineAnswer' : 'assistant.actions.writeAnswer')"
+                  :generate="generateAnswerSuggestions" :accept="acceptAnswerSuggestion"
+                  :disabled="savingEntry" />
                 <div v-if="editorForm.answers.length > 0" class="item-list">
                   <div v-for="(answer, index) in editorForm.answers" :key="index" class="item-row answer-row">
                     <div class="item-content">{{ answer }}</div>
@@ -885,9 +885,9 @@
 
 <script setup lang="ts">
 import { useAssistantDataChange } from '@/utils/assistantDataChange'
-import AssistantActionButton from '@/components/assistant/AssistantActionButton.vue'
 import { ref, reactive, watch, onMounted, computed, nextTick, onUnmounted, h } from 'vue'
 import KnowledgeTagFilter from './KnowledgeTagFilter.vue'
+import FAQSuggestionCards from './FAQSuggestionCards.vue'
 import { MessagePlugin, Icon as TIcon } from 'tdesign-vue-next'
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete'
 import type { FormRules, FormInstanceFunctions } from 'tdesign-vue-next'
@@ -904,6 +904,7 @@ import {
   updateFAQEntryFieldsBatch,
   deleteFAQEntries,
   searchFAQEntries,
+  suggestFAQEntryContent,
   exportFAQEntries,
   listKnowledgeTags,
   updateFAQEntryTagBatch,
@@ -1208,24 +1209,61 @@ const answerInput = ref('')
 const similarInput = ref('')
 const negativeInput = ref('')
 
-const faqAnswerSelection = computed(() => ({
-  field: t('knowledgeEditor.faq.answers'),
-  text: JSON.stringify({
-    standard_question: editorForm.standard_question,
-    draft_answer: answerInput.value,
-    existing_answers: editorForm.answers,
-  }, null, 2),
-}))
+// AI 建议（补充问法 / 优化答案）：无状态生成，采纳即写入本地表单，
+// 保存仍走原有的 FAQ 更新接口。生成内容随草稿一起提交，后端不落库。
+const similarSuggestRef = ref<InstanceType<typeof FAQSuggestionCards>>()
+const answerSuggestRef = ref<InstanceType<typeof FAQSuggestionCards>>()
 
-const faqAssistantSelection = computed(() => ({
-  field: t('knowledgeEditor.faq.similarQuestions'),
-  text: JSON.stringify({
-    standard_question: editorForm.standard_question,
-    existing_similar_questions: [...editorForm.similar_questions, similarInput.value].filter(Boolean),
-    negative_questions: [...editorForm.negative_questions, negativeInput.value].filter(Boolean),
-    answers: [...editorForm.answers, answerInput.value].filter(Boolean),
-  }, null, 2),
-}))
+const faqSuggestionContext = () => ({
+  standard_question: editorForm.standard_question,
+  similar_questions: [...editorForm.similar_questions, similarInput.value].filter(Boolean),
+  negative_questions: [...editorForm.negative_questions, negativeInput.value].filter(Boolean),
+  answers: [...editorForm.answers, answerInput.value].filter(Boolean),
+})
+
+async function fetchFAQSuggestions(kind: 'similar_questions' | 'answers', extra?: Record<string, unknown>) {
+  if (!props.kbId || !editorForm.standard_question.trim()) return []
+  const res = await suggestFAQEntryContent(props.kbId, {
+    kind,
+    ...faqSuggestionContext(),
+    ...extra,
+  })
+  return (res.data?.items || []).filter((item: unknown) => typeof item === 'string' && item.trim())
+}
+
+const generateSimilarSuggestions = () => fetchFAQSuggestions('similar_questions')
+
+/** 采纳相似问：追加进列表（去重、10 条上限）。返回是否真的写入。 */
+function acceptSimilarSuggestion(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed || editorForm.similar_questions.length >= 10) return false
+  const seen = new Set([...editorForm.similar_questions, similarInput.value].filter(Boolean))
+  if (seen.has(trimmed)) {
+    MessagePlugin.warning(t('knowledgeEditor.faq.aiAlreadyExists'))
+    return false
+  }
+  editorForm.similar_questions.push(trimmed)
+  return true
+}
+
+const generateAnswerSuggestions = () => fetchFAQSuggestions('answers', { draft_answer: answerInput.value })
+
+/** 清空两处建议卡片：抽屉关闭或在条目间切换时调用，避免上一轮建议残留。 */
+function resetFaqSuggestions() {
+  similarSuggestRef.value?.reset()
+  answerSuggestRef.value?.reset()
+}
+
+/**
+ * 采纳优化答案：替换答案草稿输入框（用户仍可编辑后点加号入库），与「起草/优化答案」
+ * 原有的交互一致。草稿为空时相当于直接填入。返回是否写入。
+ */
+function acceptAnswerSuggestion(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  answerInput.value = trimmed
+  return true
+}
 
 const importVisible = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -1694,6 +1732,8 @@ const openEditor = (entry?: FAQEntry) => {
   similarInput.value = ''
   negativeInput.value = ''
   editorVisible.value = true
+  // 抽屉可能在编辑态之间复用（v-if 持续为真），重开时清掉上一轮建议卡片。
+  nextTick(resetFaqSuggestions)
 }
 
 const handleEditorClose = () => {
@@ -1702,6 +1742,7 @@ const handleEditorClose = () => {
   answerInput.value = ''
   similarInput.value = ''
   negativeInput.value = ''
+  resetFaqSuggestions()
   editorFormRef.value?.clearValidate?.()
 }
 
@@ -2883,9 +2924,6 @@ watch(() => entries.value.map(e => ({
   position: relative;
   flex: 1;
   min-width: 0;
-
-  .faq-answer-action { position: absolute; left: 8px; bottom: 8px; }
-  :deep(.t-textarea__inner) { padding-bottom: 44px; }
 }
 
 .faq-manager {
@@ -4972,18 +5010,6 @@ watch(() => entries.value.map(e => ({
   flex: 1;
   max-width: 65%;
   padding-right: 24px;
-
-  .setting-label-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 4px;
-
-    label {
-      margin-bottom: 0;
-    }
-  }
 
   label {
     font-size: var(--app-text-lg);
