@@ -911,6 +911,14 @@ export default {
       switched: '建图方式已切换',
       rebuildQueued: '建图方式已切换，已触发 {count} 篇文档重新解析'
     },
+    graphFamily: {
+      intent: '意图图谱',
+      intentHint: '节点是可识别的业务请求，由意图引擎做分类识别（关键词/向量/图推理多路召回 + 模型裁决）。',
+      entity: '实体图谱',
+      entityHint: '节点是实体记录及其关系，由图检索回答（实体查询 + 多跳遍历），不走意图引擎。',
+      general: '通用图谱',
+      generalHint: '无固定领域词表，意图识别与图检索均可能适用，按需配置。'
+    },
           graphStrategy: {
         title: '意图识别策略',
         description: '线上问答时图谱意图引擎使用的召回方式，保存后即时生效。',

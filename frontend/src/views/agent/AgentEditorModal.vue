@@ -1563,6 +1563,10 @@
                       <span class="kb-option-label">{{ kb.label }}</span>
                       <span v-if="kb.ragEnabled" class="kb-option-tag tag-rag">RAG</span>
                       <span v-if="kb.wikiEnabled" class="kb-option-tag tag-wiki">Wiki</span>
+                      <span v-if="kb.capabilities?.graph_family" class="kb-option-tag"
+                        :class="kb.capabilities.graph_family === 'intent' ? 'tag-graph-intent' : 'tag-graph'">
+                        {{ kbFamilyLabel(kb.capabilities.graph_family) }}
+                      </span>
                       <span class="kb-option-count">{{ kb.count || 0 }}</span>
                       <span v-if="kb.disabled" class="kb-option-disabled-hint">{{ kb.disabledReason }}</span>
                     </div>
@@ -1579,6 +1583,10 @@
                       <span class="kb-option-label">{{ kb.label }}</span>
                       <span v-if="kb.ragEnabled" class="kb-option-tag tag-rag">RAG</span>
                       <span v-if="kb.wikiEnabled" class="kb-option-tag tag-wiki">Wiki</span>
+                      <span v-if="kb.capabilities?.graph_family" class="kb-option-tag"
+                        :class="kb.capabilities.graph_family === 'intent' ? 'tag-graph-intent' : 'tag-graph'">
+                        {{ kbFamilyLabel(kb.capabilities.graph_family) }}
+                      </span>
                       <span v-if="kb.orgName" class="kb-option-org">{{ kb.orgName }}</span>
                       <span class="kb-option-count">{{ kb.count || 0 }}</span>
                       <span v-if="kb.disabled" class="kb-option-disabled-hint">{{ kb.disabledReason }}</span>
@@ -2555,6 +2563,7 @@ const toolTexts = computed<Record<string, ToolText>>(() => ({
   read_document: { label: t('agentEditor.tools.readDocument'), description: t('agentEditor.tools.readDocumentDesc') },
   list_documents: { label: t('agentEditor.tools.listDocuments'), description: t('agentEditor.tools.listDocumentsDesc') },
   query_knowledge_graph: { label: t('agentEditor.tools.queryGraph'), description: t('agentEditor.tools.queryGraphDesc') },
+  search_graph_intent: { label: t('agentEditor.tools.searchGraphIntent'), description: t('agentEditor.tools.searchGraphIntentDesc') },
   database_query: { label: t('agentEditor.tools.dbQuery'), description: t('agentEditor.tools.dbQueryDesc') },
   wiki_search: { label: t('agentEditor.tools.wikiSearch'), description: t('agentEditor.tools.wikiSearchDesc') },
   wiki_read_page: { label: t('agentEditor.tools.wikiReadPage'), description: t('agentEditor.tools.wikiReadPageDesc') },
@@ -2632,7 +2641,7 @@ const hasFaqKnowledgeBase = computed(() => {
 // 把"作用域内 KB 能力"聚合成一个 ScopeCapabilities 对象，交给
 // `evaluateToolRequirement` 统一判定；UI 上的所有可用性提示都应出自此处。
 const scopeCapabilities = computed<ScopeCapabilities>(() => {
-  const scope: ScopeCapabilities = { vector: false, keyword: false, wiki: false, graph: false, faq: false };
+  const scope: ScopeCapabilities = { vector: false, keyword: false, wiki: false, graph: false, graph_intent: false, faq: false };
   for (const kb of kbsInScope.value) {
     const caps = kb.capabilities;
     if (caps) {
@@ -2640,6 +2649,9 @@ const scopeCapabilities = computed<ScopeCapabilities>(() => {
       if (caps.keyword) scope.keyword = true;
       if (caps.wiki) scope.wiki = true;
       if (caps.graph) scope.graph = true;
+      // 旧后端没有 graph_intent 字段：保持 false（宁可灰化也不误报可用），
+      // 与后端 capabilities.go 的语义一致——意图识别只在意图族图谱上成立。
+      if (caps.graph_intent) scope.graph_intent = true;
       if (caps.faq) scope.faq = true;
     } else {
       // 向后兼容：capabilities 尚未加载时，退回到 ragEnabled/wikiEnabled 推断
@@ -2652,15 +2664,16 @@ const scopeCapabilities = computed<ScopeCapabilities>(() => {
 });
 
 // 把 evaluateToolRequirement 返回的 missKind 映射到 i18n 文案。
-// 新增的 needsGraph / needsFaq 暂时复用 requiresRagKb 文案（"需要 RAG 知识库"），
-// 后续可按需增加独立的 i18n 键。
+// 图谱/意图/FAQ 各有独立文案：早前 needsGraph、needsFaq 复用 requiresRagKb
+// （"需要 RAG 知识库"），用户选了图谱库却被告知缺 RAG 库，提示与事实不符。
 const missKindToReason = (kind: RequirementMissKind): string | undefined => {
   switch (kind) {
     case 'needsKb': return t('agentEditor.tools.requiresKb');
     case 'needsWiki': return t('agentEditor.tools.requiresWikiKb');
-    case 'needsRag':
-    case 'needsGraph':
-    case 'needsFaq': return t('agentEditor.tools.requiresRagKb');
+    case 'needsGraph': return t('agentEditor.tools.requiresGraphKb');
+    case 'needsGraphIntent': return t('agentEditor.tools.requiresGraphIntentKb');
+    case 'needsFaq': return t('agentEditor.tools.requiresFaqKb');
+    case 'needsRag': return t('agentEditor.tools.requiresRagKb');
     case 'none':
     default: return undefined;
   }
@@ -3415,6 +3428,7 @@ const kbSatisfiesPresetFilter = (kb: { capabilities?: KBCapabilities; ragEnabled
     keyword: !!kb.ragEnabled,
     wiki: !!kb.wikiEnabled,
     graph: false,
+    graph_intent: false,
     faq: kb.type === 'faq',
   };
   const has = (name: string): boolean => {
@@ -3423,6 +3437,7 @@ const kbSatisfiesPresetFilter = (kb: { capabilities?: KBCapabilities; ragEnabled
       case 'keyword': return !!caps.keyword;
       case 'wiki': return !!caps.wiki;
       case 'graph': return !!caps.graph;
+      case 'graph_intent': return !!caps.graph_intent;
       case 'faq': return !!caps.faq;
       default: return false;
     }
@@ -4122,6 +4137,17 @@ watch(() => chatResources.allModels, (list) => {
     allModels.value = list;
   }
 });
+
+// 图谱族徽标文案：族是模板派生属性（后端 capabilities.graph_family），
+// 这里只做展示映射，不在前端重新判族。未知/缺省值不渲染徽标（模板里已判空）。
+const kbFamilyLabel = (family: string): string => {
+  switch (family) {
+    case 'intent': return t('agentEditor.kb.familyIntent');
+    case 'entity': return t('agentEditor.kb.familyEntity');
+    case 'general': return t('agentEditor.kb.familyGeneral');
+    default: return family;
+  }
+};
 
 const mapKbToOption = (kb: any, shared: boolean, orgName?: string) => {
   const strategy = kb.indexing_strategy;
@@ -6818,6 +6844,18 @@ const handleSave = async () => {
 .tag-wiki {
   color: #00b42a;
   background: rgba(0, 180, 42, 0.1);
+}
+
+/* 图谱族徽标：意图族用与 RAG/Wiki 同级的强调色，实体族/通用族用中性色，
+   让"这个库能不能喂意图引擎"在下拉里一眼可辨。 */
+.tag-graph-intent {
+  color: #722ed1;
+  background: rgba(114, 46, 209, 0.1);
+}
+
+.tag-graph {
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-secondarycontainer);
 }
 
 </style>

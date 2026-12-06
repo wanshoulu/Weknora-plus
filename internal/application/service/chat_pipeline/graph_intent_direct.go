@@ -354,6 +354,7 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 
 	var b strings.Builder
 	verdicts := 0
+	skippedNonIntent := 0
 	for _, target := range chatManage.SearchTargets {
 		if target == nil || target.KnowledgeBaseID == "" {
 			continue
@@ -362,8 +363,15 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 		if err != nil || kb == nil || kb.Type != types.KnowledgeBaseTypeGraph {
 			continue
 		}
-		if kb.GraphBuildMode != types.GraphBuildModeSchema ||
-			kb.GraphIntentStrategy == types.GraphIntentStrategyOff {
+		// Family gate (same predicate the non-direct path uses): only
+		// intent-family graphs with the strategy not off are trialled. An
+		// entity-family graph handed to this agent used to come back as a
+		// silent no_match -- the count below lets the fallback message say
+		// WHY nothing was trialled instead of the user guessing.
+		if !kb.IsIntentFamilyGraph() {
+			skippedNonIntent++
+			logger.Debugf(ctx, "[GraphIntentDirect] kb=%s family=%s strategy=%s, skipped",
+				kb.ID, kb.GraphTemplateFamily(), kb.EffectiveGraphIntentStrategy())
 			continue
 		}
 		verdict := p.trialKB(ctx, chatManage, kb, query)
@@ -377,6 +385,14 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 		verdicts++
 	}
 	if verdicts == 0 {
+		// Distinguish "nothing eligible was selected" from "eligible KBs
+		// failed": the former is a configuration problem the user can fix
+		// (pick an intent-family graph KB), the latter is an outage the
+		// engine already logged. Conflating them sent users hunting for a
+		// broken engine when the real issue was an HR entity graph in scope.
+		if skippedNonIntent > 0 {
+			return fmt.Sprintf("未能完成意图识别：当前会话选中的 %d 个图谱库均非意图族图谱（实体族/通用族图谱由图检索回答，不适用意图引擎）。请为智能体选择基于意图模板构建的图谱库。", skippedNonIntent)
+		}
 		return "未能完成意图识别：当前会话没有可用的意图图谱知识库（需要 schema 模式的图谱库且意图策略未关闭），或意图引擎暂不可用。"
 	}
 	return b.String()

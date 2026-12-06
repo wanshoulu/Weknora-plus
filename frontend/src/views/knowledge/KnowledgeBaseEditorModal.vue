@@ -55,6 +55,13 @@
                   ? $t('knowledgeEditor.graphMode.nativeTip')
                   : $t('knowledgeEditor.graphMode.schemaTip') }}
               </p>
+              <!-- 族徽标：模板/建图方式派生，只读；告诉用户这个库会被哪类引擎回答 -->
+              <p v-if="graphFamily" class="kb-graph-family">
+                <span class="kb-graph-family__badge" :class="'is-' + graphFamily">
+                  {{ $t('knowledgeEditor.graphFamily.' + graphFamily) }}
+                </span>
+                <span class="kb-graph-family__hint">{{ $t('knowledgeEditor.graphFamily.' + graphFamily + 'Hint') }}</span>
+              </p>
               <!-- 领域模板选择（模板建图时）：创建即选定 schema，免去建完再去找入口 -->
               <div v-if="formData.graphBuildMode === 'schema'" class="form-item kb-graph-template">
                 <label class="form-label">{{ $t('knowledgeEditor.graphTemplate.title') }}</label>
@@ -79,8 +86,10 @@
                 <p v-if="editorMode === 'edit'" class="form-tip">{{ $t('knowledgeEditor.graphTemplate.lockedTip') }}</p>
                 <p v-if="!graphTemplates.length" class="form-tip">{{ $t('knowledgeEditor.graphTemplate.loadFailed') }}</p>
               </div>
-              <!-- 意图识别召回策略：线上问答时 GRAPH_INTENT 阶段喂给意图引擎的召回档位，即时生效 -->
-              <div class="form-item kb-graph-strategy">
+              <!-- 意图识别召回策略：仅意图族图谱渲染。实体族/通用族图谱由图检索回答，
+                   GRAPH_INTENT 阶段会跳过它们（见后端 IsIntentFamilyGraph 门控），
+                   展示意图档位只会让用户去调一个永不生效的开关。 -->
+              <div v-if="isIntentFamily" class="form-item kb-graph-strategy">
                 <label class="form-label">{{ $t('knowledgeEditor.graphStrategy.title') }}</label>
                 <p class="form-tip">{{ $t('knowledgeEditor.graphStrategy.description') }}</p>
                 <t-radio-group v-model="formData.graphIntentStrategy">
@@ -91,8 +100,9 @@
                 </t-radio-group>
                 <p class="form-tip">{{ $t('knowledgeEditor.graphStrategy.' + formData.graphIntentStrategy + 'Tip') }}</p>
               </div>
-              <!-- 意图识别阈值：命中线与澄清线，0 = 引擎默认（55 / 40）。仅 strategy != off 时有意义 -->
+              <!-- 意图识别阈值：命中线与澄清线，0 = 引擎默认（55 / 40）。仅意图族且 strategy != off 时有意义 -->
               <div
+                v-if="isIntentFamily"
                 class="form-item kb-graph-thresholds"
                 :class="{ 'is-disabled': formData.graphIntentStrategy === 'off' }"
               >
@@ -751,6 +761,7 @@ import {
 } from '@/utils/imageProcessingConfig'
 import { imageAttrDisplay, imageAttrConditionDisplay } from '@/utils/imageAttrDisplay'
 import { fetchGraphTemplates } from '@/api/graph-builder'
+import { graphFamilyForForm, type GraphTemplateFamily } from '@/utils/tool-capabilities'
 
 // The image-attribute registry, fetched from the backend (single source of
 // truth). Falls back to the static registry until the endpoint answers.
@@ -1469,6 +1480,17 @@ const isGraphKb = computed(() => formData.value?.type === 'graph')
 const isNativeGraphMode = computed(
   () => formData.value?.type === 'graph' && formData.value?.graphBuildMode === 'native',
 )
+
+// 图谱模板族预览：从当前表单状态（建图方式 + 模板 key）本地推导，与后端
+// capabilities.graph_family 同源（见 @/utils/tool-capabilities 的镜像表）。
+// 仅在图谱类 KB 有意义；非图谱返回 null，模板里据此隐藏族徽标与意图区块。
+const graphFamily = computed<GraphTemplateFamily | null>(() => {
+  if (formData.value?.type !== 'graph') return null
+  return graphFamilyForForm(formData.value.graphBuildMode, formData.value.graphTemplateKey)
+})
+// 意图族图谱才由意图引擎回答，意图识别策略/阈值区块据此渲染。实体族/通用族
+// 图谱由图检索回答，展示意图阈值只会误导用户去调一个永不生效的开关。
+const isIntentFamily = computed(() => graphFamily.value === 'intent')
 
 // native 模式建库时的默认抽取示例（WeKnora 原生示例），供 GraphSettings 面板
 // 展示与编辑；用户改过（text 非空）后不再覆盖。
@@ -2671,6 +2693,39 @@ watch(() => chatResources.allModels, (list) => {
   font-size: 11px;
   color: var(--td-text-color-placeholder);
   line-height: 1.5;
+}
+// 族徽标：建图方式下方的一行，徽标 + 解释。意图族用强调色，实体族/通用族用中性色，
+// 与智能体编辑器 KB 下拉的 tag-graph-intent / tag-graph 配色一致。
+.kb-graph-family {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+.kb-graph-family__badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  height: 18px;
+  border-radius: 3px;
+  font-size: var(--app-text-2xs);
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.3px;
+
+  &.is-intent {
+    color: #722ed1;
+    background: rgba(114, 46, 209, 0.1);
+  }
+  &.is-entity,
+  &.is-general {
+    color: var(--td-text-color-secondary);
+    background: var(--td-bg-color-secondarycontainer);
+  }
+}
+.kb-graph-family__hint {
+  font-size: var(--app-text-sm);
+  line-height: 18px;
+  color: var(--td-text-color-placeholder);
 }
 .locked-tip {
   display: flex;

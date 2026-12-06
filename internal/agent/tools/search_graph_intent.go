@@ -192,8 +192,19 @@ func (t *SearchGraphIntentTool) trialKB(ctx context.Context, kbID, query string)
 		return hit
 	}
 	hit.KBName = kb.Name
-	if kb.Type != types.KnowledgeBaseTypeGraph || kb.GraphBuildMode != types.GraphBuildModeSchema {
-		hit.Err = "not a schema-mode graph KB"
+	// Family gate (mirrors the chat pipeline's IsIntentFamilyGraph): the intent
+	// engine answers classification questions over intent-family graphs. An
+	// entity- or general-family graph — native-mode graphs included, since their
+	// nodes are LLM-extracted entities — carries no INTENT vocabulary, so
+	// trialling it used to come back as a silent no_match indistinguishable from
+	// a legitimate empty answer. A saved agent can reach this tool directly,
+	// bypassing the pipeline gate, so it has to refuse the same way.
+	if kb.Type != types.KnowledgeBaseTypeGraph {
+		hit.Err = "not a graph KB"
+		return hit
+	}
+	if family := kb.GraphTemplateFamily(); family != types.GraphTemplateFamilyIntent {
+		hit.Err = fmt.Sprintf("%s-family graph: intent recognition needs an intent-family graph", family)
 		return hit
 	}
 	if strategy := kbIntentStrategy(kb); strategy == types.GraphIntentStrategyOff {

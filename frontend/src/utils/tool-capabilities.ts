@@ -14,6 +14,9 @@
  *   - keyword: keyword/BM25 chunk index
  *   - wiki:    Wiki page indexing
  *   - graph:   knowledge graph index
+ *   - graph_intent: intent-family graph with intent recognition on
+ *               (narrower than graph: entity-family graphs expose graph but
+ *               never graph_intent — see backend CapGraphIntent)
  *   - faq:     FAQ-type KB (question/answer pairs as chunks)
  *
  * Requirement semantics:
@@ -27,7 +30,7 @@
  * defaults to "always available" so new tools don't silently start disabled.
  */
 
-export type KBCapability = 'vector' | 'keyword' | 'wiki' | 'graph' | 'faq';
+export type KBCapability = 'vector' | 'keyword' | 'wiki' | 'graph' | 'graph_intent' | 'faq';
 
 export interface ToolRequirement {
   anyOf?: KBCapability[];
@@ -75,6 +78,11 @@ export const TOOL_CAPABILITY_REQUIREMENTS: Record<string, ToolRequirement> = {
 
   // ---- Knowledge graph (needs a graph-indexed KB) ----
   query_knowledge_graph: { allOf: ['graph'], consumesFiles: true },
+  // Intent recognition narrows graph to intent-family graphs with the
+  // strategy on (mirrors backend CapGraphIntent): an entity-family graph
+  // exposes `graph` but never `graph_intent`, and offering the tool there
+  // would only ever return no_match. Reads graph nodes, not user files.
+  search_graph_intent:   { allOf: ['graph_intent'] },
 
   // ---- Wiki (operates on wiki pages referenced by the wiki machinery;
   //      arbitrary user-picked file IDs aren't meaningful here) ----
@@ -102,6 +110,7 @@ export interface ScopeCapabilities {
   keyword: boolean;
   wiki: boolean;
   graph: boolean;
+  graph_intent: boolean;
   faq: boolean;
 }
 
@@ -109,7 +118,7 @@ export interface ScopeCapabilities {
  * Machine-readable reason a tool is unsatisfiable. Map to a user-facing
  * string via i18n on the caller side (see `AgentEditorModal.vue`).
  */
-export type RequirementMissKind = 'none' | 'needsKb' | 'needsRag' | 'needsWiki' | 'needsGraph' | 'needsFaq';
+export type RequirementMissKind = 'none' | 'needsKb' | 'needsRag' | 'needsWiki' | 'needsGraph' | 'needsGraphIntent' | 'needsFaq';
 
 /**
  * Evaluate whether a tool's requirements are satisfied by the scope.
@@ -162,11 +171,12 @@ export function evaluateRequirement(
 
 function primaryMissKind(c: KBCapability): RequirementMissKind {
   switch (c) {
-    case 'wiki':    return 'needsWiki';
-    case 'graph':   return 'needsGraph';
-    case 'faq':     return 'needsFaq';
+    case 'wiki':         return 'needsWiki';
+    case 'graph':        return 'needsGraph';
+    case 'graph_intent': return 'needsGraphIntent';
+    case 'faq':          return 'needsFaq';
     case 'vector':
-    case 'keyword': return 'needsRag';
+    case 'keyword':      return 'needsRag';
   }
 }
 
@@ -289,4 +299,69 @@ export function toolsConsumeFiles(
     if (req.consumesFiles) return true;
   }
   return false;
+}
+
+/**
+ * Graph template family — mirrors `internal/types/knowledgebase.go`
+ * (`GraphTemplateFamily*` consts + `graphTemplateFamilies` map + the
+ * `GraphTemplateFamily()` resolver). The family decides which engine can
+ * answer a question against a graph: intent-family graphs are a
+ * classification problem (the intent engine), entity-family graphs are a
+ * traversal problem (graph retrieval), general graphs claim neither.
+ *
+ * The backend derives the authoritative family and serves it as
+ * `capabilities.graph_family`; this mirror exists ONLY so the KB editor can
+ * preview the family while the user is still picking a template (no KB row
+ * exists yet, so there is nothing to read the derived value from). Once a KB
+ * exists, callers must prefer the backend-provided value over recomputing it.
+ */
+export type GraphTemplateFamily = 'intent' | 'entity' | 'general';
+
+// Mirrors types.DefaultGraphTemplateKey: a schema-mode KB with no template
+// picked resolves to the intent tree, so an empty key previews as intent.
+export const DEFAULT_GRAPH_TEMPLATE_KEY = 'template.intent.v4';
+
+// Mirror of types.graphTemplateFamilies. An unrecognised key resolves to
+// 'general' (not 'intent'): an unknown template has not been shown to carry
+// intent semantics, and claiming them reproduces the silent no_match this
+// table exists to prevent.
+const GRAPH_TEMPLATE_FAMILIES: Record<string, GraphTemplateFamily> = {
+  // ---- intent family: LEAF/INTENT nodes are recognisable requests ----
+  'template.intent.v4': 'intent',
+  'template.intent.v2': 'intent',
+  'template.ccb-mobile-banking.v1': 'intent',
+  // ---- entity family: records + relations, answered by traversal ----
+  'template.icbc-hr.v1': 'entity',
+  'template.org-people.v1': 'entity',
+  'template.work-relationship.v1': 'entity',
+  'template.personal-credit-risk.v1': 'entity',
+  'template.customer-ecosystem.v1': 'entity',
+  'template.bank-semantic-graph.v1': 'entity',
+  'template.finance-knowledge.v1': 'entity',
+  'template.knowledge-concept.v1': 'entity',
+  // ---- general: no domain vocabulary to route on ----
+  'template.generic-knowledge.v1': 'general',
+  'template.blank-property-graph.v1': 'general',
+};
+
+/** Family of a template key; unknown → 'general'. Mirrors GraphTemplateFamilyFor. */
+export function graphTemplateFamilyFor(templateKey: string | undefined | null): GraphTemplateFamily {
+  const key = (templateKey || '').trim();
+  return GRAPH_TEMPLATE_FAMILIES[key] || 'general';
+}
+
+/**
+ * Preview the family of a graph KB from the editor's form state, mirroring
+ * `KnowledgeBase.GraphTemplateFamily()`: native mode is always entity (its
+ * nodes are LLM-extracted entities regardless of any leftover template key);
+ * schema mode resolves through the effective template key (empty → default
+ * intent template → intent family).
+ */
+export function graphFamilyForForm(
+  buildMode: 'schema' | 'native' | undefined | null,
+  templateKey: string | undefined | null,
+): GraphTemplateFamily {
+  if (buildMode === 'native') return 'entity';
+  const key = (templateKey || '').trim() || DEFAULT_GRAPH_TEMPLATE_KEY;
+  return graphTemplateFamilyFor(key);
 }

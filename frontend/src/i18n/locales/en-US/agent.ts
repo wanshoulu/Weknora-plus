@@ -1759,6 +1759,11 @@ export default {
   },
   agentEditor: {
     builtinHint: 'This is a built-in agent. Name and description cannot be modified, but configuration parameters can be adjusted.',
+    kb: {
+      familyIntent: 'Intent graph',
+      familyEntity: 'Entity graph',
+      familyGeneral: 'General graph'
+    },
     navGroups: {
       basic: 'Basics',
       knowledge: 'Knowledge & Retrieval',
@@ -1889,6 +1894,8 @@ export default {
       listChunksDesc: 'Get complete chunk content of a document',
       queryGraph: 'Query Knowledge Graph',
       queryGraphDesc: 'Query relationships from knowledge graph',
+      searchGraphIntent: 'Recognize Graph Intent',
+      searchGraphIntentDesc: 'Runs multi-path recall (keyword / vector / graph reasoning) with model adjudication over an intent-family graph to recognize the business intent behind a question',
       getDocInfo: 'Get Document Info',
       getDocInfoDesc: 'View document metadata',
       dbQuery: 'Query Database',
@@ -1900,6 +1907,9 @@ export default {
       requiresKb: '(requires knowledge base configuration)',
       requiresRagKb: '(requires a KB with vector/keyword indexing enabled)',
       requiresWikiKb: '(requires a Wiki-enabled knowledge base)',
+      requiresGraphKb: '(requires a knowledge graph KB)',
+      requiresGraphIntentKb: '(requires an intent-family graph KB; entity/relation graphs do not apply)',
+      requiresFaqKb: '(requires a FAQ-type knowledge base)',
       wikiSearch: 'Search Wiki',
       wikiSearchDesc: 'Keyword / semantic search over Wiki pages',
       wikiReadPage: 'Read Wiki Page',

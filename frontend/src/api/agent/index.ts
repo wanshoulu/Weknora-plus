@@ -281,6 +281,11 @@ export interface KBCapabilities {
   keyword: boolean;
   wiki: boolean;
   graph: boolean;
+  // 意图族图谱且意图识别未关闭（比 graph 更窄：实体族图谱只有 graph）。
+  // 旧后端不返回该字段时按 false 处理，search_graph_intent 保持灰化。
+  graph_intent?: boolean;
+  // 图谱模板族（intent / entity / general），仅图谱类 KB 返回，用于族徽标。
+  graph_family?: string;
   faq: boolean;
 }
 

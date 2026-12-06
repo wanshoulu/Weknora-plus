@@ -1096,6 +1096,125 @@ func (kb *KnowledgeBase) EffectiveGraphTemplateKey() string {
 	return DefaultGraphTemplateKey
 }
 
+// Graph template families: which answering strategy a graph KB's shape allows.
+//
+// A template fixes the node/edge vocabulary a graph is built from, and that
+// vocabulary decides what a question against the graph even means. Intent
+// templates describe a catalogue of things a user can ask the system to do
+// (a LEAF/INTENT node is one recognisable request), so a question is a
+// classification problem and the intent engine answers it. Entity templates
+// describe records and the relations between them (an employee belongs to a
+// department, a borrower carries a risk tag), so a question is a traversal
+// problem and graph retrieval answers it. Feeding an entity graph to the
+// intent engine used to look like a legitimate query and come back as a
+// silent no_match, which is why the family is now an explicit property.
+const (
+	// GraphTemplateFamilyIntent marks templates whose nodes are recognisable
+	// user requests: the intent engine's classification path applies.
+	GraphTemplateFamilyIntent = "intent"
+	// GraphTemplateFamilyEntity marks templates whose nodes are records and
+	// relations: graph retrieval (entity lookup + multi-hop) applies.
+	GraphTemplateFamilyEntity = "entity"
+	// GraphTemplateFamilyGeneral marks templates with no domain vocabulary to
+	// lean on (a bare property graph), so neither specialised path is claimed.
+	GraphTemplateFamilyGeneral = "general"
+)
+
+// graphTemplateFamilies maps the graph-builder template library keys shipped
+// with this deployment to their family. The list is maintained here rather
+// than read from the templates themselves: the template JSON lives in the
+// external graph-builder service and carries no family field, and WeKnora is
+// the side that has to route the question, so it owns the routing table.
+//
+// A key absent from this map resolves to GraphTemplateFamilyGeneral, not to
+// the intent family — an unrecognised template has not been shown to carry
+// intent semantics, and claiming them would reproduce the silent no_match
+// this table exists to prevent. Keys are matched on the full template key
+// ("template.intent.v4") as stored in knowledge_bases.graph_template_key.
+var graphTemplateFamilies = map[string]string{
+	// ---- intent family: LEAF/INTENT nodes are recognisable requests ----
+	// V4.1 function tree (ROOT/DOMAIN/CATEGORY/LEAF + per-LEAF scenes); the
+	// shape every live intent graph in the field actually uses.
+	"template.intent.v4": GraphTemplateFamilyIntent,
+	// Native INTENT-node schemas. They carry intent_type / scope_in /
+	// scope_out directly instead of inside LEAF scenes.
+	"template.intent.v2":              GraphTemplateFamilyIntent,
+	"template.ccb-mobile-banking.v1":  GraphTemplateFamilyIntent,
+
+	// ---- entity family: records + relations, answered by traversal ----
+	"template.icbc-hr.v1":              GraphTemplateFamilyEntity,
+	"template.org-people.v1":           GraphTemplateFamilyEntity,
+	"template.work-relationship.v1":    GraphTemplateFamilyEntity,
+	"template.personal-credit-risk.v1": GraphTemplateFamilyEntity,
+	"template.customer-ecosystem.v1":   GraphTemplateFamilyEntity,
+	"template.bank-semantic-graph.v1":  GraphTemplateFamilyEntity,
+	"template.finance-knowledge.v1":    GraphTemplateFamilyEntity,
+	"template.knowledge-concept.v1":    GraphTemplateFamilyEntity,
+
+	// ---- general: no domain vocabulary to route on ----
+	"template.generic-knowledge.v1":     GraphTemplateFamilyGeneral,
+	"template.blank-property-graph.v1":  GraphTemplateFamilyGeneral,
+}
+
+// IsValidGraphTemplateFamily reports whether s is a known family value. Used
+// by the KB API to reject a family it cannot route on.
+func IsValidGraphTemplateFamily(s string) bool {
+	switch s {
+	case GraphTemplateFamilyIntent, GraphTemplateFamilyEntity, GraphTemplateFamilyGeneral:
+		return true
+	}
+	return false
+}
+
+// GraphTemplateFamilyFor reports the family a graph-builder template key
+// belongs to. Unknown keys resolve to GraphTemplateFamilyGeneral; see
+// graphTemplateFamilies for why an unrecognised template is not assumed to
+// carry intent semantics.
+func GraphTemplateFamilyFor(templateKey string) string {
+	if family, ok := graphTemplateFamilies[strings.TrimSpace(templateKey)]; ok {
+		return family
+	}
+	return GraphTemplateFamilyGeneral
+}
+
+// GraphTemplateFamily returns the answering family this graph KB belongs to.
+//
+// Native-mode graphs always come back as the entity family regardless of the
+// stored template key: that mode runs WeKnora's own LLM entity-relation
+// extraction, so its nodes are entities and relations by construction and the
+// template key is left over from an earlier schema-mode life of the same row.
+//
+// Schema-mode graphs resolve through EffectiveGraphTemplateKey, which means an
+// empty stored key falls back to the default intent template and therefore to
+// the intent family. That fallback is load-bearing rather than incidental: the
+// graph KBs already in the field were created before the template picker
+// stored a key, and they are all intent graphs (LEAF function trees), so
+// resolving them to the intent family keeps them answering exactly as before.
+func (kb *KnowledgeBase) GraphTemplateFamily() string {
+	if kb == nil || kb.Type != KnowledgeBaseTypeGraph {
+		return GraphTemplateFamilyGeneral
+	}
+	if kb.IsNativeGraphBuild() {
+		return GraphTemplateFamilyEntity
+	}
+	return GraphTemplateFamilyFor(kb.EffectiveGraphTemplateKey())
+}
+
+// IsIntentFamilyGraph reports whether the GRAPH_INTENT stage can do meaningful
+// work on this KB: an intent-family graph whose intent strategy is not off.
+// This is the single predicate both the pipeline gate and the KB capability
+// flag use, so "can the intent engine answer here" has one definition instead
+// of one per call site.
+func (kb *KnowledgeBase) IsIntentFamilyGraph() bool {
+	if kb == nil || kb.Type != KnowledgeBaseTypeGraph {
+		return false
+	}
+	if kb.GraphTemplateFamily() != GraphTemplateFamilyIntent {
+		return false
+	}
+	return kb.EffectiveGraphIntentStrategy() != GraphIntentStrategyOff
+}
+
 // DefaultNativeGraphExtractText is the default few-shot example for native-mode
 // entity-relation extraction, mirroring the frontend's
 // DEFAULT_NATIVE_GRAPH_EXTRACT so API-created KBs behave like UI-created ones.
@@ -1163,6 +1282,18 @@ type KBCapabilities struct {
 	Wiki bool `json:"wiki"`
 	// Graph means knowledge-graph extraction is enabled.
 	Graph bool `json:"graph"`
+	// GraphIntent means the graph is an intent-family graph with intent
+	// recognition enabled, i.e. the GRAPH_INTENT stage / search_graph_intent
+	// tool can actually recognise requests against it. Derived from the graph
+	// template family the same way FAQ is derived from the KB type: an
+	// entity-family graph reports Graph but not GraphIntent, so the agent
+	// editor can offer graph retrieval on it without offering intent
+	// recognition that would only ever return no_match.
+	GraphIntent bool `json:"graph_intent"`
+	// GraphFamily names the template family behind Graph/GraphIntent so the UI
+	// can label a graph KB ("意图族" / "实体关系族") instead of leaving the user
+	// to infer it. Empty for non-graph KBs.
+	GraphFamily string `json:"graph_family,omitempty"`
 	// FAQ means the KB is a FAQ-type KB (Q/A pairs).
 	FAQ bool `json:"faq"`
 }
@@ -1173,13 +1304,20 @@ func (kb *KnowledgeBase) Capabilities() KBCapabilities {
 	if kb == nil {
 		return KBCapabilities{}
 	}
-	return KBCapabilities{
-		Vector:  kb.IsVectorEnabled(),
-		Keyword: kb.IsKeywordEnabled(),
-		Wiki:    kb.IsWikiEnabled(),
-		Graph:   kb.IsGraphEnabled(),
-		FAQ:     kb.Type == KnowledgeBaseTypeFAQ,
+	caps := KBCapabilities{
+		Vector:      kb.IsVectorEnabled(),
+		Keyword:     kb.IsKeywordEnabled(),
+		Wiki:        kb.IsWikiEnabled(),
+		Graph:       kb.IsGraphEnabled(),
+		GraphIntent: kb.IsIntentFamilyGraph(),
+		FAQ:         kb.Type == KnowledgeBaseTypeFAQ,
 	}
+	// Only label the family on graphs that actually expose one, so document and
+	// FAQ KBs don't carry a graph-only field in their JSON.
+	if kb.Type == KnowledgeBaseTypeGraph {
+		caps.GraphFamily = kb.GraphTemplateFamily()
+	}
+	return caps
 }
 
 // MarshalJSON augments the default JSON encoding of KnowledgeBase with a computed

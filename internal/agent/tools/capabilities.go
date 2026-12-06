@@ -25,7 +25,13 @@ const (
 	CapKeyword KBCapability = "keyword"
 	CapWiki    KBCapability = "wiki"
 	CapGraph   KBCapability = "graph"
-	CapFAQ     KBCapability = "faq"
+	// CapGraphIntent narrows CapGraph to intent-family graphs whose intent
+	// recognition is on. search_graph_intent needs this rather than CapGraph:
+	// an entity-family graph reports CapGraph (graph retrieval works on it) but
+	// not CapGraphIntent, and offering intent recognition there would only ever
+	// return no_match. Mirrors types.KBCapabilities.GraphIntent.
+	CapGraphIntent KBCapability = "graph_intent"
+	CapFAQ         KBCapability = "faq"
 )
 
 // ToolRequirement declares what a tool needs from the KB scope.
@@ -67,7 +73,12 @@ var ToolCapabilityRequirements = map[string]ToolRequirement{
 	"read_document":         documentReaderRequirement,
 	"list_documents":        documentReaderRequirement,
 	"query_knowledge_graph": {AllOf: []KBCapability{CapGraph}, ConsumesFiles: true},
-	"database_query":        {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
+	// Intent recognition only means something on an intent-family graph, so it
+	// requires the narrowed capability rather than CapGraph: a KB that merely
+	// has a graph index (entity family, native extraction) must not make this
+	// tool look usable. It reads graph nodes, not user-picked files.
+	"search_graph_intent": {AllOf: []KBCapability{CapGraphIntent}},
+	"database_query":      {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
 	// Retired names keep their requirement so a stored allowlist that has not
 	// been normalized yet still derives the same KB filter.
 	"knowledge_search":      {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
@@ -110,6 +121,8 @@ func hasCap(caps types.KBCapabilities, c KBCapability) bool {
 		return caps.Wiki
 	case CapGraph:
 		return caps.Graph
+	case CapGraphIntent:
+		return caps.GraphIntent
 	case CapFAQ:
 		return caps.FAQ
 	}

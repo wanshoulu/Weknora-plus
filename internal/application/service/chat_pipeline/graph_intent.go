@@ -326,15 +326,18 @@ func (p *PluginGraphIntent) OnEvent(ctx context.Context,
 		if kb == nil || kb.Type != types.KnowledgeBaseTypeGraph {
 			continue
 		}
-		if kb.GraphBuildMode != types.GraphBuildModeSchema {
-			// Native-mode graphs live in Neo4j and are consumed by the
-			// entity search stage; only schema-mode (graph-builder) graphs
-			// belong to this engine.
-			continue
-		}
-		if kb.GraphIntentStrategy == types.GraphIntentStrategyOff {
-			// Explicit opt-out: the KB admin disabled intent recognition.
-			logger.Debugf(ctx, "[GraphIntent] kb=%s strategy=off, skipped", kb.ID)
+		// Family gate: the intent engine answers classification questions
+		// against intent-family graphs (LEAF/INTENT nodes are recognisable
+		// requests). Native-mode graphs (entity family by construction) live
+		// in Neo4j and are consumed by the entity search stage; entity- and
+		// general-family schema graphs describe records and relations the
+		// engine has no vocabulary for -- trialling them used to produce a
+		// silent no_match that looked like a legitimate empty answer.
+		// IsIntentFamilyGraph also folds in the explicit strategy=off
+		// opt-out, so both old skip branches collapse into this predicate.
+		if !kb.IsIntentFamilyGraph() {
+			logger.Debugf(ctx, "[GraphIntent] kb=%s family=%s strategy=%s, skipped",
+				kb.ID, kb.GraphTemplateFamily(), kb.EffectiveGraphIntentStrategy())
 			continue
 		}
 		hit, ok := p.trialKB(ctx, kb, query)

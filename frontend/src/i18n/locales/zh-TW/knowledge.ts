@@ -1326,6 +1326,14 @@ export default {
       switched: 'Graph building mode switched',
       rebuildQueued: 'Graph building mode switched; re-parsing {count} documents'
     },
+    graphFamily: {
+      intent: 'Intent graph',
+      intentHint: 'Nodes are recognisable business requests, answered by the intent engine (keyword / vector / graph-reasoning recall + model adjudication).',
+      entity: 'Entity graph',
+      entityHint: 'Nodes are entity records and their relations, answered by graph retrieval (entity lookup + multi-hop traversal) — not the intent engine.',
+      general: 'General graph',
+      generalHint: 'No fixed domain vocabulary; either intent recognition or graph retrieval may apply. Configure as needed.'
+    },
           graphStrategy: {
         title: '意圖識別策略',
         description: '線上問答時圖譜意圖引擎使用的召回方式，儲存後即時生效。',

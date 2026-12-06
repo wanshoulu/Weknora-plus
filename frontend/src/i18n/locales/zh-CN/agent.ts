@@ -676,6 +676,11 @@ export default {
   },
   agentEditor: {
     builtinHint: '这是内置智能体，名称和描述不可修改，但可以调整配置参数',
+    kb: {
+      familyIntent: '意图图谱',
+      familyEntity: '实体图谱',
+      familyGeneral: '通用图谱'
+    },
     fileTypes: {
       label: '支持的文件类型',
       desc: '限制可选择的文件类型，留空表示支持所有类型',
@@ -902,6 +907,8 @@ export default {
       listChunksDesc: '获取文档完整分块内容',
       queryGraph: '查询知识图谱',
       queryGraphDesc: '从知识图谱中查询关系',
+      searchGraphIntent: '识别图谱意图',
+      searchGraphIntentDesc: '在意图族图谱上做关键词/向量/图推理多路召回与模型裁决，识别问题背后的业务意图',
       getDocInfo: '获取文档信息',
       getDocInfoDesc: '查看文档元数据',
       dbQuery: '查询数据库',
@@ -913,6 +920,9 @@ export default {
       requiresKb: '（需要配置知识库）',
       requiresRagKb: '（需要关联启用向量/关键词索引的知识库）',
       requiresWikiKb: '（需要关联启用 Wiki 能力的知识库）',
+      requiresGraphKb: '（需要关联图谱类知识库）',
+      requiresGraphIntentKb: '（需要关联意图族图谱知识库，实体关系类图谱不适用）',
+      requiresFaqKb: '（需要关联 FAQ 类知识库）',
       wikiSearch: '搜索 Wiki',
       wikiSearchDesc: '在 Wiki 知识库中按关键词/语义搜索页面',
       wikiReadPage: '阅读 Wiki 页面',
