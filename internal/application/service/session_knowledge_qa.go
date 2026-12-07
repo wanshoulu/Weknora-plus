@@ -72,6 +72,47 @@ func (s *sessionService) KnowledgeQA(
 		return err
 	}
 
+	// Resolve retrieval tenant scope using shared helper. Resolved before the
+	// capability gate because the gate has to read @mentioned files in the same
+	// tenant scope buildSearchTargets will.
+	retrievalTenantID := s.resolveRetrievalTenantID(ctx, req)
+
+	// Drop knowledge bases this agent cannot retrieve from (issue #127).
+	// resolveKnowledgeBases only applied the capability filter on the
+	// KBSelectionMode=all branch, so an @mentioned wiki-only base reached a
+	// quick-answer agent's scope with no chunk index to search: the turn ended
+	// in ErrSearchNothing and, with the builtin's model fallback, the prompt
+	// carried buildKBDocumentListing — file names with no content behind them —
+	// which the model answered from. The frontend filters the @mention list the
+	// same way, but a stale session payload or a direct API caller bypasses it.
+	capabilityGate := s.applyKBCapabilityGate(ctx, req, retrievalTenantID, knowledgeBaseIDs, knowledgeIDs)
+	knowledgeBaseIDs, knowledgeIDs = capabilityGate.KBIDs, capabilityGate.KnowledgeIDs
+	req.TagScopes = capabilityGate.TagScopes
+
+	// Emptying the scope is not enough: an empty scope still short-circuits at
+	// CHUNK_SEARCH_PARALLEL with ErrSearchNothing and lands on the same
+	// fallback prompt. The turn has to end here instead, with an answer that
+	// says nothing was retrieved. (webSearchEnabled is not an escape either —
+	// WEB_FETCH sits after the retrieval stages, so the short-circuit skips it.)
+	if capabilityGate.Emptied() {
+		refusal := renderKBCapabilityRefusal(capabilityGate)
+		common.PipelineWarn(ctx, "Pipeline", "kb_capability_refusal", map[string]interface{}{
+			"session_id":       req.Session.ID,
+			"dropped_kb_count": len(capabilityGate.Dropped),
+			"required_caps":    capabilityGate.Filter.AnyOf,
+		})
+		setupSpan.Finish(map[string]interface{}{
+			"result":             "kb_capability_refusal",
+			"dropped_kb_count":   len(capabilityGate.Dropped),
+			"required_caps":      capabilityGate.Filter.AnyOf,
+			"knowledge_base_ids": knowledgeBaseIDs,
+		}, nil, nil)
+		emitKBCapabilityRefusal(ctx, eventBus.AsEventBusInterface(), req.Session.ID, refusal)
+		logger.Warnf(ctx, "Knowledge QA refused: every selected knowledge base is incompatible with agent %s: %s",
+			req.CustomAgent.ID, refusal)
+		return nil
+	}
+
 	// Resolve chat model ID using shared helper
 	chatModelID, chatModelTenantID, err := s.resolveChatModelID(ctx, req, knowledgeBaseIDs, knowledgeIDs)
 	if err != nil {
@@ -107,10 +148,8 @@ func (s *sessionService) KnowledgeQA(
 		vlmModelID = req.CustomAgent.Config.VLMModelID
 	}
 
-	// Resolve retrieval tenant scope using shared helper
-	retrievalTenantID := s.resolveRetrievalTenantID(ctx, req)
-
-	// Build unified search targets (computed once, used throughout pipeline)
+	// Build unified search targets (computed once, used throughout pipeline).
+	// retrievalTenantID was resolved above, before the capability gate.
 	searchTargets, err := s.buildSearchTargets(ctx, retrievalTenantID, knowledgeBaseIDs, knowledgeIDs, req.TagScopes)
 	if err != nil {
 		return fmt.Errorf("build search targets: %w", err)
