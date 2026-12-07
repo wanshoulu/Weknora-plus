@@ -104,6 +104,11 @@ type RerankDiagnostics struct {
 	// rejection on their vector's evidence.
 	ImagesScored int `json:"images_scored,omitempty"`
 	ImagesKept   int `json:"images_kept,omitempty"`
+	// FAQFallbackKept is true when the best candidate survived only because
+	// it is an FAQ row: the default keep-floor rejected it, the FAQ floor did
+	// not. It marks a paraphrase the vector vouched for and the cross-encoder
+	// scored weakly against the indexed question.
+	FAQFallbackKept bool `json:"faq_fallback_kept,omitempty"`
 	// Error carries the reason for model_error / model_unavailable.
 	Error string `json:"error,omitempty"`
 }

@@ -332,3 +332,135 @@ func TestRerank_maxCandidatesKeepsBestRetrievalScores(t *testing.T) {
 		t.Fatalf("indices = %v, want [1 3]", res.Indices)
 	}
 }
+
+// faqRow returns a single FAQ-typed candidate whose retrieval score is base.
+func faqRow(content string, base float64) *types.SearchResult {
+	return &types.SearchResult{
+		ID: "faq1", Content: content, Score: base,
+		ChunkType: string(types.ChunkTypeFAQ),
+	}
+}
+
+// faqOptions mirrors the chat pipeline's FAQ-priority rerank: a 0.3 threshold,
+// the default keep-floor and the lower FAQ floor.
+func faqOptions() Options {
+	return Options{
+		Threshold:           0.3,
+		FallbackMinScore:    DefaultFallbackMinScore,
+		FAQFallbackMinScore: DefaultFAQFallbackMinScore,
+	}
+}
+
+// An FAQ paraphrase the cross-encoder scored between the FAQ floor and the
+// default floor is kept on the vector's evidence: this is the "怎么转账" case
+// (model 0.133, base 0.763) that all_below_threshold used to erase.
+func TestRerank_faqParaphraseBelowDefaultFloorIsKept(t *testing.T) {
+	t.Parallel()
+	res := Rerank(context.Background(), &stubReranker{scores: []float64{0.133}}, "怎么转账",
+		[]*types.SearchResult{faqRow("Q: 我要转账", 0.763)}, faqOptions())
+	if len(res.Results) != 1 || res.Results[0].ID != "faq1" {
+		t.Fatalf("expected the FAQ kept, got %s %+v", ids(res.Results), res.Diagnostics)
+	}
+	if res.Diagnostics.Outcome != types.RerankOutcomeFallbackTop1 {
+		t.Fatalf("outcome = %s, want fallback_top1", res.Diagnostics.Outcome)
+	}
+	if !res.Diagnostics.FAQFallbackKept {
+		t.Fatalf("FAQFallbackKept must be set: the default floor would have rejected model 0.133")
+	}
+}
+
+// An off-topic query stays rejected: its model score is below even the FAQ
+// floor, so the lower floor must not rescue "我要赚钱" (model 0.021) against a
+// transfer FAQ.
+func TestRerank_faqFloorDoesNotRescueOffTopic(t *testing.T) {
+	t.Parallel()
+	res := Rerank(context.Background(), &stubReranker{scores: []float64{0.021}}, "我要赚钱",
+		[]*types.SearchResult{faqRow("Q: 我要转账", 0.718)}, faqOptions())
+	if len(res.Results) != 0 {
+		t.Fatalf("off-topic FAQ must stay rejected, got %s", ids(res.Results))
+	}
+	if res.Diagnostics.Outcome != types.RerankOutcomeAllBelowThreshold || res.Diagnostics.FAQFallbackKept {
+		t.Fatalf("diagnostics = %+v", res.Diagnostics)
+	}
+}
+
+// With the FAQ floor unset (the agent search_knowledge path today), an FAQ row
+// is judged by the default floor like any other row, so behaviour is unchanged.
+func TestRerank_faqFloorDisabledKeepsStrictBehaviour(t *testing.T) {
+	t.Parallel()
+	opts := faqOptions()
+	opts.FAQFallbackMinScore = 0
+	res := Rerank(context.Background(), &stubReranker{scores: []float64{0.133}}, "怎么转账",
+		[]*types.SearchResult{faqRow("Q: 我要转账", 0.763)}, opts)
+	if len(res.Results) != 0 || res.Diagnostics.Outcome != types.RerankOutcomeAllBelowThreshold {
+		t.Fatalf("without the FAQ floor the paraphrase must stay rejected, got %s %+v",
+			ids(res.Results), res.Diagnostics)
+	}
+}
+
+// A document row scoring between the FAQ floor and the default floor is NOT
+// rescued: only FAQ rows get the lower floor, so an unrelated chunk is still
+// rejected rather than handed to the model.
+func TestRerank_documentRowNotRescuedByFaqFloor(t *testing.T) {
+	t.Parallel()
+	doc := &types.SearchResult{ID: "doc1", Content: "some passage", Score: 0.7,
+		ChunkType: string(types.ChunkTypeText)}
+	res := Rerank(context.Background(), &stubReranker{scores: []float64{0.133}}, "q",
+		[]*types.SearchResult{doc}, faqOptions())
+	if len(res.Results) != 0 || res.Diagnostics.Outcome != types.RerankOutcomeAllBelowThreshold {
+		t.Fatalf("a document row must keep the strict floor, got %s %+v",
+			ids(res.Results), res.Diagnostics)
+	}
+}
+
+// In a mixed pool, an irrelevant document row scoring just under the default
+// floor must not crowd out a relevant FAQ: each candidate is judged by its own
+// floor, so the FAQ survives even though the document scored higher.
+func TestRerank_faqFloorPicksFaqOverNearMissDocument(t *testing.T) {
+	t.Parallel()
+	in := []*types.SearchResult{
+		{ID: "doc1", Content: "unrelated", Score: 0.6, ChunkType: string(types.ChunkTypeText)},
+		faqRow("Q: 我要转账", 0.763),
+	}
+	// doc1 scores 0.14 (under the 0.15 default floor, over nothing useful);
+	// the FAQ scores 0.10 (under the default floor, over the FAQ floor).
+	res := Rerank(context.Background(), &stubReranker{scores: []float64{0.14, 0.10}}, "怎么转账", in, faqOptions())
+	if len(res.Results) != 1 || res.Results[0].ID != "faq1" {
+		t.Fatalf("the FAQ must be kept over the near-miss document, got %s %+v",
+			ids(res.Results), res.Diagnostics)
+	}
+	if res.Indices[0] != 1 {
+		t.Fatalf("indices = %v, want [1] (the FAQ row)", res.Indices)
+	}
+	if !res.Diagnostics.FAQFallbackKept {
+		t.Fatalf("FAQFallbackKept must be set")
+	}
+}
+
+// An FAQ that clears the default floor on its own is a plain fallback_top1,
+// not an FAQ-floor rescue: the flag must stay false so it is not over-reported.
+func TestRerank_faqAboveDefaultFloorIsNotFlaggedRescued(t *testing.T) {
+	t.Parallel()
+	res := Rerank(context.Background(), &stubReranker{scores: []float64{0.20}}, "我要转账",
+		[]*types.SearchResult{faqRow("Q: 我要转账", 0.926)}, faqOptions())
+	if len(res.Results) != 1 || res.Diagnostics.Outcome != types.RerankOutcomeFallbackTop1 {
+		t.Fatalf("expected the FAQ kept by the default floor, got %s %+v",
+			ids(res.Results), res.Diagnostics)
+	}
+	if res.Diagnostics.FAQFallbackKept {
+		t.Fatalf("FAQFallbackKept must be false: model 0.20 already clears the default floor")
+	}
+}
+
+// The default floor still governs when no FAQ row is present, so existing
+// document-only behaviour is unchanged.
+func TestFallbackMinScore_unaffectedByFaqFloor(t *testing.T) {
+	t.Parallel()
+	if got := FallbackMinScore(false); got != DefaultFallbackMinScore {
+		t.Fatalf("default fallback minimum = %v", got)
+	}
+	if DefaultFAQFallbackMinScore >= DefaultFallbackMinScore {
+		t.Fatalf("FAQ floor %v must be below the default %v to widen recall",
+			DefaultFAQFallbackMinScore, DefaultFallbackMinScore)
+	}
+}

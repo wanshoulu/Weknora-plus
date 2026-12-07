@@ -131,6 +131,7 @@ func (p *PluginRerank) OnEvent(ctx context.Context,
 	}
 	if chatManage.FAQPriorityEnabled {
 		opts.FAQScoreBoost = chatManage.FAQScoreBoost
+		opts.FAQFallbackMinScore = reranking.DefaultFAQFallbackMinScore
 	}
 	res := reranking.Rerank(ctx, rerankModel, chatManage.RewriteQuery, chatManage.SearchResult, opts)
 	*diag = res.Diagnostics

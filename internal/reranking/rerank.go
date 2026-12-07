@@ -26,6 +26,16 @@ const (
 	// when nothing passes the threshold. Below it, returning nothing beats
 	// forcing an irrelevant result on the caller.
 	DefaultFallbackMinScore = 0.15
+	// DefaultFAQFallbackMinScore is the lower keep-floor for an FAQ best
+	// candidate that DefaultFallbackMinScore rejected. A cross-encoder scores
+	// the query against the indexed question, so a paraphrase of it lands far
+	// below a literal match even when the vector recall is strong. Measured on
+	// bge-reranker-v2-m3 question-to-question pairs: a paraphrase of the
+	// indexed question ("怎么转账" / "转账怎么操作" for "我要转账") scored
+	// 0.096-0.133 while off-topic queries ("我要赚钱" / "赚钱") scored below
+	// 0.021, so 0.05 sits inside that gap. Empirical, on the probability scale
+	// most rerankers report.
+	DefaultFAQFallbackMinScore = 0.05
 
 	// A threshold above degradeFloor that rejects every candidate is retried
 	// at degradeFactor times itself, but never below degradeFloor.
@@ -70,6 +80,12 @@ type Options struct {
 	// the cap are ordered by their pre-boost score. Compare absolute
 	// thresholds against PreBoostScore.
 	FAQScoreBoost float64
+	// FAQFallbackMinScore, when positive, is the keep-floor an FAQ best
+	// candidate is subject to instead of FallbackMinScore. A cross-encoder
+	// scores the query against the indexed question, so a paraphrase of it
+	// reads far weaker than the literal match the vector already vouched for.
+	// Zero leaves FAQ rows on FallbackMinScore like any other row.
+	FAQFallbackMinScore float64
 	// LoadImage reads the image an image_vector hit shows. With it, a model
 	// that reads images scores those hits by their image; without it they
 	// are scored by their text like any other row.
@@ -190,9 +206,12 @@ func Rerank(
 		res.Diagnostics.TopScore = top.RelevanceScore
 	}
 
-	passing, outcome, effective := applyThreshold(valid, opts)
+	passing, outcome, effective, faqRescued := applyThreshold(valid, res.Candidates, opts)
 	res.Diagnostics.Outcome = outcome
 	res.Diagnostics.EffectiveThreshold = effective
+	if faqRescued {
+		res.Diagnostics.FAQFallbackKept = true
+	}
 
 	scored := make([]*types.SearchResult, 0, len(passing))
 	scoredIdx := make([]int, 0, len(passing))
@@ -316,25 +335,71 @@ func fitPassages(ctx context.Context, passages []string, limit int) {
 
 // applyThreshold keeps the scores at or above opts.Threshold. When none
 // pass, a threshold above degradeFloor is lowered once; when still none
-// pass, the best candidate is kept if it reaches opts.FallbackMinScore.
+// pass, the best candidate that reaches the keep-floor it is subject to is
+// kept. See fallbackTop.
 func applyThreshold(
 	scores []rerank.RankResult,
+	candidates []*types.SearchResult,
 	opts Options,
-) ([]rerank.RankResult, types.RerankOutcome, float64) {
+) ([]rerank.RankResult, types.RerankOutcome, float64, bool) {
 	threshold := opts.Threshold
 	if passing := filterScores(scores, threshold); len(passing) > 0 {
-		return passing, types.RerankOutcomeOK, threshold
+		return passing, types.RerankOutcomeOK, threshold, false
 	}
 	if threshold > degradeFloor {
 		threshold = math.Max(threshold*degradeFactor, degradeFloor)
 		if passing := filterScores(scores, threshold); len(passing) > 0 {
-			return passing, types.RerankOutcomeThresholdDegraded, threshold
+			return passing, types.RerankOutcomeThresholdDegraded, threshold, false
 		}
 	}
-	if top, ok := bestScore(scores); ok && top.RelevanceScore >= opts.FallbackMinScore {
-		return []rerank.RankResult{top}, types.RerankOutcomeFallbackTop1, threshold
+	keep, rescued, ok := fallbackTop(scores, candidates, opts)
+	if !ok {
+		return nil, types.RerankOutcomeAllBelowThreshold, threshold, false
 	}
-	return nil, types.RerankOutcomeAllBelowThreshold, threshold
+	return []rerank.RankResult{keep}, types.RerankOutcomeFallbackTop1, threshold, rescued
+}
+
+// fallbackTop picks the single best candidate that survives its own keep-floor,
+// for the all-rejecting path. Each candidate is judged by the floor its type is
+// subject to rather than one global floor, so a strong-vector FAQ the
+// cross-encoder read as a weak paraphrase is not lost to an irrelevant document
+// row that scored just under the default floor. It reports the chosen score,
+// whether the FAQ floor rather than the default one kept it, and whether
+// anything was kept at all.
+func fallbackTop(
+	scores []rerank.RankResult,
+	candidates []*types.SearchResult,
+	opts Options,
+) (rerank.RankResult, bool, bool) {
+	var best rerank.RankResult
+	found := false
+	rescued := false
+	for _, s := range scores {
+		floor := opts.FallbackMinScore
+		isFAQ := isFAQCandidate(candidates, s.Index, opts)
+		if isFAQ {
+			floor = min(floor, opts.FAQFallbackMinScore)
+		}
+		if s.RelevanceScore < floor {
+			continue
+		}
+		// Keep the highest model score; a tie keeps the earlier row, matching
+		// bestScore's "providers usually sort" assumption without relying on it.
+		if !found || s.RelevanceScore > best.RelevanceScore {
+			best, found = s, true
+			rescued = isFAQ && s.RelevanceScore < opts.FallbackMinScore
+		}
+	}
+	return best, rescued, found
+}
+
+// isFAQCandidate reports whether opts let FAQ rows use their own keep-floor
+// and the candidate at index is one.
+func isFAQCandidate(candidates []*types.SearchResult, index int, opts Options) bool {
+	if opts.FAQFallbackMinScore <= 0 || index < 0 || index >= len(candidates) {
+		return false
+	}
+	return candidates[index].ChunkType == string(types.ChunkTypeFAQ)
 }
 
 func filterScores(scores []rerank.RankResult, threshold float64) []rerank.RankResult {
