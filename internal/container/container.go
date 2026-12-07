@@ -573,6 +573,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Invoke(chatpipeline.NewPluginMerge))
 	must(container.Invoke(chatpipeline.NewPluginDataAnalysis))
 	must(container.Invoke(chatpipeline.NewPluginIntoChatMessage))
+	// Must be registered before both completion plugins: buildHandler wraps
+	// plugins in reverse registration order, so the first registered plugin for
+	// an event runs outermost and can answer an exact FAQ hit without a model
+	// call by not invoking next().
+	must(container.Invoke(chatpipeline.NewPluginFAQDirectAnswer))
 	must(container.Invoke(chatpipeline.NewPluginChatCompletion))
 	must(container.Invoke(chatpipeline.NewPluginChatCompletionStream))
 	must(container.Invoke(chatpipeline.NewPluginFilterTopK))

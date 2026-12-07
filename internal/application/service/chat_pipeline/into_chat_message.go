@@ -65,6 +65,10 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 				if reranking.PreBoostScore(result) >= chatManage.FAQDirectAnswerThreshold && !hasHighConfidenceFAQ {
 					hasHighConfidenceFAQ = true
 					exactFAQ = len(faqResults) - 1
+					// Recorded here rather than re-derived later so the
+					// match="exact" prompt marker and the verbatim direct
+					// answer can never disagree about which entry won.
+					chatManage.ExactFAQHit = result
 					pipelineInfo(ctx, "IntoChatMessage", "high_confidence_faq", map[string]interface{}{
 						"chunk_id":  result.ID,
 						"score":     fmt.Sprintf("%.4f", reranking.PreBoostScore(result)),
