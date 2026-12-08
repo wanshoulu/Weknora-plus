@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"regexp"
 	"sort"
 	"strings"
@@ -780,6 +781,7 @@ type wikiReadPageTool struct {
 	BaseTool
 	wikiService      interfaces.WikiPageService
 	knowledgeService interfaces.KnowledgeService
+	chunkRepo        interfaces.ChunkRepository
 	scopes           []WikiScope
 	routes           *WikiRouteResolver
 	seenLinks        map[string]bool
@@ -791,7 +793,7 @@ func NewWikiReadPageTool(
 	knowledgeService interfaces.KnowledgeService,
 	scopes []WikiScope,
 	routes *WikiRouteResolver,
-) types.Tool {
+) *wikiReadPageTool {
 	if routes == nil {
 		routes = NewWikiRouteResolver()
 	}
@@ -819,6 +821,81 @@ Knowledge-base routing is automatic. Known link/search provenance is preferred; 
 		routes:           routes,
 		seenLinks:        make(map[string]bool),
 	}
+}
+
+// WithChunkRepository lets wiki_read_page surface the page's stored ChunkRefs as
+// citable <kb doc chunk_id kb_id/> tags, so a model that answers purely from a
+// wiki page can still cite the source-document chunks that page was built from.
+// Without a repository the tool keeps its historical <source knowledge_id/> only
+// (a non-citable doc handle), and pure-read-page answers render no citation card.
+func (t *wikiReadPageTool) WithChunkRepository(repo interfaces.ChunkRepository) *wikiReadPageTool {
+	t.chunkRepo = repo
+	return t
+}
+
+// wikiChunkCitationTags turns a page's stored ChunkRefs into canonical
+// <kb doc chunk_id kb_id/> citation tags. These are the exact source chunks the
+// page was distilled from; rendering them lets a model that answers purely from
+// the wiki page cite real chunk evidence instead of only a non-citable document
+// handle. Disabled chunks and chunks that cannot be resolved are skipped, and a
+// nil repository (or no ChunkRefs) yields no tags so historical behaviour is
+// preserved. Resolution failures are logged, never surfaced: missing provenance
+// must not break reading the page itself.
+func (t *wikiReadPageTool) wikiChunkCitationTags(
+	ctx context.Context, page *types.WikiPage, titleCache map[string]string,
+) []string {
+	if t.chunkRepo == nil || page == nil || len(page.ChunkRefs) == 0 {
+		return nil
+	}
+	ids := dedupNonEmptyStrings(page.ChunkRefs)
+	if len(ids) == 0 {
+		return nil
+	}
+	chunks, err := t.chunkRepo.ListChunkEvidenceByIDOnly(ctx, ids)
+	if err != nil {
+		logger.Warnf(ctx, "wiki_read_page: failed to resolve chunk refs for page %s: %v", page.Slug, err)
+		return nil
+	}
+	var tags []string
+	seen := make(map[string]bool, len(chunks))
+	for _, c := range chunks {
+		// ListChunkEvidenceByIDOnly returns disabled chunks too (it only excludes
+		// soft-deleted rows), and a disabled chunk is not current evidence, so
+		// filtering here is what keeps it out of the citable set. IDs that do not
+		// resolve are simply absent from the result, and a repeated ChunkRef would
+		// otherwise render the same citation twice.
+		if c == nil || c.ID == "" || !c.IsEnabled || seen[c.ID] {
+			continue
+		}
+		seen[c.ID] = true
+		kbID := c.KnowledgeBaseID
+		if kbID == "" {
+			// Evidence rows carry their own knowledge base; fall back to the
+			// page's so a citation never renders without the KB the frontend
+			// needs to open the chunk.
+			kbID = page.KnowledgeBaseID
+		}
+		title := ""
+		if t.knowledgeService != nil && c.KnowledgeID != "" {
+			cached, ok := titleCache[c.KnowledgeID]
+			if !ok {
+				if kn, kerr := t.knowledgeService.GetKnowledgeByIDOnly(ctx, c.KnowledgeID); kerr == nil && kn != nil {
+					cached = kn.Title
+					if cached == "" {
+						cached = kn.FileName
+					}
+				}
+				titleCache[c.KnowledgeID] = cached
+			}
+			title = cached
+		}
+		attrs := fmt.Sprintf(`doc="%s" chunk_id="%s"`, html.EscapeString(title), html.EscapeString(c.ID))
+		if kbID != "" {
+			attrs += fmt.Sprintf(` kb_id="%s"`, html.EscapeString(kbID))
+		}
+		tags = append(tags, "<kb "+attrs+" />")
+	}
+	return tags
 }
 
 // seenLinkKey builds a dedupe key scoped to a knowledge base so that identical
@@ -895,6 +972,11 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 		return descs
 	}
 
+	// chunkTitleCache memoises knowledge_id -> display title across the pages
+	// resolved in this call, so a page citing many chunks from one source
+	// document costs a single knowledge lookup rather than one per chunk.
+	chunkTitleCache := make(map[string]string)
+
 	// resolvePage gathers everything needed to render a page except its final
 	// size. Rendering is deferred until every requested slug has been resolved
 	// so the output budget can be shared across the whole batch.
@@ -917,6 +999,20 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 			} else {
 				resolved.sources = append(resolved.sources, fmt.Sprintf(`<source knowledge_id="%s"/>`, kid))
 			}
+		}
+
+		// Chunk-level provenance. SourceRefs above only yield a document handle
+		// (doc://N), which the citation protocol forbids the model from citing —
+		// so a model that answers purely from reading a wiki page had nothing
+		// citable and the answer rendered zero reference cards. The page already
+		// stores the exact source chunks it was distilled from in ChunkRefs; turn
+		// each enabled one into a canonical <kb doc chunk_id kb_id/> tag. The
+		// registry's CompactPublicCitations(evidence=true) pass folds those tags
+		// into citable chunk handles (chunk://N) exactly like faqCitationTag and
+		// read_document do, so the model can cite them and the frontend citation
+		// card pipeline works unchanged.
+		for _, tag := range t.wikiChunkCitationTags(ctx, page, chunkTitleCache) {
+			resolved.sources = append(resolved.sources, tag)
 		}
 
 		// Index page special-case. wiki_pages.content used to hold

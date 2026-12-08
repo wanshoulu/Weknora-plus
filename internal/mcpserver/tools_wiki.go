@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -147,9 +148,16 @@ func (s *Server) handleWikiReadPage(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	// Chunk provenance is optional here for the same reason as in the agent:
+	// without it a page read still returns its document-level <source> refs,
+	// but no citable chunk handle, so a caller gets no reference card.
+	var chunkRepo interfaces.ChunkRepository
+	if s.chunkService != nil {
+		chunkRepo = s.chunkService.GetRepository()
+	}
 	tool := tools.NewWikiReadPageTool(
 		s.wikiService, s.knowledgeService, wikiScopesFor(kbs), tools.NewWikiRouteResolver(),
-	)
+	).WithChunkRepository(chunkRepo)
 	args, _ := json.Marshal(map[string]any{"slug": strings.TrimSpace(slug)})
 	res, execErr := tool.Execute(ctx, args)
 	return toolResultFromAgentTool(withOutputInData(res), execErr), nil

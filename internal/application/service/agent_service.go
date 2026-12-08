@@ -1669,7 +1669,16 @@ func (s *agentService) registerTools(
 
 		// Wiki tools — only registered when wiki KBs are detected
 		case tools.ToolWikiReadPage:
-			toolToRegister = tools.NewWikiReadPageTool(s.wikiPageService, s.knowledgeService, wikiScopes, wikiRoutes)
+			// Chunk-level provenance is optional: with no chunk repository the
+			// tool still renders its <source knowledge_id/> document refs, it
+			// just cannot offer citable chunk handles, so an answer drawn purely
+			// from a wiki page would carry no reference card.
+			var wikiReadChunkRepo interfaces.ChunkRepository
+			if s.chunkService != nil {
+				wikiReadChunkRepo = s.chunkService.GetRepository()
+			}
+			toolToRegister = tools.NewWikiReadPageTool(s.wikiPageService, s.knowledgeService, wikiScopes, wikiRoutes).
+				WithChunkRepository(wikiReadChunkRepo)
 		case tools.ToolWikiSearch:
 			toolToRegister = tools.NewWikiSearchTool(s.wikiPageService, s.knowledgeService, wikiScopes, wikiRoutes)
 		case tools.ToolWikiFlagIssue:
