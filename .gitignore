@@ -63,3 +63,13 @@ miniprogram/project.private.config.json
 
 # Locally built BrowserSkill runtime and extension bundles
 /artifacts/browserskill/
+
+# Editor/manual backup snapshots. 21 of these were committed by mistake in
+# a9d883d and had to be removed later; git already keeps every revision, so a
+# hand-made .bak next to the live file is never needed. Both shapes are listed
+# because `*.bak` does not match the `.bak-<label>` form used here.
+*.bak
+*.bak-*
+*.orig
+*.rej
+*~

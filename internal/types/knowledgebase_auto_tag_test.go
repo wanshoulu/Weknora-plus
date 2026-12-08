@@ -41,7 +41,11 @@ func TestAutoTagConfigSkipIfTaggedHonoursExplicitFalse(t *testing.T) {
 }
 
 func TestEnsureDefaultsClearsAutoTagConfigForNonDocumentKnowledgeBases(t *testing.T) {
-	for _, kbType := range []string{KnowledgeBaseTypeFAQ, KnowledgeBaseTypeWiki} {
+	// Every real type except document. A wiki is not one of them: it is a
+	// document KB with IndexingStrategy.WikiEnabled set, so auto tags keep
+	// applying to it, which is what makes the document case below the only
+	// one that normalises rather than clears.
+	for _, kbType := range []string{KnowledgeBaseTypeFAQ, KnowledgeBaseTypeGraph} {
 		kb := &KnowledgeBase{
 			Type:          kbType,
 			AutoTagConfig: &AutoTagConfig{Enabled: true},

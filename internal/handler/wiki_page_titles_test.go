@@ -71,8 +71,11 @@ func (f fakeWikiPageTitlesKBService) GetKnowledgeBaseByID(
 	if f.disabled {
 		return &types.KnowledgeBase{}, nil
 	}
+	// The handler gates on kb.IsWikiEnabled(), which reads the indexing
+	// strategy flag. Production wiki rows are document KBs with that flag set;
+	// there is no "wiki" knowledge base type.
 	return &types.KnowledgeBase{
-		Type:             types.KnowledgeBaseTypeWiki,
+		Type:             types.KnowledgeBaseTypeDocument,
 		IndexingStrategy: types.IndexingStrategy{WikiEnabled: true},
 	}, nil
 }

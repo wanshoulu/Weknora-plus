@@ -27,12 +27,18 @@ func ParseStorageBackendPath(path string) (backendID, providerPath string, ok bo
 	return parts[0], parts[1], true
 }
 
-// KnowledgeBaseType represents the type of the knowledge base
+// KnowledgeBaseType represents the type of the knowledge base.
+//
+// There is deliberately no "wiki" type. A wiki is a capability switched on for
+// a document KB through IndexingStrategy.WikiEnabled, not a corpus shape of its
+// own — see IsWikiEnabled. Every consumer that needs to know whether a KB has a
+// wiki must call that method; a KnowledgeBaseTypeWiki constant existed once and
+// invited exactly that mistake, so its fixtures claimed wiki KBs were typed
+// "wiki" while production rows are "document" with the flag set.
 const (
 	// KnowledgeBaseTypeDocument represents the document knowledge base type
 	KnowledgeBaseTypeDocument = "document"
 	KnowledgeBaseTypeFAQ      = "faq"
-	KnowledgeBaseTypeWiki     = "wiki"
 	// KnowledgeBaseTypeGraph represents the graph knowledge base type: a
 	// document-backed KB whose corpus feeds knowledge-graph building. It
 	// reuses the document indexing pipeline by default.

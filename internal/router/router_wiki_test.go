@@ -80,11 +80,29 @@ func newKBRouteTestEngine(
 	return r
 }
 
+// wikiKBFixture builds a knowledge base shaped the way production wiki rows
+// actually are: a document KB with the wiki capability switched on. The type is
+// not "wiki" — that constant never existed in the data, only in these fixtures.
+//
+// WikiEnabled is not load-bearing here. Every route below is denied by the
+// tenant or API-key guard, which runs before any capability check, and nothing
+// in this package reads IsWikiEnabled (mutation-verified: clearing the flag
+// leaves all of them passing). It is set so this helper keeps returning a
+// realistic wiki KB for the day a capability gate is added to these guards.
+func wikiKBFixture(id string, tenantID uint64) *types.KnowledgeBase {
+	return &types.KnowledgeBase{
+		ID:               id,
+		TenantID:         tenantID,
+		Type:             types.KnowledgeBaseTypeDocument,
+		IndexingStrategy: types.IndexingStrategy{WikiEnabled: true},
+	}
+}
+
 func tenantKBLookupFixture() *stubWikiKBLookup {
 	return &stubWikiKBLookup{
 		kbs: map[string]*types.KnowledgeBase{
-			"kb-allowed": {ID: "kb-allowed", TenantID: 1, Type: types.KnowledgeBaseTypeWiki},
-			"kb-other":   {ID: "kb-other", TenantID: 1, Type: types.KnowledgeBaseTypeWiki},
+			"kb-allowed": wikiKBFixture("kb-allowed", 1),
+			"kb-other":   wikiKBFixture("kb-other", 1),
 		},
 	}
 }
@@ -106,11 +124,7 @@ func TestInitializationConfigRouteDenyCrossTenantKB(t *testing.T) {
 func TestWikiReadRoutesDenyCrossTenantKB(t *testing.T) {
 	kbLookup := &stubWikiKBLookup{
 		kbs: map[string]*types.KnowledgeBase{
-			"kb-victim": {
-				ID:       "kb-victim",
-				TenantID: 999,
-				Type:     types.KnowledgeBaseTypeWiki,
-			},
+			"kb-victim": wikiKBFixture("kb-victim", 999),
 		},
 	}
 	engine := newWikiRouteTestEngine(t, 1, kbLookup)
