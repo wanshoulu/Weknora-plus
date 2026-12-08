@@ -2125,6 +2125,13 @@ func (s *knowledgeService) processQuestionGenerationForKnowledge(ctx context.Con
 			// Treat any non-success exitStatus as a failed run; the
 			// existing stats-string already enumerates them. qErr stays
 			// optional for callers that want to surface a Go error.
+			// #135: persist failures already had counters here, but they
+			// never influenced the span status - 30 lost chunks still
+			// reported success. Same treatment as the batch path: the span
+			// loses, the asynq return value does not change (retrying the
+			// whole-knowledge task would regenerate questions for every
+			// chunk that already persisted).
+			persistFailed := chunkUpdateFailed + chunkMetadataSetFailed
 			if exitStatus != "success" || qErr != nil {
 				msg := exitStatus
 				var detailErr error = qErr
@@ -2132,6 +2139,14 @@ func (s *knowledgeService) processQuestionGenerationForKnowledge(ctx context.Con
 					msg = qErr.Error()
 				}
 				s.failPostprocessSubspan(ctx, qSpan, "QUESTION_FAILED", msg, detailErr)
+			} else if persistFailed > 0 {
+				msg := fmt.Sprintf("%d generated question set(s) failed to persist (metadata=%d, update=%d)",
+					persistFailed, chunkMetadataSetFailed, chunkUpdateFailed)
+				logger.Warnf(ctx, "Question generation: %s", msg)
+				// FailSpan does not persist output, so the stats map rides
+				// in error_detail — a failed span must stay actionable.
+				detail := fmt.Errorf("%s | stats=%v", msg, out)
+				s.failPostprocessSubspan(ctx, qSpan, "QUESTION_PERSIST_PARTIAL", msg, detail)
 			} else {
 				s.endPostprocessSubspan(ctx, qSpan, out)
 			}
@@ -2422,6 +2437,14 @@ func (s *knowledgeService) processQuestionGenerationForChunks(ctx context.Contex
 	emptyChunks := 0
 	llmCallEmpty := 0
 	llmCallFailed := 0
+	// #135: per-item persist failures (metadata set / chunk update) were
+	// logged and dropped: the span still ended "done", so a knowledge whose
+	// generated questions silently never landed was indistinguishable from
+	// one that fully succeeded. Counted per item and surfaced on the span
+	// status below — but never returned to asynq, which would re-run the
+	// already-persisted chunks and duplicate their questions.
+	metadataSetFailed := 0
+	chunkUpdateFailed := 0
 	generatedQuestionsTotal := 0
 	indexEntriesPrepared := 0
 	indexBatchSucceeded := false
@@ -2475,6 +2498,8 @@ func (s *knowledgeService) processQuestionGenerationForChunks(ctx context.Contex
 				"empty_chunks":           emptyChunks,
 				"llm_failed":             llmCallFailed,
 				"questions_generated":    generatedQuestionsTotal,
+				"metadata_set_failed":    metadataSetFailed,
+				"chunk_update_failed":    chunkUpdateFailed,
 				"index_entries_prepared": indexEntriesPrepared,
 				"index_batch_succeeded":  indexBatchSucceeded,
 				"retry":                  retryCount,
@@ -2486,12 +2511,29 @@ func (s *knowledgeService) processQuestionGenerationForChunks(ctx context.Contex
 			if sampleQuestion != "" {
 				out["sample_question"] = sampleQuestion
 			}
+			// A run whose persist steps failed on some chunks is NOT a
+			// success: those generated questions were lost, so the span must
+			// lose too (#135, mirroring #129 "an actionable failure must
+			// win"). The Go error stays nil so asynq does not retry the
+			// batch — a retry would re-generate questions for chunks that
+			// already persisted (LLM output is not deterministic, so the
+			// second write would add a second, different set).
+			persistFailed := metadataSetFailed + chunkUpdateFailed
 			if exitStatus != "success" || qErr != nil {
 				msg := exitStatus
 				if qErr != nil {
 					msg = qErr.Error()
 				}
 				s.failPostprocessSubspan(ctx, qSpan, "QUESTION_FAILED", msg, qErr)
+			} else if persistFailed > 0 {
+				msg := fmt.Sprintf("%d generated question set(s) failed to persist (metadata=%d, update=%d)",
+					persistFailed, metadataSetFailed, chunkUpdateFailed)
+				logger.Warnf(ctx, "Question generation (batch): %s", msg)
+				// FailSpan does not persist output, so the stats map rides
+				// in error_detail — a failed span must stay actionable
+				// (processed count, batch size, retry state).
+				detail := fmt.Errorf("%s | stats=%v", msg, out)
+				s.failPostprocessSubspan(ctx, qSpan, "QUESTION_PERSIST_PARTIAL", msg, detail)
 			} else {
 				s.endPostprocessSubspan(ctx, qSpan, out)
 			}
@@ -2690,12 +2732,6 @@ func (s *knowledgeService) processQuestionGenerationForChunks(ctx context.Contex
 			continue
 		}
 		chunk = latestChunk
-		chunksProcessed++
-		generatedQuestionsTotal += len(questions)
-		if sampleQuestion == "" {
-			sampleQuestion = previewText(questions[0], 200)
-		}
-
 		generatedQuestions := make([]types.GeneratedQuestion, len(questions))
 		questionRevision := chunk.ContentRevision
 		for j, question := range questions {
@@ -2709,12 +2745,21 @@ func (s *knowledgeService) processQuestionGenerationForChunks(ctx context.Contex
 			GeneratedQuestions: generatedQuestions, GeneratedQuestionsRevision: chunk.ContentRevision,
 		}
 		if err := chunk.SetDocumentMetadata(meta); err != nil {
+			metadataSetFailed++
 			logger.Warnf(ctx, "Failed to set document metadata for chunk %s: %v", chunk.ID, err)
 			continue
 		}
 		if err := s.chunkRepo.UpdateChunk(ctx, chunk); err != nil {
+			chunkUpdateFailed++
 			logger.Warnf(ctx, "Failed to update chunk %s: %v", chunk.ID, err)
 			continue
+		}
+		// Only a chunk whose questions actually landed counts as processed;
+		// the counters above own the failure signal (#135).
+		chunksProcessed++
+		generatedQuestionsTotal += len(questions)
+		if sampleQuestion == "" {
+			sampleQuestion = previewText(questions[0], 200)
 		}
 		for _, gq := range generatedQuestions {
 			indexInfoList = append(indexInfoList, &types.IndexInfo{
