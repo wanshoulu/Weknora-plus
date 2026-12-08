@@ -106,7 +106,13 @@ func enqueueSummaryRefresh(
 		return err
 	}
 	if kb.SummaryModelID == "" {
-		markFailed()
+		// Unconfigured summary model is a config skip, not a failure (#137):
+		// clear to None instead of writing "failed", which would contradict
+		// the "no enrichment configured" semantics post-process uses and
+		// surface a scary-looking failure the user cannot fix on this row.
+		if repo != nil {
+			_ = repo.UpdateKnowledgeColumn(ctx, knowledge.ID, "summary_status", types.SummaryStatusNone)
+		}
 		return fmt.Errorf("summary model is not configured")
 	}
 	if tracker == nil {

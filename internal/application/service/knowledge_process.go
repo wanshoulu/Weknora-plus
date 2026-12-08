@@ -1702,7 +1702,12 @@ func (s *knowledgeService) ProcessSummaryGeneration(ctx context.Context, t *asyn
 
 	if kb.SummaryModelID == "" {
 		logger.Warn(ctx, "Knowledge base summary model ID is empty, skipping summary generation")
-		_ = s.repo.UpdateKnowledgeColumn(ctx, payload.KnowledgeID, "summary_status", types.SummaryStatusFailed)
+		// Unconfigured summary model is a config skip, not a failure: keep
+		// the row's summary_status consistent with the span's "skipped"
+		// outcome (#137). SummaryStatusNone is what post-process writes for
+		// "no enrichment configured"; "failed" would contradict the span
+		// and frighten users with an error they cannot act on here.
+		_ = s.repo.UpdateKnowledgeColumn(ctx, payload.KnowledgeID, "summary_status", types.SummaryStatusNone)
 		summaryOut["skipped"] = "no_summary_model"
 		return nil
 	}
@@ -1763,10 +1768,13 @@ func (s *knowledgeService) ProcessSummaryGeneration(ctx context.Context, t *asyn
 		logger.Infof(ctx, "No text chunks found for knowledge: %s", payload.KnowledgeID)
 		knowledge.Description = ""
 		knowledge.Profile = nil
-		knowledge.SummaryStatus = types.SummaryStatusFailed
+		// A document without text chunks has nothing to summarize — a skip,
+		// not a failure; keep summary_status aligned with the span's
+		// "no_text_chunks" skip outcome (#137).
+		knowledge.SummaryStatus = types.SummaryStatusNone
 		knowledge.UpdatedAt = time.Now()
 		if err := s.saveSummaryState(ctx, knowledge); err != nil {
-			logger.Warnf(ctx, "Failed to mark summary failed for knowledge without text chunks: %v", err)
+			logger.Warnf(ctx, "Failed to save summary state for knowledge without text chunks: %v", err)
 		}
 		summaryOut["skipped"] = "no_text_chunks"
 		return nil
@@ -3065,7 +3073,10 @@ func (s *knowledgeService) RegenerateKnowledgeSummary(
 	if len(textChunks) == 0 {
 		knowledge.Description = ""
 		knowledge.Profile = nil
-		knowledge.SummaryStatus = types.SummaryStatusFailed
+		// Same as the async path: no text chunks is a skip, not a failure
+		// (#137); errInsufficientSummaryContent keeps its sentinel role for
+		// callers that decide what to tell the user.
+		knowledge.SummaryStatus = types.SummaryStatusNone
 		knowledge.UpdatedAt = time.Now()
 		if updateErr := s.saveSummaryState(ctx, knowledge); updateErr != nil {
 			return knowledge, updateErr

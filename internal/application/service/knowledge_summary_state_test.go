@@ -98,7 +98,9 @@ func TestProcessSummaryGenerationWritesOnlySummaryColumns(t *testing.T) {
 	require.NoError(t, err)
 	assertSummaryColumnsOnly(t, repo.writes)
 	last := repo.writes[len(repo.writes)-1]
-	assert.Equal(t, types.SummaryStatusFailed, last["summary_status"], "no text chunks fails the summary")
+	// #137: no text chunks is a content skip, not a failure — the row gets
+	// "none", matching the span's "no_text_chunks" skip outcome.
+	assert.Equal(t, types.SummaryStatusNone, last["summary_status"], "no text chunks skips the summary")
 }
 
 func TestRegenerateKnowledgeSummaryWritesOnlySummaryColumns(t *testing.T) {
@@ -149,7 +151,9 @@ func TestProcessSummaryGenerationKeepsCancelThatLandedMidRun(t *testing.T) {
 	var row types.Knowledge
 	require.NoError(t, db.Where("id = ?", "k-1").First(&row).Error)
 	assert.Equal(t, types.ParseStatusCancelled, row.ParseStatus)
-	assert.Equal(t, types.SummaryStatusFailed, row.SummaryStatus)
+	// #137: the no-text-chunks branch the cancelled row lands in now writes
+	// "none" (skip), consistent with cancel-time summary closing.
+	assert.Equal(t, types.SummaryStatusNone, row.SummaryStatus)
 }
 
 // A cancel ends the run's summary task with it, so a summary still pending or
