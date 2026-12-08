@@ -2245,7 +2245,12 @@ func (s *knowledgeService) processQuestionGenerationForKnowledge(ctx context.Con
 	})
 
 	// Initialize chat model
-	processOverrides, _ := knowledge.ProcessOverrides()
+	processOverrides, oErr := loadProcessOverrides(ctx, knowledge)
+	if oErr != nil {
+		exitStatus = "overrides_invalid"
+		qErr = oErr
+		return oErr
+	}
 	questionGenCfg := ResolveProcessConfig(kb, processOverrides).QuestionGenerationConfig
 	questionModelID, err := resolveQuestionGenerationModel(ctx, s.modelService, kb, processOverrides)
 	if err != nil {
@@ -2602,7 +2607,12 @@ func (s *knowledgeService) processQuestionGenerationForChunks(ctx context.Contex
 		}
 	}
 
-	processOverrides, _ := knowledge.ProcessOverrides()
+	processOverrides, oErr := loadProcessOverrides(ctx, knowledge)
+	if oErr != nil {
+		exitStatus = "overrides_invalid"
+		qErr = oErr
+		return oErr
+	}
 	questionGenCfg := ResolveProcessConfig(kb, processOverrides).QuestionGenerationConfig
 	questionModelID, err := resolveQuestionGenerationModel(ctx, s.modelService, kb, processOverrides)
 	if err != nil {
@@ -2954,7 +2964,10 @@ func (s *knowledgeService) RegenerateChunkQuestions(
 	if knowledge.KnowledgeBaseID != chunk.KnowledgeBaseID || chunk.TenantID != knowledge.TenantID {
 		return nil, werrors.NewForbiddenError("chunk does not belong to its knowledge document")
 	}
-	overrides, _ := knowledge.ProcessOverrides()
+	overrides, err := loadProcessOverrides(ctx, knowledge)
+	if err != nil {
+		return nil, err
+	}
 	questionModelID, err := resolveQuestionGenerationModel(ctx, s.modelService, kb, overrides)
 	if err != nil {
 		return nil, err
@@ -3216,6 +3229,7 @@ func (s *knowledgeService) reparseKnowledge(
 	// dialog), validate them against this knowledge's file type, then persist
 	// to metadata so both this call's enqueue and the worker re-read the same
 	// config. nil keeps whatever was stored at upload time.
+	var oErr error
 	if processOverrides != nil {
 		if err := ValidateProcessOverrides(ctx, kb, processOverrides, reparseFileTypes(existing)); err != nil {
 			return nil, err
@@ -3230,7 +3244,13 @@ func (s *knowledgeService) reparseKnowledge(
 		}
 	}
 
-	processOverrides, _ = existing.ProcessOverrides()
+	processOverrides, oErr = loadProcessOverrides(ctx, existing)
+	if oErr != nil {
+		// Corrupt overrides can only be fixed by the user (re-upload or a
+		// reparse confirm that supplies fresh overrides), so surface 400
+		// instead of a retriable-looking 500 (#136).
+		return nil, werrors.NewBadRequestError(oErr.Error())
+	}
 	reparseEff := ResolveProcessConfig(kb, processOverrides)
 
 	var manualContent string
@@ -4192,7 +4212,16 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 		return fmt.Errorf("invalid processing scope: %v: %w", err, asynq.SkipRetry)
 	}
 
-	processOverrides, _ := knowledge.ProcessOverrides()
+	processOverrides, err := loadProcessOverrides(ctx, knowledge)
+	if err != nil {
+		logger.GetLogger(ctx).WithField("knowledge_id", knowledge.ID).
+			Errorf("processDocument invalid process_overrides metadata")
+		knowledge.ParseStatus = types.ParseStatusFailed
+		knowledge.ErrorMessage = "Document processing configuration is corrupted and could not be read. Please re-upload or reparse the document."
+		knowledge.UpdatedAt = time.Now()
+		s.repo.UpdateKnowledge(ctx, knowledge)
+		return nil
+	}
 	eff := ResolveProcessConfig(kb, processOverrides)
 
 	// Re-check abort status right before flipping to "processing" — closes
@@ -4668,7 +4697,17 @@ func (s *knowledgeService) convert(
 	fileType := payload.FileType
 	tenantOverrides := s.getParserEngineOverridesFromContext(ctx)
 	var uploadOverrides map[string]string
-	if processOverrides, err := knowledge.ProcessOverrides(); err == nil && processOverrides != nil {
+	processOverrides, oErr := loadProcessOverrides(ctx, knowledge)
+	if oErr != nil {
+		knowledge.ParseStatus = types.ParseStatusFailed
+		knowledge.ErrorMessage = "Document processing configuration is corrupted and could not be read. Please re-upload or reparse the document."
+		knowledge.UpdatedAt = time.Now()
+		s.repo.UpdateKnowledge(ctx, knowledge)
+		s.failStage(ctx, knowledge.ID, types.StageDocReader,
+			werrors.ErrCodeUnknown, knowledge.ErrorMessage, oErr)
+		return nil, nil
+	}
+	if processOverrides != nil {
 		uploadOverrides = processOverrides.ParserEngineOverrides
 	}
 	mergedOverrides := MergeParserEngineOverrides(tenantOverrides, uploadOverrides)
@@ -4899,8 +4938,12 @@ func (s *knowledgeService) preflightReparseEngine(
 		return nil // nothing will be parsed; reparse handles this case itself
 	}
 
+	po, err := loadProcessOverrides(ctx, knowledge)
+	if err != nil {
+		return err
+	}
 	var uploadOverrides map[string]string
-	if po, err := knowledge.ProcessOverrides(); err == nil && po != nil {
+	if po != nil {
 		uploadOverrides = po.ParserEngineOverrides
 	}
 	overrides := MergeParserEngineOverrides(s.getParserEngineOverridesFromContext(ctx), uploadOverrides)
@@ -4974,7 +5017,10 @@ func (s *knowledgeService) enqueueImageMultimodalTasks(
 	// action policy and the pipeline switch travel with each task so the worker
 	// needs no second config lookup, and so a task keeps the policy it was
 	// enqueued with even if the knowledge base is reconfigured meanwhile.
-	overrides, _ := knowledge.ProcessOverrides()
+	overrides, err := loadProcessOverrides(ctx, knowledge)
+	if err != nil {
+		return err
+	}
 	eff := ResolveProcessConfig(kb, overrides)
 
 	// Mixed PDFs contain both page renders and native figures. Older parsers

@@ -1431,7 +1431,17 @@ func (s *knowledgeService) triggerManualProcessing(ctx context.Context,
 	// chunking preview endpoint.
 	clean = chunker.NormalizeLineEndings(clean)
 
-	processOverrides, _ := knowledge.ProcessOverrides()
+	processOverrides, err := loadProcessOverrides(ctx, knowledge)
+	if err != nil {
+		if uerr := s.repo.UpdateKnowledgeColumns(ctx, knowledge.ID, map[string]interface{}{
+			"parse_status":  types.ParseStatusFailed,
+			"error_message": "Document processing configuration is corrupted and could not be read. Please re-create the document.",
+			"updated_at":    time.Now(),
+		}); uerr != nil {
+			return fmt.Errorf("mark manual knowledge %s failed for invalid overrides: %w", knowledge.ID, uerr)
+		}
+		return nil
+	}
 	eff := ResolveProcessConfig(kb, processOverrides)
 
 	// Normalize inline HTML tables before chunking, for the same reason as the

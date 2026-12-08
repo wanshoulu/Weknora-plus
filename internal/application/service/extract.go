@@ -324,7 +324,12 @@ func (s *ChunkExtractService) Handle(ctx context.Context, t *asynq.Task) error {
 	}
 	if knowledgeID != "" && s.knowledgeRepo != nil {
 		if k, kerr := s.knowledgeRepo.GetKnowledgeByIDOnly(ctx, knowledgeID); kerr == nil && k != nil {
-			processOverrides, _ = k.ProcessOverrides()
+			po, poErr := loadProcessOverrides(ctx, k)
+			if poErr != nil {
+				handleErr = poErr
+				return poErr
+			}
+			processOverrides = po
 		}
 	}
 	extractCfg := ResolveProcessConfig(kb, processOverrides).ExtractConfig
@@ -692,7 +697,11 @@ func (s *DataTableSummaryService) processTableData(ctx context.Context, resource
 	if resources.knowledgeBase != nil {
 		var processOverrides *types.KnowledgeProcessOverrides
 		if resources.knowledge != nil {
-			processOverrides, _ = resources.knowledge.ProcessOverrides()
+			po, poErr := loadProcessOverrides(ctx, resources.knowledge)
+			if poErr != nil {
+				return nil, poErr
+			}
+			processOverrides = po
 		}
 		customInstructions = ResolveProcessConfig(resources.knowledgeBase, processOverrides).ChunkingConfig.TableMetadataInstructions
 	}

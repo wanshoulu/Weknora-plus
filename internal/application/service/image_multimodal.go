@@ -938,7 +938,11 @@ func (s *ImageMultimodalService) resolveVLM(ctx context.Context, kbID, knowledge
 	var processOverrides *types.KnowledgeProcessOverrides
 	if knowledgeID != "" && s.knowledgeRepo != nil {
 		if k, kerr := s.knowledgeRepo.GetKnowledgeByIDOnly(ctx, knowledgeID); kerr == nil && k != nil {
-			processOverrides, _ = k.ProcessOverrides()
+			po, poErr := loadProcessOverrides(ctx, k)
+			if poErr != nil {
+				return nil, types.VLMConfig{}, poErr
+			}
+			processOverrides = po
 		}
 	}
 	vlmCfg := ResolveProcessConfig(kb, processOverrides).VLMConfig

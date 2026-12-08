@@ -167,7 +167,23 @@ func (s *KnowledgePostProcessService) Handle(ctx context.Context, task *asynq.Ta
 		return nil
 	}
 
-	processOverrides, _ := knowledge.ProcessOverrides()
+	processOverrides, err := loadProcessOverrides(ctx, knowledge)
+	if err != nil {
+		// Terminal: metadata corruption will not heal by retrying. Fail the
+		// postprocess span so the run is visible, mark the row failed, and
+		// skip retries (mirrors the chunk-binding SkipRetry below; leaving
+		// the row processing would strand it forever).
+		s.tracker().FailSpan(ctx, postSpan, "OVERRIDES_INVALID", err.Error(), err)
+		if uerr := s.knowledgeRepo.UpdateKnowledgeColumns(ctx, payload.KnowledgeID, map[string]interface{}{
+			"parse_status":  types.ParseStatusFailed,
+			"error_message": err.Error(),
+			"updated_at":    time.Now(),
+		}); uerr != nil {
+			logger.Errorf(ctx, "[KnowledgePostProcess] failed to mark knowledge %s failed: %v",
+				payload.KnowledgeID, uerr)
+		}
+		return fmt.Errorf("postprocess overrides invalid for %s: %w", payload.KnowledgeID, asynq.SkipRetry)
+	}
 	eff := ResolveProcessConfig(kb, processOverrides)
 
 	// 2. Fetch all text-like chunks. ListChunksByKnowledgeID is text-only by

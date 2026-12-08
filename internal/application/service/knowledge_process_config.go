@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -34,6 +35,29 @@ func applyParserRuleOverrides(
 
 func normalizeParserFileType(fileType string) string {
 	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(fileType)), ".")
+}
+
+// loadProcessOverrides reads per-document process config overrides and
+// fails closed: when the stored metadata cannot be parsed (rows written by
+// an older schema, manual SQL, or a shape change in KnowledgeProcessOverrides),
+// the per-document policy is unusable, so callers must NOT silently fall
+// back to the knowledge base defaults — that would drop the user's
+// overrides while the pipeline reports success (#136). Returns (nil, nil)
+// when no overrides are stored, which is the normal path.
+func loadProcessOverrides(
+	ctx context.Context, k *types.Knowledge,
+) (*types.KnowledgeProcessOverrides, error) {
+	if k == nil {
+		return nil, nil
+	}
+	overrides, err := k.ProcessOverrides()
+	if err != nil {
+		logger.Errorf(ctx,
+			"invalid process_overrides metadata for knowledge %s, failing closed: %v",
+			k.ID, err)
+		return nil, fmt.Errorf("parse process_overrides metadata for knowledge %s: %w", k.ID, err)
+	}
+	return overrides, nil
 }
 
 // ResolveProcessConfig merges KB defaults with per-upload overrides for the parse pipeline.
