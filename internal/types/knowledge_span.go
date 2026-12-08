@@ -115,3 +115,23 @@ type SpanTreeNode struct {
 	KnowledgeProcessingSpan
 	Children []*SpanTreeNode `json:"children,omitempty"`
 }
+
+// GraphExtractAggregate is the per-document summary of the latest attempt's
+// graph-extraction subspans (postprocess.graph.chunk%). It exists so the
+// native entity-graph browse view can tell an empty canvas that never ran from
+// one that terminally failed — the single signal the finalize path drops on
+// the floor. Derived from spans at read time; never stored.
+type GraphExtractAggregate struct {
+	// Attempt is the latest attempt that has graph-extraction spans.
+	Attempt int
+	// Failed counts spans that errored in that attempt.
+	Failed int
+	// Done counts spans that finished without error (including intentional
+	// skips, which the extractor records as done with output.skipped set).
+	Done int
+	// InFlight counts pending/running spans — the extraction is still going.
+	InFlight int
+	// ErrorCode / ErrorMessage carry one representative failure for display.
+	ErrorCode    string
+	ErrorMessage string
+}

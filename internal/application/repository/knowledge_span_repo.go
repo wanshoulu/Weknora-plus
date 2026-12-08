@@ -56,6 +56,11 @@ type KnowledgeSpanRepository interface {
 	// PostprocessProgress counts done vs total batch spans per knowledge for the
 	// latest attempt, so the doc list can render a finalizing progress bar.
 	PostprocessProgress(ctx context.Context, knowledgeIDs []string) (map[string]types.PostprocessBatchProgress, error)
+	// GraphExtractStatus summarizes the latest attempt's graph-extraction
+	// subspans (postprocess.graph.chunk%) per knowledge, so the native entity
+	// graph can distinguish "never extracted" from "extraction failed" on an
+	// empty canvas. Knowledge with no graph-extraction span is absent.
+	GraphExtractStatus(ctx context.Context, knowledgeIDs []string) (map[string]types.GraphExtractAggregate, error)
 }
 
 type knowledgeSpanRepository struct {
@@ -336,6 +341,7 @@ func (r *knowledgeSpanRepository) LastActivity(
 	}
 	return out, nil
 }
+
 // PostprocessProgress counts done vs total postprocess batch spans for the
 // latest attempt of each knowledge. Total covers the question fan-out batches
 // (postprocess.question.batch[N]); a zero total means no batched work ran yet
@@ -383,6 +389,105 @@ func (r *knowledgeSpanRepository) PostprocessProgress(
 	return out, nil
 }
 
+// GraphExtractStatus summarizes, per knowledge, the graph-extraction subspans
+// of its latest attempt (name LIKE 'postprocess.graph.chunk%'). Those subspans
+// are the only durable record of whether native extraction succeeded, failed or
+// is still running: the finalize path that releases the worker slot does not
+// persist any user-visible failure signal, so without this an extraction that
+// terminally failed looks exactly like one that never started.
+//
+// A knowledge that produced no graph-extraction span at all (graph enrichment
+// disabled, no chunk reached the post-process stage) is absent from the map.
+func (r *knowledgeSpanRepository) GraphExtractStatus(
+	ctx context.Context, knowledgeIDs []string,
+) (map[string]types.GraphExtractAggregate, error) {
+	out := make(map[string]types.GraphExtractAggregate, len(knowledgeIDs))
+	if len(knowledgeIDs) == 0 {
+		return out, nil
+	}
+	// Count terminal vs in-flight statuses per (knowledge, attempt). Cancelled
+	// spans count as in-flight here: a cancelled attempt is superseded by a
+	// newer one, and only the latest attempt is reported below.
+	var rows []struct {
+		KnowledgeID string `gorm:"column:knowledge_id"`
+		Attempt     int    `gorm:"column:attempt"`
+		Failed      int    `gorm:"column:failed"`
+		Done        int    `gorm:"column:done"`
+		InFlight    int    `gorm:"column:in_flight"`
+	}
+	if err := r.db.WithContext(ctx).
+		Model(&types.KnowledgeProcessingSpan{}).
+		Select("knowledge_id, attempt, "+
+			"SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS failed, "+
+			"SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS done, "+
+			"SUM(CASE WHEN status IN (?) THEN 1 ELSE 0 END) AS in_flight",
+			types.SpanStatusFailed, types.SpanStatusDone,
+			[]string{types.SpanStatusPending, types.SpanStatusRunning, types.SpanStatusCancelled}).
+		Where("knowledge_id IN ? AND name LIKE ?", knowledgeIDs, "postprocess.graph.chunk%").
+		Group("knowledge_id, attempt").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	// Keep only each knowledge's latest attempt: older attempts were superseded
+	// by a reparse and would otherwise report stale failures.
+	latest := make(map[string]int, len(knowledgeIDs))
+	for _, row := range rows {
+		if row.Attempt > latest[row.KnowledgeID] {
+			latest[row.KnowledgeID] = row.Attempt
+		}
+	}
+	for _, row := range rows {
+		if row.Attempt != latest[row.KnowledgeID] {
+			continue
+		}
+		out[row.KnowledgeID] = types.GraphExtractAggregate{
+			Attempt:  row.Attempt,
+			Failed:   row.Failed,
+			Done:     row.Done,
+			InFlight: row.InFlight,
+		}
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	// Fetch one representative error per failed knowledge on its latest attempt.
+	// A single query, ordered so the most recent failure wins, then first-match
+	// per knowledge. Error text is bounded downstream by the caller.
+	ids := make([]string, 0, len(out))
+	for id, agg := range out {
+		if agg.Failed > 0 {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 {
+		var errs []struct {
+			KnowledgeID  string `gorm:"column:knowledge_id"`
+			Attempt      int    `gorm:"column:attempt"`
+			ErrorCode    string `gorm:"column:error_code"`
+			ErrorMessage string `gorm:"column:error_message"`
+		}
+		if err := r.db.WithContext(ctx).
+			Model(&types.KnowledgeProcessingSpan{}).
+			Select("knowledge_id, attempt, error_code, error_message").
+			Where("knowledge_id IN ? AND name LIKE ? AND status = ?", ids, "postprocess.graph.chunk%", types.SpanStatusFailed).
+			Order("id DESC").
+			Scan(&errs).Error; err == nil {
+			seen := make(map[string]bool, len(ids))
+			for _, e := range errs {
+				agg, ok := out[e.KnowledgeID]
+				// Only accept an error row from the latest attempt we're reporting.
+				if !ok || seen[e.KnowledgeID] || e.Attempt != agg.Attempt {
+					continue
+				}
+				agg.ErrorCode = e.ErrorCode
+				agg.ErrorMessage = e.ErrorMessage
+				out[e.KnowledgeID] = agg
+				seen[e.KnowledgeID] = true
+			}
+		}
+	}
+	return out, nil
+}
 
 // ParseAggregateTime parses a timestamp read back through an SQL aggregate,
 // in the formats Postgres and SQLite emit.

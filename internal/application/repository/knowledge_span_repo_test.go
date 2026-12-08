@@ -305,3 +305,79 @@ func TestKnowledgeSpanRepo_LastActivity(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, empty)
 }
+
+// TestKnowledgeSpanRepo_GraphExtractStatus covers the #129 signal that makes a
+// terminally-failed graph extraction visible on an otherwise-empty canvas. The
+// three properties that matter:
+//   - only graph-extraction subspans count (postprocess.graph.chunk%), and only
+//     the latest attempt is reported (a reparse must not resurface old failures);
+//   - failed / done / in-flight are counted separately so the caller can tell
+//     "still running" from "all failed" from "ran clean but produced nothing";
+//   - one representative error is attached for the failed knowledge so the UI
+//     can show *why*, and knowledge without any graph span is absent.
+func TestKnowledgeSpanRepo_GraphExtractStatus(t *testing.T) {
+	repo, _ := setupSpanTestRepo(t)
+	ctx := context.Background()
+	now := time.Now()
+
+	// k-failed: attempt 1 had 2 failed chunks; attempt 2 (a reparse) recovered
+	// with 1 done. Only attempt 2 must be reported, so the KB looks healthy.
+	for _, r := range []*types.KnowledgeProcessingSpan{
+		{KnowledgeID: "k-failed", Attempt: 1, SpanID: "g1-0", Name: "postprocess.graph.chunk[0]", Kind: types.SpanKindSubSpan, Status: types.SpanStatusFailed, ErrorCode: "GRAPH_EXTRACT_FAILED", ErrorMessage: "model ID cannot be empty", StartedAt: &now},
+		{KnowledgeID: "k-failed", Attempt: 1, SpanID: "g1-1", Name: "postprocess.graph.chunk[1]", Kind: types.SpanKindSubSpan, Status: types.SpanStatusFailed, ErrorCode: "GRAPH_EXTRACT_FAILED", ErrorMessage: "model ID cannot be empty", StartedAt: &now},
+		{KnowledgeID: "k-failed", Attempt: 2, SpanID: "g2-0", Name: "postprocess.graph.chunk[0]", Kind: types.SpanKindSubSpan, Status: types.SpanStatusDone, StartedAt: &now},
+	} {
+		require.NoError(t, repo.Upsert(ctx, r))
+	}
+
+	// k-allfailed: every chunk failed on its latest (only) attempt.
+	for i, msg := range []string{"model ID cannot be empty", "context deadline exceeded"} {
+		require.NoError(t, repo.Upsert(ctx, &types.KnowledgeProcessingSpan{
+			KnowledgeID: "k-allfailed", Attempt: 1, SpanID: fmt.Sprintf("g-%d", i),
+			Name: fmt.Sprintf("postprocess.graph.chunk[%d]", i), Kind: types.SpanKindSubSpan,
+			Status: types.SpanStatusFailed, ErrorCode: "GRAPH_EXTRACT_FAILED", ErrorMessage: msg, StartedAt: &now,
+		}))
+	}
+
+	// k-running: one chunk still in flight.
+	require.NoError(t, repo.Upsert(ctx, &types.KnowledgeProcessingSpan{
+		KnowledgeID: "k-running", Attempt: 1, SpanID: "g-run", Name: "postprocess.graph.chunk[0]",
+		Kind: types.SpanKindSubSpan, Status: types.SpanStatusRunning, StartedAt: &now,
+	}))
+
+	// k-other: a non-graph postprocess span must NOT be picked up.
+	require.NoError(t, repo.Upsert(ctx, &types.KnowledgeProcessingSpan{
+		KnowledgeID: "k-other", Attempt: 1, SpanID: "q-0", Name: "postprocess.question.batch[0]",
+		Kind: types.SpanKindSubSpan, Status: types.SpanStatusFailed, ErrorCode: "Q_FAILED", ErrorMessage: "boom", StartedAt: &now,
+	}))
+
+	got, err := repo.GraphExtractStatus(ctx, []string{"k-failed", "k-allfailed", "k-running", "k-other", "k-absent"})
+	require.NoError(t, err)
+
+	// k-failed recovered on attempt 2 → reported as attempt 2 with 0 failed.
+	require.Contains(t, got, "k-failed")
+	assert.Equal(t, 2, got["k-failed"].Attempt, "only the latest attempt counts")
+	assert.Equal(t, 0, got["k-failed"].Failed, "stale attempt-1 failures must not resurface")
+	assert.Equal(t, 1, got["k-failed"].Done)
+
+	// k-allfailed → 2 failed, error attached, nothing in flight.
+	require.Contains(t, got, "k-allfailed")
+	assert.Equal(t, 2, got["k-allfailed"].Failed)
+	assert.Equal(t, 0, got["k-allfailed"].InFlight)
+	assert.Equal(t, "GRAPH_EXTRACT_FAILED", got["k-allfailed"].ErrorCode)
+	assert.NotEmpty(t, got["k-allfailed"].ErrorMessage, "a representative error must be attached for display")
+
+	// k-running → in-flight, not failed.
+	require.Contains(t, got, "k-running")
+	assert.Equal(t, 1, got["k-running"].InFlight)
+	assert.Equal(t, 0, got["k-running"].Failed)
+
+	// Non-graph spans and absent knowledge are not reported.
+	assert.NotContains(t, got, "k-other", "only postprocess.graph.chunk%% spans count")
+	assert.NotContains(t, got, "k-absent")
+
+	// Empty input is a no-op.
+	empty, err := repo.GraphExtractStatus(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+}

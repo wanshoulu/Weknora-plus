@@ -28,6 +28,13 @@
       <t-tag v-if="graph?.truncated" size="small" theme="warning" variant="light">
         {{ t('knowledgeEditor.entityGraph.truncatedTip', { n: maxNodes }) }}
       </t-tag>
+      <!-- 图非空但有文档抽取失败：静默残缺最危险，必须显式警示 -->
+      <t-tooltip v-if="showPartialWarning" :content="partialWarningTip">
+        <t-tag size="small" theme="danger" variant="light" class="entity-graph__partial-tag">
+          <template #icon><t-icon name="error-circle" /></template>
+          {{ t('knowledgeEditor.entityGraph.partialFailed', { n: graph?.build_failed_docs ?? 0 }) }}
+        </t-tag>
+      </t-tooltip>
     </div>
 
     <!-- 类型筛选（按实体首个属性分色分组） -->
@@ -86,7 +93,7 @@
         </g>
       </svg>
 
-      <!-- 加载中 / 出错 / 空态 -->
+      <!-- 加载中 / 出错 / 空态（按派生构建状态分流，区分「没跑过 / 跑着呢 / 跑失败了」） -->
       <div v-if="loading" class="entity-graph__mask">
         <t-loading show :text="t('knowledgeEditor.entityGraph.loading')" />
       </div>
@@ -97,6 +104,58 @@
           <template #icon><t-icon name="refresh" /></template>
           {{ t('knowledgeEditor.entityGraph.retry') }}
         </t-button>
+      </div>
+      <div
+        v-else-if="(!graph || !graph.nodes.length) && buildStatus === 'failed'"
+        class="entity-graph__mask entity-graph__mask--error"
+      >
+        <t-icon name="error-circle" size="36px" />
+        <p class="entity-graph__mask-title">{{ t('knowledgeEditor.entityGraph.failedTitle') }}</p>
+        <p class="entity-graph__mask-text">{{ t('knowledgeEditor.entityGraph.failedDesc') }}</p>
+        <p v-if="graph?.build_reason" class="entity-graph__mask-reason">{{ graph.build_reason }}</p>
+        <div v-if="failedDocs.length" class="entity-graph__failed-list">
+          <div v-for="f in failedDocs" :key="f.knowledge_id" class="entity-graph__failed-item">
+            <div class="entity-graph__failed-main">
+              <span class="entity-graph__failed-title" :title="f.title">{{ f.title || f.knowledge_id }}</span>
+              <span v-if="f.reason" class="entity-graph__failed-reason" :title="f.reason">{{ f.reason }}</span>
+            </div>
+            <t-button
+              size="small"
+              variant="outline"
+              :loading="reparseIds.has(f.knowledge_id)"
+              @click="reparseDoc(f.knowledge_id)"
+            >
+              {{ t('knowledgeEditor.entityGraph.reparseDoc') }}
+            </t-button>
+          </div>
+          <p v-if="moreFailedCount > 0" class="entity-graph__failed-more">
+            {{ t('knowledgeEditor.entityGraph.failedMore', { n: moreFailedCount }) }}
+          </p>
+        </div>
+        <t-button size="small" variant="outline" @click="load">
+          <template #icon><t-icon name="refresh" /></template>
+          {{ t('knowledgeEditor.entityGraph.retry') }}
+        </t-button>
+      </div>
+      <div
+        v-else-if="(!graph || !graph.nodes.length) && buildStatus === 'running'"
+        class="entity-graph__mask"
+      >
+        <t-loading show size="28px" />
+        <p class="entity-graph__mask-title">{{ t('knowledgeEditor.entityGraph.runningTitle') }}</p>
+        <p class="entity-graph__mask-text">{{ t('knowledgeEditor.entityGraph.runningDesc') }}</p>
+        <t-button size="small" variant="outline" @click="load">
+          <template #icon><t-icon name="refresh" /></template>
+          {{ t('knowledgeEditor.entityGraph.retry') }}
+        </t-button>
+      </div>
+      <div
+        v-else-if="(!graph || !graph.nodes.length) && buildStatus === 'empty'"
+        class="entity-graph__mask"
+      >
+        <t-icon name="chart-bubble" size="36px" />
+        <p class="entity-graph__mask-title">{{ t('knowledgeEditor.entityGraph.emptyTitle') }}</p>
+        <p class="entity-graph__mask-text">{{ t('knowledgeEditor.entityGraph.emptyExtractedDesc') }}</p>
       </div>
       <div v-else-if="!graph || !graph.nodes.length" class="entity-graph__mask">
         <t-icon name="chart-bubble" size="36px" />
@@ -152,8 +211,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { MessagePlugin } from 'tdesign-vue-next'
 import {
   getKbEntityGraph,
+  reparseKnowledge,
+  type EntityGraphBuildStatus,
+  type EntityGraphBuildFailure,
   type EntityGraphNode,
   type EntityGraphResult,
 } from '@/api/knowledge-base'
@@ -178,6 +241,28 @@ const hiddenCats = ref<Set<string>>(new Set())
 const view = reactive({ x: 0, y: 0, k: 1 })
 const canvasEl = ref<HTMLElement | null>(null)
 const svgEl = ref<SVGSVGElement | null>(null)
+// 正在重新解析的文档 ID（按钮 loading 态）
+const reparseIds = ref<Set<string>>(new Set())
+
+// 派生构建状态：旧后端不返回该字段时退回 'none'（通用空态文案，与旧行为一致）
+const buildStatus = computed<EntityGraphBuildStatus>(
+  () => graph.value?.build_status ?? 'none',
+)
+const failedDocs = computed<EntityGraphBuildFailure[]>(
+  () => graph.value?.build_failures ?? [],
+)
+const moreFailedCount = computed(() => {
+  const total = graph.value?.build_failed_docs ?? 0
+  return Math.max(0, total - failedDocs.value.length)
+})
+// 图非空但有文档抽取失败：残缺图谱比空图谱更隐蔽，必须显式警示
+const showPartialWarning = computed(
+  () => !!graph.value?.nodes.length && (graph.value?.build_failed_docs ?? 0) > 0,
+)
+const partialWarningTip = computed(() => {
+  const names = failedDocs.value.map((f) => f.title || f.knowledge_id).slice(0, 3)
+  return t('knowledgeEditor.entityGraph.partialFailedTip', { docs: names.join('、') })
+})
 
 const categoryOf = (n: EntityGraphNode) =>
   n.attributes?.length ? n.attributes[0] : t('knowledgeEditor.entityGraph.uncategorized')
@@ -384,6 +469,23 @@ const load = async () => {
   }
 }
 
+// 重新解析单个失败文档：让「抽取失败」有就地补救入口，而不是让用户去文档列表里猜。
+// 后端 reparse 会重跑整条解析管线（含图谱抽取）；提交成功后立即刷新本视图，
+// 让构建状态转为 running。只读用户会被后端 403，错误消息直接透出。
+const reparseDoc = async (knowledgeId: string) => {
+  if (reparseIds.value.has(knowledgeId)) return
+  reparseIds.value.add(knowledgeId)
+  try {
+    await reparseKnowledge(knowledgeId)
+    MessagePlugin.success(t('knowledgeEditor.entityGraph.reparseSubmitted'))
+    await load()
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || t('knowledgeEditor.entityGraph.reparseFailed'))
+  } finally {
+    reparseIds.value.delete(knowledgeId)
+  }
+}
+
 watch(() => props.knowledgeBaseId, () => {
   hiddenCats.value = new Set()
   selectedName.value = null
@@ -391,12 +493,36 @@ watch(() => props.knowledgeBaseId, () => {
 })
 watch(visibleNodes, () => fit())
 
+// 构建进行中时每 10s 轮询一次，抽取跑完（状态离开 running）自动停止；
+// 组件卸载时清理，避免离开标签页后请求泄漏。
+let pollTimer: ReturnType<typeof setInterval> | null = null
+const stopPolling = () => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+watch(buildStatus, (status) => {
+  if (status === 'running' && !pollTimer) {
+    pollTimer = setInterval(() => {
+      if (buildStatus.value !== 'running') {
+        stopPolling()
+        return
+      }
+      load()
+    }, 10000)
+  } else if (status !== 'running') {
+    stopPolling()
+  }
+}, { immediate: true })
+
 onMounted(() => {
   svgEl.value?.addEventListener('wheel', onWheel, { passive: false })
   load()
 })
 onBeforeUnmount(() => {
   svgEl.value?.removeEventListener('wheel', onWheel)
+  stopPolling()
 })
 </script>
 
@@ -573,6 +699,79 @@ onBeforeUnmount(() => {
   font-size: 13px;
   max-width: 420px;
   text-align: center;
+}
+
+// 代表性失败原因：等宽 + 可横向滚动，便于用户把原文贴给管理员定位
+.entity-graph__mask-reason {
+  margin: 0;
+  max-width: 520px;
+  padding: 6px 10px;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--td-error-color);
+  background: var(--td-error-color-1);
+  border-radius: var(--td-radius-default);
+  word-break: break-all;
+  max-height: 96px;
+  overflow-y: auto;
+}
+
+// 失败文档清单：空态里的可行动列表，每行一份文档 + 就地重新解析入口
+.entity-graph__failed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(560px, calc(100% - 48px));
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.entity-graph__failed-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--td-bg-color-secondarycontainer);
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--td-radius-medium);
+}
+
+.entity-graph__failed-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+
+.entity-graph__failed-title {
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-graph__failed-reason {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-graph__failed-more {
+  margin: 0;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  text-align: center;
+}
+
+.entity-graph__partial-tag {
+  cursor: help;
 }
 
 .entity-graph__detail {

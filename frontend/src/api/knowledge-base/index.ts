@@ -509,12 +509,38 @@ export interface EntityGraphRelation {
   type: string;
 }
 
+/**
+ * 原生实体图构建状态（服务端按解析状态 + 抽取 span 派生，不落库）：
+ * - none: 尚无任何文档跑过图谱抽取（未上传/未解析/抽取未启用）
+ * - running: 解析或抽取仍在进行中
+ * - failed: 全部抽取终局失败且图为空
+ * - empty: 抽取正常跑完但没产出实体（或被配置跳过）
+ * - ready: 有节点可浏览（可能仍带部分文档失败，见 build_failed_docs）
+ * 旧后端不返回该字段（undefined），前端退回通用空态文案。
+ */
+export type EntityGraphBuildStatus = 'none' | 'running' | 'failed' | 'empty' | 'ready';
+
+/** 一份图谱抽取终局失败的文档（供空态/警示条列出可行动项）。 */
+export interface EntityGraphBuildFailure {
+  knowledge_id: string;
+  title: string;
+  error_code?: string;
+  reason?: string;
+  failed_chunks: number;
+}
+
 /** GET /api/v1/knowledge-bases/{id}/entity-graph 返回结构。 */
 export interface EntityGraphResult {
   knowledge_base_id: string;
   nodes: EntityGraphNode[];
   relations: EntityGraphRelation[];
   truncated: boolean;
+  build_status?: EntityGraphBuildStatus;
+  /** build_status=failed 时的代表性失败原因（已截断）。 */
+  build_reason?: string;
+  /** 终局失败的文档总数（build_failures 最多列 10 份）。 */
+  build_failed_docs?: number;
+  build_failures?: EntityGraphBuildFailure[];
 }
 
 /** 获取 native 模式知识库的实体图（最多 limit 个节点，默认/上限 300）。 */

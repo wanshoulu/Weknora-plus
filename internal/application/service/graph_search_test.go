@@ -10,8 +10,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,6 +23,9 @@ type graphSearchStoreStub struct {
 	calls      int
 	namespace  types.NameSpace
 	query      string
+	// graphData is what ListGraph returns (the native entity-graph browse
+	// source). nil by default, so Search-only tests keep an empty graph.
+	graphData *types.GraphData
 }
 
 func (s *graphSearchStoreStub) SearchGraph(
@@ -31,13 +36,13 @@ func (s *graphSearchStoreStub) SearchGraph(
 	return s.candidates, s.err
 }
 
-// ListGraph satisfies interfaces.GraphSearchRepository. These tests exercise
-// SearchGraph only; ListGraph is inert here so the stub still implements the
-// full interface (which grew ListGraph after these tests were written).
+// ListGraph returns the configured browse graph (nil unless a test set it), so
+// the native entity-graph path can be exercised against a populated or empty
+// graph without touching a real store.
 func (s *graphSearchStoreStub) ListGraph(
 	context.Context, types.NameSpace, int,
 ) (*types.GraphData, error) {
-	return nil, nil
+	return s.graphData, nil
 }
 
 type graphSearchEvidenceStub struct {
@@ -112,7 +117,7 @@ func TestGraphSearchPublicIdentitiesDirectionAndProvenance(t *testing.T) {
 	evidence := &graphSearchEvidenceStub{rows: []types.GraphSearchSourceChunk{
 		graphSearchTestSource("c1", "doc1"), graphSearchTestSource("c2", "doc2"),
 	}}
-	svc := NewGraphSearchService(store, evidence)
+	svc := NewGraphSearchService(store, evidence, nil, nil)
 	result, err := svc.Search(graphSearchTestContext(kb), kb, types.GraphSearchRequest{Query: " Acme "})
 	require.NoError(t, err)
 	require.Len(t, result.Entities, 4)
@@ -166,7 +171,7 @@ func TestGraphSearchRequiresEverySourceInExactDocument(t *testing.T) {
 				},
 				Relation: []*types.GraphRelation{{SourceID: "n", TargetID: "n", Type: "SECRET"}},
 			}}}
-			result, err := NewGraphSearchService(store, &graphSearchEvidenceStub{rows: rows}).
+			result, err := NewGraphSearchService(store, &graphSearchEvidenceStub{rows: rows}, nil, nil).
 				Search(graphSearchTestContext(kb), kb, types.GraphSearchRequest{Query: "Secret"})
 			require.NoError(t, err)
 			require.Empty(t, result.Entities)
@@ -191,7 +196,7 @@ func TestGraphSearchAdmissionAndFailures(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			store, evidence := &graphSearchStoreStub{}, &graphSearchEvidenceStub{}
-			result, err := NewGraphSearchService(store, evidence).Search(ctx, kb,
+			result, err := NewGraphSearchService(store, evidence, nil, nil).Search(ctx, kb,
 				types.GraphSearchRequest{Query: "Acme"})
 			require.Nil(t, result)
 			var appErr *apperrors.AppError
@@ -207,7 +212,7 @@ func TestGraphSearchAdmissionAndFailures(t *testing.T) {
 			disabled.ExtractConfig = &types.ExtractConfig{Enabled: false}
 		}
 		store := &graphSearchStoreStub{}
-		_, err := NewGraphSearchService(store, &graphSearchEvidenceStub{}).
+		_, err := NewGraphSearchService(store, &graphSearchEvidenceStub{}, nil, nil).
 			Search(graphSearchTestContext(&disabled), &disabled, types.GraphSearchRequest{Query: "Acme"})
 		var appErr *apperrors.AppError
 		require.ErrorAs(t, err, &appErr)
@@ -216,7 +221,7 @@ func TestGraphSearchAdmissionAndFailures(t *testing.T) {
 	}
 	for _, storeErr := range []error{nil, errors.New("backend password must not be returned")} {
 		store := &graphSearchStoreStub{err: storeErr}
-		_, err := NewGraphSearchService(store, &graphSearchEvidenceStub{}).
+		_, err := NewGraphSearchService(store, &graphSearchEvidenceStub{}, nil, nil).
 			Search(graphSearchTestContext(kb), kb, types.GraphSearchRequest{Query: "Acme"})
 		var appErr *apperrors.AppError
 		require.ErrorAs(t, err, &appErr)
@@ -226,7 +231,7 @@ func TestGraphSearchAdmissionAndFailures(t *testing.T) {
 	store := &graphSearchStoreStub{candidates: &types.GraphSearchCandidates{Graph: &types.GraphData{
 		Node: []*types.GraphNode{{ID: "n", Name: "Acme", KnowledgeID: "doc", Chunks: []string{"c1"}}},
 	}}}
-	result, err := NewGraphSearchService(store, &graphSearchEvidenceStub{err: errors.New("SQL error")}).
+	result, err := NewGraphSearchService(store, &graphSearchEvidenceStub{err: errors.New("SQL error")}, nil, nil).
 		Search(graphSearchTestContext(kb), kb, types.GraphSearchRequest{Query: "Acme"})
 	require.Nil(t, result, "validation failure must not return partial graph data")
 	var appErr *apperrors.AppError
@@ -255,7 +260,7 @@ func TestGraphSearchBudgetsAndClipping(t *testing.T) {
 	store := &graphSearchStoreStub{candidates: &types.GraphSearchCandidates{
 		Graph: graph, TruncationReasons: []string{"candidate_seeds", "candidate_relations"},
 	}}
-	result, err := NewGraphSearchService(store, evidence).Search(graphSearchTestContext(kb), kb,
+	result, err := NewGraphSearchService(store, evidence, nil, nil).Search(graphSearchTestContext(kb), kb,
 		types.GraphSearchRequest{Query: "n", MaxNodes: 2, MaxSourceChunks: 2, MaxRelations: 1})
 	require.NoError(t, err)
 	require.Len(t, evidence.ids, types.GraphSearchMaxEvidence)
@@ -271,7 +276,7 @@ func TestGraphSearchBudgetsAndClipping(t *testing.T) {
 	}
 	require.Equal(t, 1000, utf8.RuneCountInString(result.Entities[0].Attributes[0]))
 	// The chunk limit must never create dangling node/relationship references.
-	result, err = NewGraphSearchService(store, evidence).Search(graphSearchTestContext(kb), kb,
+	result, err = NewGraphSearchService(store, evidence, nil, nil).Search(graphSearchTestContext(kb), kb,
 		types.GraphSearchRequest{Query: "n", MaxSourceChunks: 1})
 	require.NoError(t, err)
 	require.Len(t, result.Entities, 1)
@@ -284,7 +289,7 @@ func TestGraphSearchEmptyAndIsolatedEntity(t *testing.T) {
 	kb := graphSearchTestKB()
 	store := &graphSearchStoreStub{candidates: &types.GraphSearchCandidates{Graph: &types.GraphData{}}}
 	evidence := &graphSearchEvidenceStub{}
-	svc := NewGraphSearchService(store, evidence)
+	svc := NewGraphSearchService(store, evidence, nil, nil)
 	result, err := svc.Search(graphSearchTestContext(kb), kb, types.GraphSearchRequest{Query: "none"})
 	require.NoError(t, err)
 	require.Zero(t, evidence.calls)
@@ -304,4 +309,229 @@ func TestGraphSearchEmptyAndIsolatedEntity(t *testing.T) {
 	require.Len(t, result.Entities, 1)
 	require.Empty(t, result.Relationships)
 	require.Contains(t, result.Meta.TruncationReasons, "source_fields")
+}
+
+// ---- #129 entity-graph build-status enrichment ------------------------------
+
+// entityGraphKnowledgeRepoStub answers the KB document listing the enrichment
+// uses. The embedded interface is nil, so any method other than the one the
+// enrichment calls would panic loudly instead of silently passing.
+type entityGraphKnowledgeRepoStub struct {
+	interfaces.KnowledgeRepository
+	items []*types.Knowledge
+	err   error
+}
+
+func (r *entityGraphKnowledgeRepoStub) ListKnowledgeByKnowledgeBaseID(
+	_ context.Context, _ uint64, _ string,
+) ([]*types.Knowledge, error) {
+	return r.items, r.err
+}
+
+// entityGraphSpanRepoStub answers only GraphExtractStatus, mirroring what the
+// real span repository derives from postprocess.graph.chunk% spans.
+type entityGraphSpanRepoStub struct {
+	repository.KnowledgeSpanRepository
+	status map[string]types.GraphExtractAggregate
+	err    error
+}
+
+func (r *entityGraphSpanRepoStub) GraphExtractStatus(
+	_ context.Context, _ []string,
+) (map[string]types.GraphExtractAggregate, error) {
+	return r.status, r.err
+}
+
+func entityGraphDoc(id, title, parseStatus string) *types.Knowledge {
+	return &types.Knowledge{ID: id, Title: title, ParseStatus: parseStatus}
+}
+
+// TestEntityGraphBuildStatusFailed verifies the core #129 fix: when every
+// document's graph extraction terminally failed and the graph is empty, the
+// browse view reports build_status=failed with the failed documents and a
+// reason, instead of the old silent empty state that looked like "never ran".
+func TestEntityGraphBuildStatusFailed(t *testing.T) {
+	kb := graphSearchTestKB()
+	store := &graphSearchStoreStub{} // ListGraph returns nil,nil → empty graph
+	kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+		entityGraphDoc("doc-1", "手册.pdf", types.ParseStatusCompleted),
+		entityGraphDoc("doc-2", "指南.pdf", types.ParseStatusCompleted),
+	}}
+	spanRepo := &entityGraphSpanRepoStub{status: map[string]types.GraphExtractAggregate{
+		"doc-1": {Attempt: 1, Failed: 3, ErrorCode: "GRAPH_EXTRACT_FAILED", ErrorMessage: "model ID cannot be empty"},
+		"doc-2": {Attempt: 1, Failed: 1, ErrorCode: "GRAPH_EXTRACT_FAILED", ErrorMessage: "context deadline exceeded"},
+	}}
+	svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo)
+
+	result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+	require.NoError(t, err)
+	require.Empty(t, result.Nodes)
+	require.Equal(t, types.EntityGraphBuildFailed, result.BuildStatus)
+	require.Equal(t, 2, result.BuildFailedDocs)
+	require.Len(t, result.BuildFailures, 2)
+	require.NotEmpty(t, result.BuildReason, "a representative reason must surface for the UI")
+	// The failed docs carry an actionable identity + per-doc failure detail.
+	require.Equal(t, "doc-1", result.BuildFailures[0].KnowledgeID)
+	require.Equal(t, "手册.pdf", result.BuildFailures[0].Title)
+	require.Equal(t, 3, result.BuildFailures[0].FailedChunks)
+}
+
+// TestEntityGraphBuildStatusPrecedence locks the classification order: an
+// in-flight extraction outranks a settled verdict; a non-empty graph is "ready"
+// but still rides partial failures; a clean-but-empty run is "empty"; and a KB
+// with documents but no graph span at all is "none" (the pre-#129 generic state).
+func TestEntityGraphBuildStatusPrecedence(t *testing.T) {
+	kb := graphSearchTestKB()
+
+	t.Run("running outranks failed", func(t *testing.T) {
+		store := &graphSearchStoreStub{}
+		kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+			entityGraphDoc("doc-1", "a.pdf", types.ParseStatusCompleted),
+			entityGraphDoc("doc-2", "b.pdf", types.ParseStatusProcessing),
+		}}
+		spanRepo := &entityGraphSpanRepoStub{status: map[string]types.GraphExtractAggregate{
+			"doc-1": {Attempt: 1, Failed: 1, ErrorCode: "E", ErrorMessage: "boom"},
+			"doc-2": {Attempt: 1, InFlight: 1},
+		}}
+		svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo)
+		result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+		require.NoError(t, err)
+		require.Equal(t, types.EntityGraphBuildRunning, result.BuildStatus)
+	})
+
+	t.Run("running outranks ready (nodes exist but a doc is still extracting)", func(t *testing.T) {
+		// The precedence guard: an in-flight extraction must win over a
+		// non-empty graph, because the canvas is still about to change. Without
+		// this, a half-built KB would falsely read as settled.
+		store := &graphSearchStoreStub{}
+		store.graphData = &types.GraphData{Node: []*types.GraphNode{{ID: "p1", Name: "Acme"}}}
+		kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+			entityGraphDoc("doc-1", "a.pdf", types.ParseStatusCompleted),
+			entityGraphDoc("doc-2", "b.pdf", types.ParseStatusFinalizing),
+		}}
+		spanRepo := &entityGraphSpanRepoStub{status: map[string]types.GraphExtractAggregate{
+			"doc-1": {Attempt: 1, Done: 2},
+			"doc-2": {Attempt: 1, InFlight: 1},
+		}}
+		svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo)
+		result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+		require.NoError(t, err)
+		require.NotEmpty(t, result.Nodes)
+		require.Equal(t, types.EntityGraphBuildRunning, result.BuildStatus, "in-flight must outrank a populated graph")
+	})
+
+	t.Run("non-empty graph is ready but carries partial failures", func(t *testing.T) {
+		store := &graphSearchStoreStub{candidates: nil}
+		store.graphData = &types.GraphData{Node: []*types.GraphNode{{ID: "p1", Name: "Acme"}}}
+		kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+			entityGraphDoc("doc-1", "a.pdf", types.ParseStatusCompleted),
+			entityGraphDoc("doc-2", "b.pdf", types.ParseStatusCompleted),
+		}}
+		spanRepo := &entityGraphSpanRepoStub{status: map[string]types.GraphExtractAggregate{
+			"doc-1": {Attempt: 1, Done: 2},
+			"doc-2": {Attempt: 1, Failed: 1, ErrorCode: "E", ErrorMessage: "boom"},
+		}}
+		svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo)
+		result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+		require.NoError(t, err)
+		require.NotEmpty(t, result.Nodes)
+		require.Equal(t, types.EntityGraphBuildReady, result.BuildStatus)
+		require.Equal(t, 1, result.BuildFailedDocs, "partial failure must ride along on the success path")
+		require.Len(t, result.BuildFailures, 1)
+		require.Equal(t, "doc-2", result.BuildFailures[0].KnowledgeID)
+	})
+
+	t.Run("clean-but-empty extraction is empty, not failed", func(t *testing.T) {
+		store := &graphSearchStoreStub{}
+		kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+			entityGraphDoc("doc-1", "a.pdf", types.ParseStatusCompleted),
+		}}
+		spanRepo := &entityGraphSpanRepoStub{status: map[string]types.GraphExtractAggregate{
+			"doc-1": {Attempt: 1, Done: 3},
+		}}
+		svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo)
+		result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+		require.NoError(t, err)
+		require.Equal(t, types.EntityGraphBuildEmpty, result.BuildStatus)
+		require.Zero(t, result.BuildFailedDocs)
+	})
+
+	t.Run("empty graph with a clean doc AND a failed doc is failed, not empty", func(t *testing.T) {
+		// The decisive case: one document extracted cleanly (but yielded no
+		// entities, e.g. the model declined its chunks) while another
+		// terminally failed. The graph is empty, so nothing actually produced
+		// entities — the real, actionable failure must win over the benign
+		// "empty" state, otherwise the user is told to fiddle with config while
+		// a hard error sits unaddressed.
+		store := &graphSearchStoreStub{}
+		kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+			entityGraphDoc("doc-1", "clean.pdf", types.ParseStatusCompleted),
+			entityGraphDoc("doc-2", "broken.pdf", types.ParseStatusCompleted),
+		}}
+		spanRepo := &entityGraphSpanRepoStub{status: map[string]types.GraphExtractAggregate{
+			"doc-1": {Attempt: 1, Done: 2},
+			"doc-2": {Attempt: 1, Failed: 1, ErrorCode: "GRAPH_EXTRACT_FAILED", ErrorMessage: "model ID cannot be empty"},
+		}}
+		svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo)
+		result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+		require.NoError(t, err)
+		require.Empty(t, result.Nodes)
+		require.Equal(t, types.EntityGraphBuildFailed, result.BuildStatus,
+			"a terminal failure on an empty graph must not be downgraded to empty")
+		require.Equal(t, 1, result.BuildFailedDocs)
+		require.Len(t, result.BuildFailures, 1)
+		require.Equal(t, "doc-2", result.BuildFailures[0].KnowledgeID)
+	})
+
+	t.Run("documents but no graph span is none", func(t *testing.T) {
+		store := &graphSearchStoreStub{}
+		kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+			entityGraphDoc("doc-1", "a.pdf", types.ParseStatusCompleted),
+		}}
+		spanRepo := &entityGraphSpanRepoStub{status: map[string]types.GraphExtractAggregate{}}
+		svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo)
+		result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+		require.NoError(t, err)
+		require.Equal(t, types.EntityGraphBuildNone, result.BuildStatus)
+	})
+}
+
+// TestEntityGraphBuildStatusBestEffort proves the enrichment can never break
+// the browse view: a failing span query (or knowledge query) leaves the graph
+// intact and merely omits/refines the status rather than returning an error.
+func TestEntityGraphBuildStatusBestEffort(t *testing.T) {
+	kb := graphSearchTestKB()
+	store := &graphSearchStoreStub{}
+	store.graphData = &types.GraphData{Node: []*types.GraphNode{{ID: "p1", Name: "Acme"}}}
+	kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+		entityGraphDoc("doc-1", "a.pdf", types.ParseStatusCompleted),
+	}}
+	spanRepo := &entityGraphSpanRepoStub{err: errors.New("span db down")}
+	svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo)
+
+	result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+	require.NoError(t, err, "enrichment failure must not fail the browse view")
+	require.NotEmpty(t, result.Nodes, "the graph still renders")
+	require.Equal(t, types.EntityGraphBuildReady, result.BuildStatus, "non-empty graph falls back to ready")
+}
+
+// TestEntityGraphBuildStatusNoWiring guards the back-compat path: with nil
+// repos (old tests, deployments without span tracing) the status stays empty
+// so the frontend renders its generic empty state, exactly as before #129.
+func TestEntityGraphBuildStatusNoWiring(t *testing.T) {
+	kb := graphSearchTestKB()
+	store := &graphSearchStoreStub{}
+	svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, nil, nil)
+	result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+	require.NoError(t, err)
+	require.Empty(t, result.BuildStatus, "nil wiring must leave status unset (pre-#129 behaviour)")
+}
+
+// TestBoundRunes verifies the derived-reason truncation cannot bloat the browse
+// response with a long model/stack error.
+func TestBoundRunes(t *testing.T) {
+	require.Equal(t, "abc", boundRunes("abc", 10))
+	require.Equal(t, "ab…", boundRunes("abcdef", 2))
+	require.Equal(t, "日本語…", boundRunes("日本語テスト", 3), "must count runes, not bytes")
+	require.Equal(t, "full", boundRunes("full", 0), "n<=0 means no cap")
 }
