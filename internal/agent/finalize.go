@@ -301,6 +301,29 @@ func (e *AgentEngine) emitCompletionEvent(
 		knowledgeRefsInterface = append(knowledgeRefsInterface, ref)
 	}
 
+	// Stream the references before completing, mirroring what the non-agent
+	// KnowledgeQA path does in emitKnowledgeReferencesEvent. The live stream
+	// carries references only through this event — the completion payload does
+	// not include them — and the completion event is what closes the stream, so
+	// emitting afterwards would arrive on a closed connection. The bus dispatches
+	// synchronously, which is what makes "just before" sufficient.
+	//
+	// Every consumer replaces rather than accumulates when the completion event
+	// arrives (the stream handler and IM overwrite KnowledgeReferences, the MCP
+	// ask tool replaces its refs), so carrying the same list twice cannot
+	// double-count.
+	if len(state.KnowledgeRefs) > 0 {
+		e.eventBus.Emit(ctx, event.Event{
+			ID:        generateEventID("references"),
+			Type:      event.EventAgentReferences,
+			SessionID: sessionID,
+			Data: event.AgentReferencesData{
+				References: knowledgeRefsInterface,
+				Iteration:  state.CurrentRound,
+			},
+		})
+	}
+
 	data := event.AgentCompleteData{
 		Artifacts:       e.collaborationArtifacts(),
 		FinalAnswer:     state.FinalAnswer,

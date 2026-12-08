@@ -156,6 +156,10 @@ func SanitizeAgentStepsForStorage(steps []types.AgentStep) []types.AgentStep {
 				continue
 			}
 			result := *tc.Result
+			// The engine already folded this into AgentState.KnowledgeRefs,
+			// which is what the message row persists. Keeping whole chunks on
+			// every stored tool call would duplicate them once per call.
+			result.KnowledgeRefs = nil
 			if tc.Name == "local_browser" || tc.Name == ToolSearchKnowledge || tc.Name == ToolReadFile {
 				// Screenshot bytes already live in Data for the result card;
 				// knowledge and file images are read again from storage.

@@ -616,6 +616,10 @@ func (t *QueryKnowledgeGraphTool) Execute(ctx context.Context, args json.RawMess
 		Success: true,
 		Output:  output,
 		Data:    data,
+		// The graph and text hits the answer can cite. allResults is the same
+		// list the formatted rows and the graph visualization were built from,
+		// so the references can never name a chunk the card does not show.
+		KnowledgeRefs: allResults,
 	}, nil
 }
 

@@ -410,6 +410,17 @@ type ToolResult struct {
 	// Suspend, when set, means the call did not run: it is waiting on a user
 	// prompt and the run must end so it can be resumed later. Live only.
 	Suspend *PromptSuspension `json:"-"`
+	// KnowledgeRefs carries the retrieval evidence this call surfaced, for the
+	// engine to fold into AgentState.KnowledgeRefs. Live only, and deliberately
+	// not Data: Data is the model's rendered view of the same rows and is
+	// subject to output-budget truncation, whereas these are the whole chunks
+	// the reference cards and the persisted message references need.
+	//
+	// Being live only is also what makes harvesting idempotent across a
+	// suspension: a resumed run re-records the calls that finished before the
+	// blocked one, and the snapshot that rebuilds them cannot carry this field
+	// — their evidence is already in the restored KnowledgeRefs.
+	KnowledgeRefs []*SearchResult `json:"-"`
 }
 
 // Image description detail levels requested by a file read.

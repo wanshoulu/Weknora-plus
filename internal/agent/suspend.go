@@ -190,6 +190,65 @@ func (e *AgentEngine) recordCall(i int, call types.ToolCall) {
 	if e.progress.round != nil {
 		e.progress.round.done[i] = call
 	}
+	e.harvestKnowledgeRefsLocked(call)
+}
+
+// harvestKnowledgeRefsLocked folds the evidence a finished call surfaced into
+// the turn's KnowledgeRefs. Callers hold progress.mu, which is also what
+// snapshot reads, so a suspension can never observe a half-folded list.
+//
+// Harvesting happens per call rather than per round on purpose. A round that
+// suspends takes its snapshot from inside the blocked call, before
+// executeToolCalls returns, so a round-level harvest would run too late and
+// the calls that finished before the block would contribute nothing to the
+// snapshot that SuspendedRunService.Close persists for a run that never
+// resumes.
+//
+// Deduplication is by chunk identity, which keeps the reference list stable
+// when the model searches the same thing twice and makes re-harvesting
+// harmless if a call's evidence ever reaches this path again.
+func (e *AgentEngine) harvestKnowledgeRefsLocked(call types.ToolCall) {
+	if call.Result == nil || len(call.Result.KnowledgeRefs) == 0 {
+		return
+	}
+	state := e.progress.state
+	if state == nil {
+		return
+	}
+	seen := make(map[string]struct{}, len(state.KnowledgeRefs)+len(call.Result.KnowledgeRefs))
+	for _, existing := range state.KnowledgeRefs {
+		if key := knowledgeRefKey(existing); key != "" {
+			seen[key] = struct{}{}
+		}
+	}
+	for _, ref := range call.Result.KnowledgeRefs {
+		key := knowledgeRefKey(ref)
+		if key == "" {
+			continue
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		state.KnowledgeRefs = append(state.KnowledgeRefs, ref)
+	}
+}
+
+// knowledgeRefKey identifies a retrieval result for deduplication, using the
+// same identity summarizeReferences does: the chunk ID when present, otherwise
+// the document plus chunk index. It returns "" for a result with neither, so a
+// row that cannot be identified is dropped rather than merged blindly.
+func knowledgeRefKey(ref *types.SearchResult) string {
+	if ref == nil {
+		return ""
+	}
+	if ref.ID != "" {
+		return ref.ID
+	}
+	if ref.KnowledgeID == "" && ref.ChunkIndex == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", ref.KnowledgeID, ref.ChunkIndex)
 }
 
 // RestrictSuspensionToCollaboration keeps durable collaboration waits while

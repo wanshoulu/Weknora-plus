@@ -1162,7 +1162,28 @@ func (t *SearchKnowledgeTool) formatOutput(
 	data["results"] = formattedResults
 	data["count"] = len(formattedResults)
 	data["kb_counts"] = kbCounts
-	return &types.ToolResult{Success: true, Output: ob.String(), Data: data}
+	return &types.ToolResult{
+		Success:       true,
+		Output:        ob.String(),
+		Data:          data,
+		KnowledgeRefs: searchResultsWithoutMeta(results),
+	}
+}
+
+// searchResultsWithoutMeta lifts the retrieval rows out of their per-call
+// metadata wrapper, skipping entries that carry no row.
+func searchResultsWithoutMeta(results []*searchResultWithMeta) []*types.SearchResult {
+	if len(results) == 0 {
+		return nil
+	}
+	rows := make([]*types.SearchResult, 0, len(results))
+	for _, r := range results {
+		if r == nil || r.SearchResult == nil {
+			continue
+		}
+		rows = append(rows, r.SearchResult)
+	}
+	return rows
 }
 
 // getEnrichedPassage merges the raw chunk content with image captions / OCR
