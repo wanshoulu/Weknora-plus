@@ -821,10 +821,10 @@ function stateLabelOf(state: StageState): string {
 }
 
 .gi-state {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   padding: 0 5px;
-  border-radius: var(--td-radius-default, 3px);
-  background: var(--td-bg-color-component, rgba(0, 0, 0, 0.05));
+  border-radius: var(--td-radius-default);
+  background: var(--td-bg-color-component);
   color: var(--td-text-color-placeholder);
 
   &.ok,
@@ -846,13 +846,13 @@ function stateLabelOf(state: StageState): string {
 }
 
 .gi-ms {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
   font-variant-numeric: tabular-nums;
 }
 
 .gi-note {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
 }
 
@@ -860,7 +860,7 @@ function stateLabelOf(state: StageState): string {
   display: flex;
   gap: 6px;
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.55;
 }
 
@@ -882,14 +882,14 @@ function stateLabelOf(state: StageState): string {
 .gi-detail {
   margin-top: 6px;
   padding: 6px 8px;
-  border-radius: var(--td-radius-default, 3px);
-  background: var(--td-bg-color-container-hover, rgba(0, 0, 0, 0.03));
+  border-radius: var(--td-radius-default);
+  background: var(--td-bg-color-container-hover);
 }
 
 .gi-detail-row {
   display: flex;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.6;
 }
 
@@ -911,17 +911,17 @@ function stateLabelOf(state: StageState): string {
 
 .gi-detail-id {
   margin-left: 4px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   color: var(--td-text-color-placeholder);
-  font-family: var(--td-font-family-medium, monospace);
+  font-family: var(--td-font-family-medium);
   word-break: break-all;
 }
 
 .gi-flag {
   display: inline-block;
   padding: 0 5px;
-  font-size: 11px;
-  border-radius: var(--td-radius-default, 3px);
+  font-size: var(--app-text-xs);
+  border-radius: var(--td-radius-default);
 
   &.ok {
     color: var(--td-brand-color);
@@ -947,8 +947,8 @@ function stateLabelOf(state: StageState): string {
   border: none;
   background: none;
   cursor: pointer;
-  font-size: 12px;
-  color: var(--td-text-color-secondary, var(--agent-step-color));
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
 
   &:hover {
     color: var(--td-brand-color);
@@ -983,7 +983,7 @@ function stateLabelOf(state: StageState): string {
   align-items: baseline;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.5;
 }
 
@@ -1001,10 +1001,10 @@ function stateLabelOf(state: StageState): string {
 
 .gi-cand-type {
   padding: 0 4px;
-  font-size: 11px;
-  border-radius: var(--td-radius-default, 3px);
+  font-size: var(--app-text-xs);
+  border-radius: var(--td-radius-default);
   color: var(--td-text-color-placeholder);
-  background: var(--td-bg-color-component, rgba(0, 0, 0, 0.05));
+  background: var(--td-bg-color-component);
 }
 
 .gi-cand-score {
@@ -1015,7 +1015,7 @@ function stateLabelOf(state: StageState): string {
 
 .gi-cand-scores {
   padding-left: 20px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 1.5;
   color: var(--td-text-color-placeholder);
 }
@@ -1032,7 +1032,7 @@ function stateLabelOf(state: StageState): string {
   margin: 2px 0 0 20px;
   padding-left: 16px;
   list-style: disc;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 1.6;
   color: var(--td-text-color-placeholder);
 }
@@ -1051,8 +1051,8 @@ function stateLabelOf(state: StageState): string {
   border: none;
   background: none;
   cursor: pointer;
-  font-size: 12px;
-  color: var(--td-text-color-secondary, var(--agent-step-color));
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
 
   &:hover {
     color: var(--td-brand-color);
@@ -1066,12 +1066,12 @@ function stateLabelOf(state: StageState): string {
 .gi-more-body {
   margin-top: 5px;
   padding: 6px 8px;
-  border-radius: var(--td-radius-default, 3px);
-  background: var(--td-bg-color-container-hover, rgba(0, 0, 0, 0.03));
+  border-radius: var(--td-radius-default);
+  background: var(--td-bg-color-container-hover);
 }
 
 .gi-more-note {
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 1.55;
   color: var(--td-warning-color);
 }
@@ -1079,7 +1079,7 @@ function stateLabelOf(state: StageState): string {
 .gi-d-row {
   display: flex;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.6;
 }
 
@@ -1101,7 +1101,7 @@ function stateLabelOf(state: StageState): string {
 }
 
 .gi-d-list-title {
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   color: var(--td-text-color-placeholder);
 }
 
@@ -1114,11 +1114,11 @@ function stateLabelOf(state: StageState): string {
 
 .gi-chip {
   padding: 0 5px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 18px;
-  border-radius: var(--td-radius-default, 3px);
-  color: var(--td-text-color-secondary, var(--agent-step-color));
-  background: var(--td-bg-color-component, rgba(0, 0, 0, 0.05));
+  border-radius: var(--td-radius-default);
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-component);
   word-break: break-word;
 }
 
@@ -1146,7 +1146,7 @@ function stateLabelOf(state: StageState): string {
 }
 
 .gi-cand-conf-title {
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   color: var(--td-text-color-placeholder);
 }
 
@@ -1155,7 +1155,7 @@ function stateLabelOf(state: StageState): string {
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 1.5;
 }
 

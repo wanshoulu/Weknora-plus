@@ -51,9 +51,9 @@ const labelKey = computed(() => `knowledgeList.typeBadge.${normalizedType.value}
   user-select: none;
 
   &.is-document {
-    color: var(--td-brand-color-active, #0052d9);
-    background: color-mix(in srgb, var(--td-brand-color, #0052d9) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--td-brand-color, #0052d9) 22%, transparent);
+    color: var(--td-brand-color-active);
+    background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--td-brand-color) 22%, transparent);
   }
   &.is-faq {
     color: var(--weknora-faq-color, #0052d9);

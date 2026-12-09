@@ -853,8 +853,8 @@ onBeforeUnmount(() => {
     align-items: center;
     gap: 4px;
     padding: 1px 6px;
-    border-radius: var(--td-radius-default, 3px);
-    background: var(--td-bg-color-component, rgba(0, 0, 0, 0.04));
+    border-radius: var(--td-radius-default);
+    background: var(--td-bg-color-component);
 
     &.ok,
     &.verdict {

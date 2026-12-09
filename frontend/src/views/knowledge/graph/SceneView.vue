@@ -672,8 +672,8 @@ watch(scenes, (next, prev) => {
   gap: 2px;
   padding: 6px 8px;
   border-left: 3px solid var(--td-error-color);
-  background: var(--td-error-color-1, rgba(227, 77, 89, 0.06));
-  border-radius: 2px;
+  background: var(--td-error-color-1);
+  border-radius: var(--td-radius-small);
   font-size: var(--app-text-xs);
   color: var(--td-text-color-primary);
   span { color: var(--td-text-color-secondary); }
@@ -685,7 +685,7 @@ watch(scenes, (next, prev) => {
 .scene-view__card {
   border: 1px solid var(--td-component-stroke);
   border-left: 2px solid var(--td-brand-color);
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   background: var(--td-bg-color-container);
   overflow: hidden;
 }
@@ -707,9 +707,9 @@ watch(scenes, (next, prev) => {
   flex-shrink: 0;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
-  background: var(--td-bg-color-secondarycontainer, rgba(0, 0, 0, 0.04));
+  background: var(--td-bg-color-secondarycontainer);
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
 }
 .scene-view__head-desc {
   flex: 1;
@@ -722,7 +722,7 @@ watch(scenes, (next, prev) => {
 }
 .scene-view__chevron {
   color: var(--td-text-color-placeholder);
-  transition: transform 0.15s;
+  transition: transform var(--app-motion-fast);
   flex-shrink: 0;
   font-size: var(--app-text-xs);
 }
@@ -733,7 +733,7 @@ watch(scenes, (next, prev) => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: var(--td-bg-color-page, #fafbfc);
+  background: var(--td-bg-color-page);
 }
 /* 分组：左侧色条 + 浅色卡片底，形成清晰视觉分区 */
 .scene-view__group {
@@ -742,9 +742,9 @@ watch(scenes, (next, prev) => {
   flex-direction: column;
   gap: 8px;
   padding: 8px 10px 10px 12px;
-  background: var(--td-bg-color-container, #fff);
+  background: var(--td-bg-color-container);
   border: 1px solid var(--td-component-stroke);
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   overflow: hidden;
 }
 .scene-view__group-bar {
@@ -769,8 +769,8 @@ watch(scenes, (next, prev) => {
   justify-content: center;
   width: 18px;
   height: 18px;
-  border-radius: 4px;
-  font-size: 11px;
+  border-radius: var(--app-radius-xs);
+  font-size: var(--app-text-xs);
   background: color-mix(in srgb, var(--g-accent, #888) 14%, transparent);
 }
 .scene-view__group-name {
@@ -823,12 +823,12 @@ watch(scenes, (next, prev) => {
   font-size: var(--app-text-2xs);
   font-weight: 400;
   color: var(--td-text-color-placeholder);
-  background: var(--td-bg-color-secondarycontainer, rgba(0, 0, 0, 0.03));
+  background: var(--td-bg-color-secondarycontainer);
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
 }
 .scene-view__freq {
-  color: var(--td-error-color, #f53f3f);
+  color: var(--td-error-color);
   font-style: normal;
   font-weight: 700;
 }
@@ -869,9 +869,9 @@ watch(scenes, (next, prev) => {
   padding: 1px 7px;
   font-size: var(--app-text-xs);
   line-height: 20px;
-  background: var(--td-bg-color-secondarycontainer, rgba(0, 0, 0, 0.03));
+  background: var(--td-bg-color-secondarycontainer);
   border: 1px solid var(--td-component-stroke);
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
   overflow-wrap: anywhere;
   color: var(--td-text-color-primary);
 }

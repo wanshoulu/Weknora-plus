@@ -2690,7 +2690,7 @@ watch(() => chatResources.allModels, (list) => {
 }
 .kb-graph-template__desc {
   margin: 6px 0 0;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   color: var(--td-text-color-placeholder);
   line-height: 1.5;
 }
@@ -2706,7 +2706,7 @@ watch(() => chatResources.allModels, (list) => {
   flex-shrink: 0;
   padding: 0 6px;
   height: 18px;
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
   font-size: var(--app-text-2xs);
   font-weight: 600;
   line-height: 18px;
@@ -2760,7 +2760,7 @@ watch(() => chatResources.allModels, (list) => {
   align-items: center;
   padding: 0 6px;
   height: 16px;
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
   font-size: var(--app-text-2xs);
   font-weight: 600;
   line-height: 1;

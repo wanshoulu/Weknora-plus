@@ -6765,7 +6765,7 @@ const handleSave = async () => {
 
   // FAQ KB
   &.faq-icon {
-    background: rgba(0, 82, 217, 0.1);
+    background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
     color: var(--td-brand-color);
   }
 }

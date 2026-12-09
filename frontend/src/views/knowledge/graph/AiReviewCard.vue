@@ -53,11 +53,15 @@ const issueTypeLabel = computed(() => {
 
 const sevColor = computed(() => {
   const s = props.item.payload?.severity;
-  return s === 'error' ? '#d54941' : s === 'warning' ? '#e37318' : '#0052d9';
+  return s === 'error' ? 'var(--td-error-color)' : s === 'warning' ? 'var(--td-warning-color)' : 'var(--td-brand-color)';
 });
 const sevBg = computed(() => {
   const s = props.item.payload?.severity;
-  return s === 'error' ? 'rgba(213,73,65,0.06)' : s === 'warning' ? 'rgba(227,115,24,0.06)' : 'rgba(0,82,217,0.06)';
+  return s === 'error'
+    ? 'color-mix(in srgb, var(--td-error-color) 6%, transparent)'
+    : s === 'warning'
+      ? 'color-mix(in srgb, var(--td-warning-color) 6%, transparent)'
+      : 'color-mix(in srgb, var(--td-brand-color) 6%, transparent)';
 });
 </script>
 
@@ -66,7 +70,7 @@ const sevBg = computed(() => {
   margin-top: 8px;
   padding: 10px 12px;
   border-left: 2px solid;
-  background: var(--td-bg-color-secondarycontainer, #f7f8fa);
+  background: var(--td-bg-color-secondarycontainer);
   border-radius: var(--app-radius-xs, 4px);
   font-size: var(--app-text-sm, 12px);
   line-height: 1.65;
@@ -85,13 +89,13 @@ const sevBg = computed(() => {
 }
 .ai-review-card__issue {
   margin: 0;
-  color: var(--td-text-color-primary, #1f2329);
+  color: var(--td-text-color-primary);
   overflow-wrap: anywhere;
 }
 .ai-review-card__new {
   margin-top: 6px;
   padding: 7px 9px;
-  background: rgba(0, 82, 217, 0.055);
+  background: color-mix(in srgb, var(--td-brand-color) 6%, transparent);
   border-radius: var(--app-radius-xs, 4px);
   line-height: 1.65;
   color: #0052d9;
@@ -112,7 +116,7 @@ const sevBg = computed(() => {
 }
 .ai-review-card__suggestion {
   margin: 4px 0 0;
-  color: var(--td-text-color-secondary, #6b7280);
+  color: var(--td-text-color-secondary);
   overflow-wrap: anywhere;
 }
 .ai-review-card__actions {
@@ -124,7 +128,7 @@ const sevBg = computed(() => {
 .ai-review-card__status {
   margin-top: 6px;
   font-size: var(--app-text-xs, 11px);
-  color: var(--td-text-color-placeholder, #999);
-  &--ok { color: var(--td-success-color, #2ba471); }
+  color: var(--td-text-color-placeholder);
+  &--ok { color: var(--td-success-color); }
 }
 </style>

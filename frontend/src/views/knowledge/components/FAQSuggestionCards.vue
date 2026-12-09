@@ -153,19 +153,19 @@ defineExpose({ reset })
   border: none;
   border-radius: var(--app-radius-xs, 4px);
   background: transparent;
-  color: var(--td-text-color-placeholder, #999);
+  color: var(--td-text-color-placeholder);
   cursor: pointer;
 
   &:hover {
-    background: var(--td-bg-color-container-hover, #f3f3f3);
-    color: var(--td-text-color-secondary, #6b7280);
+    background: var(--td-bg-color-container-hover);
+    color: var(--td-text-color-secondary);
   }
 }
 .faq-suggest__panel {
   margin-top: 8px;
   padding: 10px 12px;
   border-left: 2px solid #0052d9;
-  background: var(--td-bg-color-secondarycontainer, #f7f8fa);
+  background: var(--td-bg-color-secondarycontainer);
   border-radius: var(--app-radius-xs, 4px);
 }
 .faq-suggest__head {
@@ -179,19 +179,19 @@ defineExpose({ reset })
   font-weight: 600;
   letter-spacing: 0.02em;
   color: #0052d9;
-  background: rgba(0, 82, 217, 0.06);
+  background: color-mix(in srgb, var(--td-brand-color) 6%, transparent);
 }
 .faq-suggest__hint {
   font-size: var(--app-text-sm, 12px);
-  color: var(--td-text-color-secondary, #6b7280);
+  color: var(--td-text-color-secondary);
 
   &--error {
-    color: var(--td-error-color, #d54941);
+    color: var(--td-error-color);
   }
 }
 .faq-suggest__card {
   padding: 8px 0;
-  border-top: 1px solid var(--td-component-stroke, #e7e7e7);
+  border-top: 1px solid var(--td-component-stroke);
   font-size: var(--app-text-sm, 12px);
   line-height: 1.65;
 
@@ -204,7 +204,7 @@ defineExpose({ reset })
 }
 .faq-suggest__text {
   margin: 0;
-  color: var(--td-text-color-primary, #1f2329);
+  color: var(--td-text-color-primary);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -217,10 +217,10 @@ defineExpose({ reset })
 .faq-suggest__status {
   margin-top: 4px;
   font-size: var(--app-text-xs, 11px);
-  color: var(--td-text-color-placeholder, #999);
+  color: var(--td-text-color-placeholder);
 
   &--ok {
-    color: var(--td-success-color, #2ba471);
+    color: var(--td-success-color);
   }
 }
 </style>

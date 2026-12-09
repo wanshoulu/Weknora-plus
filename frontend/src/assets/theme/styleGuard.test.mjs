@@ -30,7 +30,7 @@ const RULES = [
     name: 'legacy-blue-rgba',
     why: '旧版 TDesign 蓝 rgba(0,82,217) 已不是品牌色',
     pattern: /rgba\(\s*0\s*,\s*82\s*,\s*217\s*,/g,
-    baseline: 7,
+    baseline: 0,
   },
   {
     name: 'td-token-fallback',
@@ -42,13 +42,13 @@ const RULES = [
     name: 'radius-literal',
     why: '圆角请用 var(--app-radius-xs|sm|md|lg|xl|pill)（4/6/8/10/12/999px）',
     pattern: /border(?:-[a-z]+)*-radius\s*:\s*\d+(?:\.\d+)?px/g,
-    baseline: 160,
+    baseline: 154,
   },
   {
     name: 'font-size-literal',
     why: '字号请用 var(--app-text-2xs … 4xl)（10~24px），简写写成 font: var(--app-text-sm)/1.5 …；图标尺寸用 t-icon 的 size 属性',
     pattern: /\bfont(?:-size)?\s*:\s*\d+(?:\.\d+)?px/g,
-    baseline: 33,
+    baseline: 32,
   },
   {
     name: 'motion-literal',

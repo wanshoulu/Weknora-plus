@@ -547,7 +547,7 @@ onBeforeUnmount(() => {
 }
 
 .entity-graph__stat {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
   white-space: nowrap;
 }
@@ -566,11 +566,11 @@ onBeforeUnmount(() => {
   gap: 5px;
   max-width: 180px;
   padding: 2px 8px;
-  border-radius: 10px;
+  border-radius: var(--app-radius-lg);
   border: 1px solid var(--td-border-level-2-color);
   background: var(--td-bg-color-container);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-primary);
 
   &.is-hidden {
@@ -634,7 +634,7 @@ onBeforeUnmount(() => {
 
 .entity-graph__edge-label {
   fill: var(--td-text-color-secondary);
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   text-anchor: middle;
   paint-order: stroke;
   stroke: var(--td-bg-color-container);
@@ -647,7 +647,7 @@ onBeforeUnmount(() => {
   circle {
     stroke: var(--td-bg-color-container);
     stroke-width: 1.5;
-    transition: stroke 0.15s;
+    transition: stroke var(--app-motion-fast);
   }
 
   &.is-selected circle {
@@ -662,7 +662,7 @@ onBeforeUnmount(() => {
 
 .entity-graph__label {
   fill: var(--td-text-color-primary);
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   text-anchor: middle;
   paint-order: stroke;
   stroke: var(--td-bg-color-container);
@@ -689,14 +689,14 @@ onBeforeUnmount(() => {
 
 .entity-graph__mask-title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--app-text-base);
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
 
 .entity-graph__mask-text {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--app-text-md);
   max-width: 420px;
   text-align: center;
 }
@@ -707,7 +707,7 @@ onBeforeUnmount(() => {
   max-width: 520px;
   padding: 6px 10px;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.5;
   color: var(--td-error-color);
   background: var(--td-error-color-1);
@@ -748,7 +748,7 @@ onBeforeUnmount(() => {
 }
 
 .entity-graph__failed-title {
-  font-size: 13px;
+  font-size: var(--app-text-md);
   color: var(--td-text-color-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -756,7 +756,7 @@ onBeforeUnmount(() => {
 }
 
 .entity-graph__failed-reason {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -765,7 +765,7 @@ onBeforeUnmount(() => {
 
 .entity-graph__failed-more {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
   text-align: center;
 }
@@ -805,7 +805,7 @@ onBeforeUnmount(() => {
 .entity-graph__detail-name {
   margin: 0;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--app-text-md);
   color: var(--td-text-color-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -830,7 +830,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-primary);
 }
 
@@ -847,7 +847,7 @@ onBeforeUnmount(() => {
 
 .entity-graph__detail-sub {
   margin: 10px 0 4px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   font-weight: 600;
   color: var(--td-text-color-secondary);
 }
@@ -864,9 +864,9 @@ onBeforeUnmount(() => {
     align-items: center;
     gap: 6px;
     padding: 4px 6px;
-    border-radius: 4px;
+    border-radius: var(--app-radius-xs);
     cursor: pointer;
-    font-size: 12px;
+    font-size: var(--app-text-sm);
 
     &:hover {
       background: var(--td-bg-color-container-hover);
@@ -888,7 +888,7 @@ onBeforeUnmount(() => {
 
 .entity-graph__detail-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-placeholder);
 }
 </style>

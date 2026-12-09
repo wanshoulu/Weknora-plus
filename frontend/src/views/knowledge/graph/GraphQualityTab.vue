@@ -918,7 +918,7 @@ loadIgnores();
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
+  font-size: var(--app-text-3xl);
   font-weight: 700;
   border: 2px solid var(--td-text-color-placeholder);
   color: var(--td-text-color-placeholder);
@@ -979,21 +979,21 @@ loadIgnores();
 }
 .graph-quality__dim-bar {
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
   background: var(--td-bg-color-secondarycontainer);
   overflow: hidden;
 }
 .graph-quality__dim-fill {
   height: 100%;
-  border-radius: 3px;
-  transition: width 0.3s;
+  border-radius: var(--td-radius-default);
+  transition: width var(--app-motion-slow);
   &.is-good { background: var(--td-success-color); }
   &.is-mid { background: var(--td-warning-color); }
   &.is-bad { background: var(--td-error-color); }
 }
 .graph-quality__dim-issues {
   margin: 3px 0 0;
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   color: var(--td-text-color-secondary);
 }
 .graph-quality__metrics {
@@ -1017,7 +1017,7 @@ loadIgnores();
   color: var(--td-text-color-primary);
 }
 .graph-quality__metric-label {
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   color: var(--td-text-color-secondary);
 }
 .graph-quality__advice {

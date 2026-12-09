@@ -479,10 +479,10 @@ const openDiff = async (row: GraphVersion) => {
   }
 
   &__row--latest {
-    background-color: var(--td-brand-color-light, rgba(0, 82, 217, 0.06));
+    background-color: var(--td-brand-color-light);
 
     &:hover > td {
-      background-color: var(--td-brand-color-light, rgba(0, 82, 217, 0.06));
+      background-color: var(--td-brand-color-light);
     }
   }
 }

@@ -3553,14 +3553,14 @@ watch(() => entries.value.map(e => ({
     flex-shrink: 0;
     width: 72px;
     height: 4px;
-    border-radius: 2px;
+    border-radius: var(--td-radius-small);
     background: rgba(0, 0, 0, 0.08);
     overflow: hidden;
   }
 
   &__bar-fill {
     height: 100%;
-    border-radius: 2px;
+    border-radius: var(--td-radius-small);
     background: var(--td-brand-color);
     transition: width var(--app-motion-slow) ease;
   }
@@ -4081,7 +4081,7 @@ watch(() => entries.value.map(e => ({
       width: 3px;
       height: 10px;
       background: var(--td-brand-color);
-      border-radius: 2px;
+      border-radius: var(--td-radius-small);
       flex-shrink: 0;
     }
 
@@ -4349,12 +4349,12 @@ watch(() => entries.value.map(e => ({
 
   &::-webkit-scrollbar-track {
     background: var(--td-bg-color-secondarycontainer);
-    border-radius: 3px;
+    border-radius: var(--td-radius-default);
   }
 
   &::-webkit-scrollbar-thumb {
     background: var(--td-bg-color-component-disabled);
-    border-radius: 3px;
+    border-radius: var(--td-radius-default);
     transition: background var(--app-motion-base);
 
     &:hover {
@@ -4665,12 +4665,12 @@ watch(() => entries.value.map(e => ({
 
   &::-webkit-scrollbar-track {
     background: var(--td-bg-color-secondarycontainer);
-    border-radius: 3px;
+    border-radius: var(--td-radius-default);
   }
 
   &::-webkit-scrollbar-thumb {
     background: var(--td-bg-color-component-disabled);
-    border-radius: 3px;
+    border-radius: var(--td-radius-default);
     transition: background var(--app-motion-base);
 
     &:hover {

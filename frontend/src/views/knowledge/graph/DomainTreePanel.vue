@@ -262,7 +262,7 @@ watch(() => props.nodes, () => {
   padding: 0;
   color: var(--td-text-color-secondary);
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--td-radius-small);
   &:hover { background: var(--td-bg-color-secondarycontainer-hover); }
 }
 .domain-tree__dot {
@@ -280,10 +280,10 @@ watch(() => props.nodes, () => {
 }
 .domain-tree__count {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   color: var(--td-text-color-placeholder);
   background: var(--td-bg-color-secondarycontainer);
-  border-radius: 8px;
+  border-radius: var(--app-radius-md);
   padding: 0 5px;
   min-width: 16px;
   text-align: center;

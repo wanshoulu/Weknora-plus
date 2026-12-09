@@ -1193,7 +1193,7 @@ onMounted(async () => {
   color: #D97706;
 }
 .vectorstore-drawer--postgres .setting-drawer__header-icon {
-  background: rgba(0, 82, 217, 0.1);
+  background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
   color: #0052D9;
 }
 .vectorstore-drawer--opensearch .setting-drawer__header-icon {
@@ -1205,7 +1205,7 @@ onMounted(async () => {
   color: #6235BB;
 }
 .vectorstore-drawer--tencent_vectordb .setting-drawer__header-icon {
-  background: rgba(0, 82, 217, 0.1);
+  background: color-mix(in srgb, var(--td-brand-color) 10%, transparent);
   color: #0052D9;
 }
 .vectorstore-drawer--doris .setting-drawer__header-icon {

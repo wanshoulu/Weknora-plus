@@ -4690,7 +4690,7 @@ onUnmounted(() => {
   color: var(--td-text-color-secondary);
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+  transition: color var(--app-motion-instant) ease, border-color 0.12s ease, background 0.12s ease;
   &:hover { color: var(--td-brand-color); border-color: var(--td-brand-color); }
   &.is-active {
     color: var(--td-brand-color);
@@ -4725,7 +4725,7 @@ onUnmounted(() => {
   border-radius: var(--app-radius-xs);
   cursor: pointer;
   user-select: none;
-  transition: background 0.12s ease;
+  transition: background var(--app-motion-instant) ease;
   &:hover { background: var(--td-bg-color-secondarycontainer); }
   input[type='checkbox'] {
     width: 14px;
@@ -4910,14 +4910,14 @@ onUnmounted(() => {
 .graph-explorer__score-dim-bar {
   margin-top: 3px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
   background: var(--td-bg-color-secondarycontainer);
   overflow: hidden;
 }
 .graph-explorer__score-dim-fill {
   height: 100%;
-  border-radius: 3px;
-  transition: width 0.3s ease;
+  border-radius: var(--td-radius-default);
+  transition: width var(--app-motion-slow) ease;
 }
 .graph-explorer__score-advice {
   margin-top: 12px;
@@ -4938,7 +4938,7 @@ onUnmounted(() => {
   padding: 6px 8px;
   border-left: 3px solid;
   background: var(--td-bg-color-secondarycontainer);
-  border-radius: 2px;
+  border-radius: var(--td-radius-small);
 }
 .graph-explorer__score-finding-head {
   display: flex;
@@ -4949,7 +4949,7 @@ onUnmounted(() => {
 .graph-explorer__score-finding-sev {
   flex-shrink: 0;
   padding: 0 6px;
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
   font-size: var(--app-text-xs);
   font-weight: 500;
 }
@@ -5036,7 +5036,7 @@ onUnmounted(() => {
     border-right: 1.5px solid currentColor;
     border-bottom: 1.5px solid currentColor;
     transform: rotate(45deg);
-    transition: transform 0.15s;
+    transition: transform var(--app-motion-fast);
   }
 }
 .graph-explorer__detail-group[open] > .graph-explorer__detail-group-title::before {
@@ -5068,7 +5068,7 @@ onUnmounted(() => {
 .graph-explorer__addnode-label {
   font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
-  em { color: var(--td-error-color, #f53f3f); font-style: normal; margin-left: 1px; }
+  em { color: var(--td-error-color); font-style: normal; margin-left: 1px; }
 }
 .graph-explorer__addnode-hint {
   margin: 4px 0 0;
@@ -5081,8 +5081,8 @@ onUnmounted(() => {
   z-index: 3000;
   min-width: 168px;
   padding: 4px;
-  background: var(--td-bg-color-container, #fff);
-  border: 1px solid var(--td-component-stroke, #e5e6eb);
+  background: var(--td-bg-color-container);
+  border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-md, 6px);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
   display: flex;
@@ -5095,11 +5095,11 @@ onUnmounted(() => {
   padding: 7px 10px;
   font-size: var(--app-text-sm);
   color: var(--td-text-color-primary);
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   cursor: pointer;
   white-space: nowrap;
-  &:hover:not(:disabled) { background: var(--td-bg-color-secondarycontainer, #f3f3f3); }
-  &:disabled { color: var(--td-text-color-disabled, #bbbbbb); cursor: not-allowed; }
+  &:hover:not(:disabled) { background: var(--td-bg-color-secondarycontainer); }
+  &:disabled { color: var(--td-text-color-disabled); cursor: not-allowed; }
 }
 /* ===== 模板库抽屉 ===== */
 .graph-explorer__tpl-list {
@@ -5118,9 +5118,9 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--td-component-stroke, #e5e6eb);
-  border-radius: 8px;
-  background: var(--td-bg-color-container, #fff);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
 }
 .graph-explorer__tpl-card--rule { border-left: 3px solid var(--td-brand-color); }
 .graph-explorer__tpl-info {
@@ -5177,7 +5177,7 @@ onUnmounted(() => {
   text-align: left;
   font-size: var(--app-text-sm);
   line-height: 1.5;
-  transition: background 0.12s ease;
+  transition: background var(--app-motion-instant) ease;
   &:hover { background: var(--td-bg-color-secondarycontainer); }
 }
 .graph-explorer__neighbor-arrow {
@@ -5222,7 +5222,7 @@ onUnmounted(() => {
   padding: 8px 10px;
   border-left: 3px solid var(--td-success-color);
   background: rgba(43, 164, 113, 0.06);
-  border-radius: 2px;
+  border-radius: var(--td-radius-small);
   font-size: var(--app-text-xs);
   color: var(--td-success-color);
 }
@@ -5326,7 +5326,7 @@ onUnmounted(() => {
   border-radius: var(--app-radius-sm);
   background: transparent;
   cursor: pointer;
-  transition: border-color 0.15s;
+  transition: border-color var(--app-motion-fast);
   &:hover { border-color: var(--td-brand-color); }
 }
 .graph-explorer__palette-dot {
@@ -5371,7 +5371,7 @@ onUnmounted(() => {
 
 .graph-explorer__load-error-text {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--app-text-md);
 }
 
 .graph-explorer__detail {
@@ -5514,12 +5514,12 @@ aside :deep(.t-select) {
   font-size: var(--app-text-xs);
   line-height: 18px;
   color: var(--td-brand-color);
-  background: var(--td-brand-color-light, rgba(0, 82, 217, 0.06));
+  background: var(--td-brand-color-light);
   border: 1px solid var(--td-brand-color);
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
   cursor: pointer;
   white-space: nowrap;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--app-motion-instant) ease;
   &:hover { opacity: 0.82; }
   &:disabled { cursor: default; opacity: 0.65; }
 }
@@ -5558,7 +5558,7 @@ aside :deep(.t-select) {
   line-height: 1;
   cursor: pointer;
   padding: 1px;
-  border-radius: 2px;
+  border-radius: var(--td-radius-small);
   &:hover { color: var(--td-error-color); background: var(--td-bg-color-secondarycontainer); }
 }
 .graph-explorer__tag-input {
@@ -5579,7 +5579,7 @@ aside :deep(.t-select) {
 .graph-explorer__field-block :deep(.t-input),
 .graph-explorer__field-block :deep(.t-textarea__inner),
 .graph-explorer__field-block :deep(.t-select) {
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
 }
 .graph-explorer__field-block :deep(.t-input) {
   background: transparent;
@@ -5618,7 +5618,7 @@ aside :deep(.t-select) {
   gap: 4px;
 }
 .graph-explorer__field-required {
-  color: var(--td-error-color, #f53f3f);
+  color: var(--td-error-color);
   font-style: normal;
   margin-left: 1px;
 }
@@ -5629,8 +5629,8 @@ aside :deep(.t-select) {
   font-size: var(--app-text-2xs);
   line-height: 16px;
   color: var(--td-brand-color);
-  background: var(--td-brand-color-light, rgba(0, 82, 217, 0.06));
-  border-radius: 2px;
+  background: var(--td-brand-color-light);
+  border-radius: var(--td-radius-small);
   font-weight: 400;
 }
 .graph-explorer__field-value {
@@ -5673,9 +5673,9 @@ aside :deep(.t-select) {
   font-size: var(--app-text-sm);
   line-height: 20px;
   color: var(--td-text-color-primary);
-  background: var(--td-bg-color-secondarycontainer, rgba(0, 0, 0, 0.03));
+  background: var(--td-bg-color-secondarycontainer);
   border: 1px solid var(--td-component-stroke);
-  border-radius: 3px;
+  border-radius: var(--td-radius-default);
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -5736,7 +5736,7 @@ aside :deep(.t-select) {
 
 .graph-explorer__section-title {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--app-text-md);
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
@@ -5763,11 +5763,11 @@ aside :deep(.t-select) {
   align-items: center;
   gap: 10px;
   padding: 14px 16px;
-  background: var(--td-bg-color-page, #f7f8fa);
+  background: var(--td-bg-color-page);
   border-radius: var(--td-radius-medium);
 }
 .graph-explorer__empty-icon {
-  font-size: 20px;
+  font-size: var(--app-text-3xl);
   color: var(--td-text-color-placeholder);
 }
 .graph-explorer__empty-block .graph-explorer__empty {
@@ -5793,7 +5793,7 @@ aside :deep(.t-select) {
   border-radius: var(--td-radius-medium);
 }
 .graph-explorer__template.t-is-checked {
-  background: var(--td-brand-color-light, #f2f7ff);
+  background: var(--td-brand-color-light);
 }
 
 .graph-explorer__template-body {
@@ -5802,7 +5802,7 @@ aside :deep(.t-select) {
 }
 
 .graph-explorer__template-name {
-  font-size: 13px;
+  font-size: var(--app-text-md);
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
@@ -5834,7 +5834,7 @@ aside :deep(.t-select) {
 
 .graph-explorer__progress-text {
   margin: 12px 0 4px;
-  font-size: 13px;
+  font-size: var(--app-text-md);
   color: var(--td-text-color-primary);
 }
 
@@ -5846,7 +5846,7 @@ aside :deep(.t-select) {
 
 .graph-explorer__result-title {
   margin: 16px 0 12px;
-  font-size: 14px;
+  font-size: var(--app-text-base);
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
@@ -5875,7 +5875,7 @@ aside :deep(.t-select) {
 
 .graph-explorer__result-version {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: var(--app-text-md);
   color: var(--td-text-color-secondary);
 }
 
@@ -5945,75 +5945,75 @@ aside :deep(.t-select) {
   margin: 0 -16px -16px;
   padding: 12px 16px;
   border-top: 1px solid var(--td-component-border);
-  background: var(--td-bg-color-container, #fff);
+  background: var(--td-bg-color-container);
 }
 
 /* 构建抽屉表单重设计：信息层级统一、去掉不可点选项、底部通栏收口 */
 .graph-explorer__build-drawer .graph-explorer__section { margin-bottom: 18px; }
 .graph-explorer__build-drawer .graph-explorer__section-title {
-  font-size: 13px; font-weight: 600; color: var(--td-text-color-primary, #1f2329); margin-bottom: 10px;
+  font-size: var(--app-text-md); font-weight: 600; color: var(--td-text-color-primary); margin-bottom: 10px;
 }
 .graph-explorer__build-drawer .graph-explorer__section-head { margin-bottom: 10px; }
 .graph-explorer__build-drawer .graph-explorer__upload-btn {
-  height: 28px; padding: 0 10px; border: 1px solid #c9e9d9; border-radius: 6px;
-  background: #f4fcf8; font-size: 12px;
+  height: 28px; padding: 0 10px; border: 1px solid #c9e9d9; border-radius: var(--app-radius-sm);
+  background: #f4fcf8; font-size: var(--app-text-sm);
 }
 .graph-explorer__build-drawer .graph-explorer__upload-btn .t-icon { margin-right: 4px; }
 .graph-explorer__build-drawer .graph-explorer__empty-block {
   display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px;
-  background: #f7f8fa; border: 1px solid #eef0f3; border-radius: 8px; cursor: default;
+  background: #f7f8fa; border: 1px solid #eef0f3; border-radius: var(--app-radius-md); cursor: default;
 }
-.graph-explorer__build-drawer .graph-explorer__empty-icon { font-size: 16px; color: #a6acb8; }
-.graph-explorer__build-drawer .graph-explorer__empty { font-size: 12px; color: #8b919c; }
+.graph-explorer__build-drawer .graph-explorer__empty-icon { font-size: var(--app-text-xl); color: #a6acb8; }
+.graph-explorer__build-drawer .graph-explorer__empty { font-size: var(--app-text-sm); color: #8b919c; }
 .graph-explorer__build-drawer .graph-explorer__docs { display: block; max-height: 176px; overflow: auto; }
 .graph-explorer__build-drawer .graph-explorer__docs .t-checkbox {
-  display: flex; width: 100%; margin: 0; padding: 8px 10px; border-radius: 6px; box-sizing: border-box;
+  display: flex; width: 100%; margin: 0; padding: 8px 10px; border-radius: var(--app-radius-sm); box-sizing: border-box;
 }
 .graph-explorer__build-drawer .graph-explorer__docs .t-checkbox:hover { background: #f7f8fa; }
 .graph-explorer__build-drawer .graph-explorer__templates { display: block; }
 .graph-explorer__build-drawer .graph-explorer__templates .t-radio {
   display: flex; width: 100%; margin: 0; padding: 10px 12px;
-  border: 1px solid var(--td-component-border, #e3e8ee); border-radius: 8px; box-sizing: border-box;
+  border: 1px solid var(--td-component-border); border-radius: var(--app-radius-md); box-sizing: border-box;
 }
 .graph-explorer__build-drawer .graph-explorer__templates .t-radio.t-is-checked {
   border-color: #a9e0c4; background: #f2fbf6;
 }
 .graph-explorer__build-drawer .graph-explorer__template-name {
-  font-size: 13px; font-weight: 600; color: var(--td-text-color-primary, #1f2329);
+  font-size: var(--app-text-md); font-weight: 600; color: var(--td-text-color-primary);
 }
 .graph-explorer__build-drawer .graph-explorer__tpl-current {
   display: flex; align-items: center; gap: 10px; padding: 11px 14px;
-  border: 1px solid #a9e0c4; background: #f2fbf6; border-radius: 8px;
+  border: 1px solid #a9e0c4; background: #f2fbf6; border-radius: var(--app-radius-md);
 }
 .graph-explorer__build-drawer .graph-explorer__tpl-ico {
-  width: 26px; height: 26px; border-radius: 6px; background: var(--td-brand-color, #00a870);
-  color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; flex: 0 0 auto;
+  width: 26px; height: 26px; border-radius: var(--app-radius-sm); background: var(--td-brand-color);
+  color: #fff; display: flex; align-items: center; justify-content: center; font-size: var(--app-text-base); flex: 0 0 auto;
 }
 .graph-explorer__build-drawer .graph-explorer__tpl-name {
-  font-size: 13px; font-weight: 600; color: var(--td-text-color-primary, #1f2329);
+  font-size: var(--app-text-md); font-weight: 600; color: var(--td-text-color-primary);
 }
 .graph-explorer__build-drawer .graph-explorer__tpl-badge {
-  margin-left: auto; font-size: 11px; color: #6f7785; background: #fff;
+  margin-left: auto; font-size: var(--app-text-xs); color: #6f7785; background: #fff;
   border: 1px solid #e3e8ee; border-radius: 20px; padding: 2px 8px; white-space: nowrap;
 }
 .graph-explorer__build-drawer .graph-explorer__build-footer { padding: 14px 16px; }
 .graph-explorer__build-drawer .graph-explorer__build-footer .graph-explorer__start {
-  width: 100%; height: 40px; font-size: 14px; font-weight: 600;
+  width: 100%; height: 40px; font-size: var(--app-text-base); font-weight: 600;
 }
 /* 自适应高度的抽屉加左侧圆角与投影，明确它是浮层而非被截断的页面 */
 .graph-explorer__build-drawer .t-drawer__content-wrapper {
-  border-radius: 12px 0 0 12px; box-shadow: -8px 0 28px rgba(0, 0, 0, .14); overflow: hidden;
+  border-radius: var(--app-radius-xl) 0 0 12px; box-shadow: -8px 0 28px rgba(0, 0, 0, .14); overflow: hidden;
 }
 
 .graph-explorer__rebuild-hint {
   display: flex; align-items: center; gap: 6px;
   margin: 10px 0 2px; color: var(--td-text-color-placeholder);
-  font-size: 12px; line-height: 1.5;
+  font-size: var(--app-text-sm); line-height: 1.5;
 }
 .graph-explorer__publish-btn { margin-top: 4px; }
 .graph-explorer__publish-state {
   margin: 8px 0 2px; color: var(--td-success-color);
-  font-size: 12px; line-height: 1.5;
+  font-size: var(--app-text-sm); line-height: 1.5;
 }
 
 .graph-explorer__trial { display: flex; flex-direction: column; gap: 12px; }
@@ -6024,17 +6024,17 @@ aside :deep(.t-select) {
   margin-bottom: 8px;
 }
 .graph-explorer__trial-strategy-label {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
   white-space: nowrap;
 }
-.graph-explorer__trial-hint { margin: 0; color: var(--td-text-color-secondary); font-size: 12px; }
+.graph-explorer__trial-hint { margin: 0; color: var(--td-text-color-secondary); font-size: var(--app-text-sm); }
 .graph-explorer__trial-run { margin-top: 4px; }
-.graph-explorer__trial-error { color: var(--td-error-color); font-size: 12px; }
-.graph-explorer__trial-summary { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--td-text-color-secondary); }
+.graph-explorer__trial-error { color: var(--td-error-color); font-size: var(--app-text-sm); }
+.graph-explorer__trial-summary { display: flex; align-items: center; gap: 8px; font-size: var(--app-text-sm); color: var(--td-text-color-secondary); }
 .graph-explorer__trial-seg { border-top: 1px solid var(--td-border-level-1-color); padding-top: 10px; }
-.graph-explorer__trial-seg-q { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
-.graph-explorer__trial-cand { display: flex; justify-content: space-between; padding: 5px 0; font-size: 12px; }
+.graph-explorer__trial-seg-q { margin: 0 0 8px; font-size: var(--app-text-md); font-weight: 600; }
+.graph-explorer__trial-cand { display: flex; justify-content: space-between; padding: 5px 0; font-size: var(--app-text-sm); }
 .graph-explorer__trial-cand-score { color: var(--td-brand-color); font-variant-numeric: tabular-nums; }
-.graph-explorer__trial-none { margin: 0; font-size: 12px; color: var(--td-text-color-placeholder); }
+.graph-explorer__trial-none { margin: 0; font-size: var(--app-text-sm); color: var(--td-text-color-placeholder); }
 </style>
