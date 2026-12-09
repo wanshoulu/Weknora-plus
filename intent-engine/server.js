@@ -22,6 +22,7 @@ const http = require('http');
 const { runDraftIntentTrial } = require('./lib/intent-draft-trial');
 const { localEmbedTexts } = require('./lib/local-embed');
 const { toIntentDocument } = require('./lib/v41-bridge');
+const { resolveGraphProfile } = require('./lib/graph-profile');
 
 const PORT = Number(process.env.PORT || 18091);
 
@@ -59,7 +60,14 @@ const server = http.createServer(async (req, res) => {
       }
       const query = String(body.query || '').trim();
       if (!query) return send(res, 400, { error: 'ORG_GRAPH_TRIAL_QUERY', message: 'query required' });
-      const doc = toIntentDocument(graph);
+      // Graph profile: how this graph's nodes should be read as trial
+      // candidates. Absent (or bridge omitted) the V4.1 bridge runs and every
+      // profile knob falls back to the INTENT defaults -- byte-identical to
+      // the pre-profile behaviour for every existing caller.
+      const profile = resolveGraphProfile(body.graphProfile);
+      const doc = profile.bridge === 'raw'
+        ? { nodes: graph.nodes, edges: graph.edges }
+        : toIntentDocument(graph);
       const policy = body.policy || { strategy: 'rules', topK: 5 };
       // One access line per trial: endpoint, query head and policy. This is
       // what makes "is the engine being called once or twice per turn?"
@@ -71,7 +79,7 @@ const server = http.createServer(async (req, res) => {
       // Single trial call, same contract as the graph-builder /trial
       // consumer: the engine's normalize() already strips spoken fillers.
       if (!streaming) {
-        const result = await runDraftIntentTrial(doc, query, policy, { embed: localEmbedTexts });
+        const result = await runDraftIntentTrial(doc, query, policy, { embed: localEmbedTexts, graphProfile: profile });
         return send(res, 200, { success: true, data: { ...result, source_node_count: graph.nodes.length, intent_node_count: doc.nodes.length } });
       }
 
@@ -98,6 +106,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const result = await runDraftIntentTrial(doc, query, policy, {
           embed: localEmbedTexts,
+          graphProfile: profile,
           onStage: (event) => emitLine({ type: 'stage', ...event }),
         });
         emitLine({ type: 'result', success: true, data: { ...result, source_node_count: graph.nodes.length, intent_node_count: doc.nodes.length } });

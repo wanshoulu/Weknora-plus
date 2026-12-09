@@ -326,18 +326,23 @@ func (p *PluginGraphIntent) OnEvent(ctx context.Context,
 		if kb == nil || kb.Type != types.KnowledgeBaseTypeGraph {
 			continue
 		}
-		// Family gate: the intent engine answers classification questions
-		// against intent-family graphs (LEAF/INTENT nodes are recognisable
-		// requests). Native-mode graphs (entity family by construction) live
-		// in Neo4j and are consumed by the entity search stage; entity- and
-		// general-family schema graphs describe records and relations the
-		// engine has no vocabulary for -- trialling them used to produce a
-		// silent no_match that looked like a legitimate empty answer.
-		// IsIntentFamilyGraph also folds in the explicit strategy=off
-		// opt-out, so both old skip branches collapse into this predicate.
-		if !kb.IsIntentFamilyGraph() {
+		// Family gate. Intent-family graphs keep the pre-profile contract:
+		// no graphProfile is sent and every engine knob defaults to the
+		// behaviour this pipeline has always had. Entity-family graphs are
+		// now trialled too, with the entity graphProfile (raw nodes,
+		// title-keyed, no intent vocabulary) — that profile is what turns the
+		// old silent no_match into real recall. General-family graphs have no
+		// known vocabulary to route on, so they stay out. The strategy=off
+		// opt-out applies to every family.
+		strategy := kb.EffectiveGraphIntentStrategy()
+		if strategy == types.GraphIntentStrategyOff {
+			logger.Debugf(ctx, "[GraphIntent] kb=%s strategy=off, skipped", kb.ID)
+			continue
+		}
+		family := kb.GraphTemplateFamily()
+		if family != types.GraphTemplateFamilyIntent && family != types.GraphTemplateFamilyEntity {
 			logger.Debugf(ctx, "[GraphIntent] kb=%s family=%s strategy=%s, skipped",
-				kb.ID, kb.GraphTemplateFamily(), kb.EffectiveGraphIntentStrategy())
+				kb.ID, family, strategy)
 			continue
 		}
 		hit, ok := p.trialKB(ctx, kb, query)
@@ -373,6 +378,7 @@ func (p *PluginGraphIntent) trialKB(ctx context.Context,
 		topK:             5,
 		matchThreshold:   kb.EffectiveGraphIntentMatchThreshold(),
 		clarifyThreshold: kb.EffectiveGraphIntentClarifyThreshold(),
+		graphProfile:     graphProfileForKB(kb),
 	}
 	res, err := p.trial(ctx, graph, query, pol)
 	if err != nil {
@@ -587,6 +593,10 @@ type graphIntentTrialPolicy struct {
 	topK             int
 	matchThreshold   int
 	clarifyThreshold int
+	// graphProfile rides to the engine as body.graphProfile; nil omits the
+	// key, which keeps every existing intent-family KB byte-for-byte on the
+	// pre-profile wire contract.
+	graphProfile map[string]any
 }
 
 // body builds the engine policy object, omitting thresholds left at their
@@ -607,6 +617,38 @@ func (pol graphIntentTrialPolicy) body() map[string]any {
 		p["clarifyThreshold"] = pol.clarifyThreshold
 	}
 	return p
+}
+
+// graphProfileForKB maps a graph KB's template family onto the engine graph
+// profile. Intent-family graphs send nothing: every profile knob defaults to
+// the pre-profile behaviour, so the wire contract and the verdicts of every
+// existing KB are unchanged. Entity-family graphs send the entity profile —
+// raw nodes (no V4.1 bridge), title as the candidate name, no action
+// vocabulary, name-in-query matching — which is what makes "张三属于哪个部门"
+// answerable instead of a silent no_match. General-family graphs have no
+// known vocabulary, so they keep the entity profile too: raw nodes and title
+// matching are the only honest reading of an unknown shape, and the family
+// gate below still keeps them out of the pipeline until a caller opts in.
+func graphProfileForKB(kb *types.KnowledgeBase) map[string]any {
+	if kb == nil {
+		return nil
+	}
+	if kb.GraphTemplateFamily() == types.GraphTemplateFamilyIntent {
+		return nil
+	}
+	return map[string]any{
+		"bridge":             "raw",
+		"nodeTypes":          nil,
+		"textField":          "title",
+		"utteranceFields":    []string{"title"},
+		"semanticFields":     []string{"title", "job_title", "skills", "bio"},
+		"intentTypeField":    nil,
+		"objectField":        nil,
+		"substrMatch":        true,
+		"transferHeuristics": false,
+		"bareTopicMaxLen":    8,
+		"profileNotes":       "entity-family graph: raw nodes, title-keyed, no intent vocabulary",
+	}
 }
 
 // trial calls the intent-engine sidecar. pol carries the KB's recall strategy
@@ -643,6 +685,9 @@ func (p *PluginGraphIntent) trialTopKStream(ctx context.Context, graph map[strin
 		"graph":  graph,
 		"query":  query,
 		"policy": pol.body(),
+	}
+	if pol.graphProfile != nil {
+		body["graphProfile"] = pol.graphProfile
 	}
 	buf, err := json.Marshal(body)
 	if err != nil {

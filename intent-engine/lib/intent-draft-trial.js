@@ -8,6 +8,7 @@
 const https = require('https');
 const http = require('http');
 const { API_ROUTES } = require('./api-keys');
+const { resolveGraphProfile, actionWordsFor, distractorsFor, DEFAULT_ACTION_WORDS } = require('./graph-profile');
 
 const EMBEDDING_MODEL = 'text-embedding-v4';
 const DEFAULT_POLICY = Object.freeze({ strategy: 'hybrid', model: 'auto', topK: 5, matchThreshold: 55, clarifyThreshold: 40, ambiguityMargin: 9 });
@@ -43,12 +44,13 @@ function strings(input) { return Array.isArray(input) ? input.map(string).filter
 function normalize(input) { return string(input).toLowerCase().replace(/打钱/g, '转账').replace(/汇钱/g, '汇款').replace(/(?:转|打|汇)\s*\d+(?:\.\d+)?\s*[\u4e00-\u9fa5]*/g, '转账').replace(/[\s，。！？、,.!?：:；;（）()“”"'\-_/]/g, ''); }
 function grams(input) { const s = normalize(input); return new Set(s.length < 2 ? (s ? [s] : []) : Array.from({ length: s.length - 1 }, (_, i) => s.slice(i, i + 2))); }
 function dice(a, b) { const x = grams(a), y = grams(b); if (!x.size || !y.size) return 0; let n = 0; x.forEach((g) => { if (y.has(g)) n++; }); return 2 * n / (x.size + y.size); }
-function inferAction(query) {
+function inferAction(query, actionWords) {
   const q = string(query);
   if (/^(转账|汇款|理财|贷款|还款)$/.test(q)) return '';
   // Transfer execution patterns (ported from intent-evaluator-v2.js line 312)
   if (/给.+(?:转|打)\s*\d+|给.+(?:转账|汇款|打钱)|给.+转.*(?:钱|元|块|美元|欧元|外币)|(?:转|打|汇)\s*\d+/.test(q)) return 'DO';
-  for (const key of ['CANCEL', 'CHANGE', 'QUERY', 'ASK', 'DO']) if (ACTION_WORDS[key].test(q)) return key;
+  const words = actionWords || DEFAULT_ACTION_WORDS;
+  for (const key of ['CANCEL', 'CHANGE', 'QUERY', 'ASK', 'DO']) if (words[key] && words[key].test(q)) return key;
   return '';
 }
 function bestExpression(query, expressions) {
@@ -90,7 +92,8 @@ function inferPayees(query) {
   }
   return explicit;
 }
-function analyzeTransfer(query) {
+function analyzeTransfer(query, transferHeuristics) {
+  if (transferHeuristics === false) return null;
   const q = string(query);
   const transferExecution = /给.+(转|打)\s*[0-9]+|给.+(转账|汇款|打钱)|给.+转.*(钱|元|块|美元|欧元|外币)|(?:转|打|汇)\s*[0-9]+/.test(q)
     // 动词前置结构：「转账给张三500元」「转账500元给张三」「汇款给李四」
@@ -116,20 +119,53 @@ function analyzeTransfer(query) {
   const payees = inferPayees(payeeSource);
   return { amount, payees, payeeCount: payees.length };
 }
-function localRecall(document, query, transfer) {
-  const action = transfer ? 'DO' : inferAction(query);
+function localRecall(document, query, transfer, profile) {
+  const prof = profile || resolveGraphProfile(undefined);
+  const actionWords = actionWordsFor(prof);
+  const action = transfer ? 'DO' : inferAction(query, actionWords);
   const q = normalize(query);
   const byId = new Map(document.nodes.map((n) => [n.id, n]));
-  return document.nodes.filter((n) => n.type === 'INTENT').map((node) => {
+  const nodeTypes = prof.nodeTypes && prof.nodeTypes.length ? new Set(prof.nodeTypes) : null;
+  const textField = prof.textField || 'name';
+  const utteranceFields = prof.utteranceFields && prof.utteranceFields.length ? prof.utteranceFields : ['utterance_view', 'scope_in'];
+  const objectField = prof.objectField;
+  return document.nodes.filter((n) => (nodeTypes ? nodeTypes.has(n.type) : true)).map((node) => {
     const p = node.properties || {};
-    const name = string(p.name) || node.id;
-    const type = string(p.intent_type);
-    const expression = bestExpression(query, [...strings(p.utterance_view), ...strings(p.scope_in)]);
+    const name = string(p[textField]) || node.id;
+    const type = prof.intentTypeField ? string(p[prof.intentTypeField]) : '';
+    const expression = bestExpression(query, utteranceFields.flatMap((f) => strings(p[f])));
+    // Entity-graph direction: the QUERY contains the candidate's name ("张三
+    // 属于哪个部门" names 张三). Under the intent engine's expression
+    // direction a 2-char name against an 8-char query scores below the
+    // near-name floor, so without this the entity would carry no literal
+    // evidence at all. Gated on prof.substrMatch; the default profile never
+    // enters this branch.
+    const nameInQuery = prof.substrMatch === true && normalize(name).length >= 2 && q.includes(normalize(name));
     const nameSimilarity = dice(query, name);
-    const object = string(p.tb_object_name);
+    const object = objectField ? string(p[objectField]) : '';
     const objectAliases = REFERENCE_OBJECT_ALIASES[object] || [];
-    const semanticText = [name, object, ...strings(p.object_view).slice(0, 2), ...objectAliases, ...strings(p.utterance_view).slice(0, 4)].filter(Boolean).join('；').slice(0, 400);
-    const isTransferIntent = (type === 'DO' || type === 'TRANSFER') && /转账|汇款|转给/.test(name + object + strings(p.utterance_view).join(''));
+    const semanticText = (function assembleSemantic() {
+      // Default layout preserves the original assembly exactly:
+      // name, object, first 2 object_view values, aliases, first 4 utterances.
+      const isDefault = !prof.semanticFields
+        || (prof.semanticFields.join(',') === 'tb_object_name,object_view,utterance_view');
+      if (isDefault) {
+        return [name, object, ...strings(p.object_view).slice(0, 2), ...objectAliases, ...strings(p.utterance_view).slice(0, 4)].filter(Boolean).join('；').slice(0, 400);
+      }
+      const out = [];
+      for (const f of prof.semanticFields) {
+        if (f === 'name') { out.push(name); continue; }
+        if (f === 'object') { out.push(object); continue; }
+        if (f === 'object_aliases') { out.push(...objectAliases); continue; }
+        // Entity properties are usually scalars ("title": "张三"); intent
+        // properties are arrays ("utterance_view": [...]). Accept both.
+        const value = p[f];
+        if (typeof value === 'string') out.push(string(value));
+        else out.push(...strings(value));
+      }
+      return out.filter(Boolean).join('；').slice(0, 400);
+    })();
+    const isTransferIntent = prof.transferHeuristics !== false && (type === 'DO' || type === 'TRANSFER') && /转账|汇款|转给/.test(name + object + strings(p.utterance_view).join(''));
     let objectHit = [object, ...strings(p.object_view), ...objectAliases].map(normalize).filter((term) => term.length >= 2 && q.includes(term)).sort((a, b) => b.length - a.length)[0];
     if (!objectHit && transfer && isTransferIntent) {
       objectHit = object;
@@ -144,7 +180,8 @@ function localRecall(document, query, transfer) {
     let raw = 0;
     if (expression.exact) { raw += 0.56; evidence.push(`表达精确命中：${expression.expression}`); }
     else if (expression.score >= 0.36) { raw += expression.score * 0.39; evidence.push(`相近表达：${expression.expression}`); }
-    if (nameSimilarity >= 0.27) { raw += nameSimilarity * 0.22; evidence.push(`意图名称相近：${name}`); }
+    if (nameInQuery) { raw += 0.56; evidence.push(`名称命中：${name}`); }
+    else if (nameSimilarity >= 0.27) { raw += nameSimilarity * 0.22; evidence.push(`意图名称相近：${name}`); }
     if (objectHit) { raw += Math.min(0.32, 0.16 + objectHit.length * 0.025); evidence.push(`业务对象：${objectHit}`); }
     else if (partialObject) { raw += 0.09; evidence.push(`业务对象部分相近：${object}`); }
     if (transfer && isTransferIntent) {
@@ -177,12 +214,12 @@ function localRecall(document, query, transfer) {
     // Ported from intent-evaluator-v2.js: penalize distractor intents when query is a transfer execution
     if (transfer && !isTransferIntent) {
       const candidateText = normalize(name + object + strings(p.utterance_view).join(''));
-      if (TRANSFER_DISTRACTORS.some((term) => candidateText.includes(term))) {
+      if (distractorsFor(prof).some((term) => candidateText.includes(term))) {
         raw -= 0.35;
         evidence.push('转账执行时非转账意图，降权');
       }
     }
-    if (!expression.score && nameSimilarity < 0.27 && !objectHit && !partialObject && !(transfer && isTransferIntent)) raw = 0;
+    if (!nameInQuery && !expression.score && nameSimilarity < 0.27 && !objectHit && !partialObject && !(transfer && isTransferIntent)) raw = 0;
     const topic = coreTopic(query);
     // 业务限定词检查只作用于字面证据（localRecall 阶段先记录 qualifierGap 标记，
     // 封顶延迟到 semanticRecall 之后：语义向量分 >=70 时豁免——曾致"查下我的总资产"对
@@ -210,9 +247,9 @@ function localRecall(document, query, transfer) {
     };
   });
 }
-function splitQuery(query) {
+function splitQuery(query, profile) {
   const raw = string(query).slice(0, 500);
-  const transfer = analyzeTransfer(raw);
+  const transfer = analyzeTransfer(raw, profile && profile.transferHeuristics);
   if (transfer && transfer.payeeCount > 1) {
     return { shape: 'multi_task_same_intent', segments: [raw], transfer };
   }
@@ -626,7 +663,9 @@ function compact(candidate) {
 }
 
 /** What the literal path actually matched, as opposed to how many rows it scored. */
-function summarizeLocal(lists, segments) {
+function summarizeLocal(lists, segments, profile) {
+  const prof = profile || resolveGraphProfile(undefined);
+  const _actionWords = actionWordsFor(prof);
   const summary = {
     exactExpressions: 0,
     nearExpressions: 0,
@@ -685,7 +724,7 @@ function summarizeLocal(lists, segments) {
     }
   }
   summary.expressions = [...exactTexts, ...nearTexts].slice(0, LOCAL_SAMPLE_MAX);
-  summary.actions = segments.map((segment) => inferAction(segment)).filter(Boolean);
+  summary.actions = segments.map((segment) => inferAction(segment, _actionWords)).filter(Boolean);
   summary.topics = segments.map((segment) => coreTopic(segment)).filter((topic) => topic.length >= 2);
   return summary;
 }
@@ -736,7 +775,8 @@ async function modelJudge(query, segments, selected, routeInfo, call = postProvi
  * prompt can name an intent that is not a confusable neighbour of the
  * candidate, so there is no id to resolve and guessing would promote wrong rows.
  */
-function decide(segment, candidates, policy, judgment, transfer) {
+function decide(segment, candidates, policy, judgment, transfer, profile) {
+  const prof = profile || resolveGraphProfile(undefined);
   const top = candidates[0];
   const selected = judgment && candidates.find((c) => c.id === judgment.id);
   const candidate = selected || top;
@@ -752,7 +792,7 @@ function decide(segment, candidates, policy, judgment, transfer) {
   // A low score still vetoes: matchThreshold is a statement about evidence
   // strength, not about wording, so it stays in force either way.
   const modelAffirmed = !!(judgment && selected && judgment.clarify !== true);
-  const bareTopic = !inferAction(segment) && normalize(segment).length <= 6;
+  const bareTopic = !inferAction(segment, actionWordsFor(prof)) && normalize(segment).length <= prof.bareTopicMaxLen;
   if (!modelAffirmed && bareTopic && top && top.score >= 15) return { status: 'clarify', selectedId: '',
     reason: '只说出了业务主题，尚不清楚是咨询、查询还是办理。',
     graphBasis: graphBasisOf(top),
@@ -761,7 +801,13 @@ function decide(segment, candidates, policy, judgment, transfer) {
   if (!top || top.score < policy.clarifyThreshold) return { status: 'no_match', selectedId: '', reason: '没有足够证据命中当前草稿。', clarification: '', graphBasis: [], promoteIds: [] };
   const margin = top.score - (candidates[1] && candidates[1].score || 0);
   const topic = coreTopic(segment);
-  const topicCovered = topic.length < 4 || candidate.evidence.some((e) => e.startsWith('表达精确命中'))
+  // Under an entity profile a name hit IS the topic: the rest of the query is
+  // the attribute being asked about ("属于哪个部门"), so demanding that the
+  // whole topic appear in the candidate would reject every entity question.
+  const subjectConfirmed = prof.substrMatch === true
+    && candidate.evidence.some((e) => e.startsWith('名称命中：'));
+  const topicCovered = topic.length < 4 || subjectConfirmed
+    || candidate.evidence.some((e) => e.startsWith('表达精确命中'))
     || normalize(candidate.semanticText).includes(topic);
   if (!topicCovered && !modelAffirmed) {
     // The graph's annotated distinction rule beats the generic template: it was
@@ -810,14 +856,17 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   const query = string(rawQuery).slice(0, 500);
   if (!query) throw new Error('请输入用户问题');
   const policy = policyOptions(inputPolicy);
-  const intentCount = document.nodes.filter((n) => n.type === 'INTENT').length;
+  const profile = resolveGraphProfile(dependencies && dependencies.graphProfile);
+  const intentCount = profile.nodeTypes
+    ? document.nodes.filter((n) => profile.nodeTypes.includes(n.type)).length
+    : document.nodes.length;
   // 大图治理：语义向量召回始终保留——字符级 dice 对中文口语变体区分度差
   // （"查下我的总资产" vs "查下我的积分" dice 高达 0.545），没有语义层的
   // 打分会在 top3 里混入不相关意图。LLM 裁决按预筛后的 topK 候选计费
   // （每次一段短 prompt），与图谱规模无关，故不再按意图数关闭；只在超过
   // 硬上限时整体拒绝。
   if (intentCount > 2000) throw new Error('当前图谱超过 2000 个具体意图，试问引擎不支持该规模');
-  const shape = splitQuery(query);
+  const shape = splitQuery(query, profile);
   const transfer = shape.transfer || null;
   const stages = { local: 'ok', graph: 'skipped', semantic: 'skipped', model: 'skipped' };
   // Per-path wall clock and volume, so a consumer can show what each path cost
@@ -851,11 +900,11 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   // "the next one" from the last completed stage, which is wrong whenever a
   // stage is skipped entirely.
   reportStage('local', 'running', 0, null);
-  const perSegment = shape.segments.map((segment) => localRecall(document, segment, transfer));
+  const perSegment = shape.segments.map((segment) => localRecall(document, segment, transfer, profile));
   stageTimings.local = Date.now() - localStartedAt;
   stats.scoredCandidates = perSegment.reduce((sum, list) => sum + list.length, 0);
   stats.localHits = perSegment.reduce((sum, list) => sum + list.filter((c) => c.localScore > 0).length, 0);
-  stats.local = summarizeLocal(perSegment, shape.segments);
+  stats.local = summarizeLocal(perSegment, shape.segments, profile);
   reportStage('local', stages.local, stageTimings.local, {
     scored: stats.scoredCandidates,
     hits: stats.localHits,
@@ -983,7 +1032,7 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
   } : null);
   const segments = selected.map((candidates, index) => {
     const judgment = judgments.find((item) => item.segment === index);
-    const decision = decide(shape.segments[index], candidates, policy, judgment, transfer);
+    const decision = decide(shape.segments[index], candidates, policy, judgment, transfer, profile);
     const { promoteIds, ...verdict } = decision;
     // Every intent the clarification names must be answerable. The consumer
     // numbers this list and the user replies with a number, so a name that is
@@ -1049,4 +1098,5 @@ module.exports = {
   DEFAULT_POLICY, capabilities, policyOptions, splitQuery, localRecall, runDraftIntentTrial,
   semanticRecall, decide, buildGraphIndex, annotateConfusable, graphClarification, graphBasisOf,
   clarificationAlternatives, clarificationAlternativeRows, summarizeLocal,
+  resolveGraphProfile, actionWordsFor, distractorsFor, inferAction, analyzeTransfer,
 };

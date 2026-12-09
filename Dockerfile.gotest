@@ -1,0 +1,22 @@
+# Reusable Go test runner for WeKnora: mirrors Dockerfile.app.graph's builder
+# stage (same base image, same CGO/sqlite dependency, same proxy) so that
+# `go test` compiles exactly what `make build-prod` compiles.
+#
+# Modules are pre-downloaded into the image layer so test runs don't re-fetch;
+# the source tree is bind-mounted at run time.
+FROM golang:1.26-bookworm
+
+WORKDIR /app
+
+ENV GOPROXY=https://goproxy.cn,direct \
+    GOSUMDB=off \
+    CGO_ENABLED=1 \
+    CGO_CFLAGS="-Wno-deprecated-declarations"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libsqlite3-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY go.mod go.sum ./
+COPY third_party/anydoc-go/go.mod third_party/anydoc-go/go.mod
+RUN go mod download

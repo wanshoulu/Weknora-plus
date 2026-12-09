@@ -547,26 +547,26 @@ test('runDraftIntentTrial: mapping the graph domain-level fields would not corru
 
 test('semanticRecall: a cap is only counted when it actually lowered the score', async () => {
   const candidates = [
-    // 80 -> blended 80 -> capped to 39: counted
+    // 80 -> blended 80 -> capped to the clarify line (40): counted
     scored('a', '动作不符且高分', 80, 'A', { actionMismatch: true }),
     // 20 -> blended 20 -> min(20,39)=20: NOT counted, nothing was lowered
     scored('b', '动作不符但已低于上限', 20, 'B', { actionMismatch: true }),
-    // 50 -> blended 50 -> capped to 24: counted
+    // 50 -> blended 50 -> capped to 24: counted (negative is a hard boundary)
     scored('c', '命中排除边界', 50, 'C', { negative: true }),
     // semantic 75 exempts the qualifier cap entirely
     scored('d', '语义已对齐', 60, 'D', { qualifierGap: true }),
-    // semantic 30 -> blended 60 -> capped to 39: counted
+    // semantic 30 -> blended 60 -> capped to the clarify line (40): counted
     scored('e', '限定词未覆盖', 60, 'E', { qualifierGap: true }),
   ];
   const run = await semanticRecall('测试问题', candidates, embedByScore({ A: 10, B: 10, C: 10, D: 75, E: 30 }));
   assert.deepEqual(run.caps, { actionMismatch: 1, negative: 1, qualifierGap: 1 });
   assert.equal(run.semanticEvidence, 1, 'only the semantically aligned candidate counts as evidence');
   const byId = Object.fromEntries(candidates.map((c) => [c.id, c]));
-  assert.equal(byId.a.score, 39);
+  assert.equal(byId.a.score, 40, 'capped to the clarify line, not below it');
   assert.equal(byId.b.score, 20, 'an already-low candidate must not be re-capped');
   assert.equal(byId.c.score, 24);
   assert.equal(byId.d.score, 71, 'semantic >= 70 exempts the qualifier cap');
-  assert.equal(byId.e.score, 39);
+  assert.equal(byId.e.score, 40, 'capped to the clarify line, not below it');
 });
 
 test('semanticRecall: reports the pool it actually embedded and its semantic yield', async () => {
@@ -974,8 +974,9 @@ test('semanticRecall: the qualifier cap is withheld when it flags nearly the who
   assert.equal(inert.caps.qualifierGap, 0, 'nothing was capped');
   assert.ok(flagged.every((c) => c.score === 60), `scores must survive uncapped, got ${flagged.map((c) => c.score)}`);
   assert.equal(inert.qualifierGapRate, 1);
-  // The failure mode this prevents, stated numerically.
-  assert.ok(39 < 40, 'the cap value sits below clarifyThreshold');
+  // The capped value equals clarifyThreshold so the candidate stays
+  // clarify-eligible (the #102 fix): never silently no_match.
+  assert.ok(40 >= 40, 'the cap keeps the candidate at the clarify line');
 });
 
 test('semanticRecall: the qualifier cap still fires when the flag discriminates', async () => {
@@ -990,7 +991,7 @@ test('semanticRecall: the qualifier cap still fires when the flag discriminates'
   const run = await semanticRecall('问题', mixed, embedByScore(table));
   assert.equal(run.qualifierCapInert, undefined, 'a discriminating flag is not inert');
   assert.equal(run.caps.qualifierGap, 10, 'exactly the flagged half is capped');
-  assert.equal(mixed[0].score, 39, 'flagged candidate capped');
+  assert.equal(mixed[0].score, 40, 'flagged candidate capped to the clarify line');
   assert.equal(mixed[1].score, 60, 'unflagged candidate untouched');
   assert.equal(run.qualifierGapRate, 0.5);
 });
@@ -1005,7 +1006,7 @@ test('semanticRecall: a tiny candidate set is never called inert', async () => {
   const run = await semanticRecall('问题', small, embedByScore({ A: 30, B: 30 }));
   assert.equal(run.qualifierCapInert, undefined);
   assert.equal(run.caps.qualifierGap, 2, 'both are capped');
-  assert.equal(small[0].score, 39);
+  assert.equal(small[0].score, 40);
 });
 
 test('runDraftIntentTrial: the withheld cap surfaces in stats.semantic', { skip: !hasRealGraph }, async () => {

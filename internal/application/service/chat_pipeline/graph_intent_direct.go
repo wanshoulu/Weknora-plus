@@ -363,15 +363,23 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 		if err != nil || kb == nil || kb.Type != types.KnowledgeBaseTypeGraph {
 			continue
 		}
-		// Family gate (same predicate the non-direct path uses): only
-		// intent-family graphs with the strategy not off are trialled. An
-		// entity-family graph handed to this agent used to come back as a
-		// silent no_match -- the count below lets the fallback message say
-		// WHY nothing was trialled instead of the user guessing.
-		if !kb.IsIntentFamilyGraph() {
+		// Family gate (same predicate the non-direct path uses): intent- and
+		// entity-family graphs with the strategy not off are trialled; an
+		// entity graph carries the entity graphProfile so its nodes are read
+		// as records instead of intents. General-family graphs stay out. The
+		// skipped counter lets the fallback message say WHY nothing was
+		// trialled instead of the user guessing.
+		strategy := kb.EffectiveGraphIntentStrategy()
+		if strategy == types.GraphIntentStrategyOff {
+			skippedNonIntent++
+			logger.Debugf(ctx, "[GraphIntentDirect] kb=%s strategy=off, skipped", kb.ID)
+			continue
+		}
+		family := kb.GraphTemplateFamily()
+		if family != types.GraphTemplateFamilyIntent && family != types.GraphTemplateFamilyEntity {
 			skippedNonIntent++
 			logger.Debugf(ctx, "[GraphIntentDirect] kb=%s family=%s strategy=%s, skipped",
-				kb.ID, kb.GraphTemplateFamily(), kb.EffectiveGraphIntentStrategy())
+				kb.ID, family, strategy)
 			continue
 		}
 		verdict := p.trialKB(ctx, chatManage, kb, query)
@@ -451,6 +459,7 @@ func (p *PluginGraphIntentDirect) trialKB(ctx context.Context,
 		topK:             graphIntentDirectTopK,
 		matchThreshold:   kb.EffectiveGraphIntentMatchThreshold(),
 		clarifyThreshold: kb.EffectiveGraphIntentClarifyThreshold(),
+		graphProfile:     graphProfileForKB(kb),
 	}
 
 	// The callback runs on this goroutine inside the NDJSON read loop, so the

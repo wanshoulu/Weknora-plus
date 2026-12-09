@@ -86,9 +86,10 @@ func NewSearchGraphIntentTool(
 
 // sidecarRequest is the /trial payload.
 type sidecarRequest struct {
-	Graph  map[string]any `json:"graph"`
-	Query  string         `json:"query"`
-	Policy map[string]any `json:"policy,omitempty"`
+	Graph        map[string]any `json:"graph"`
+	Query        string         `json:"query"`
+	Policy       map[string]any `json:"policy,omitempty"`
+	GraphProfile map[string]any `json:"graphProfile,omitempty"`
 }
 
 // sidecarCandidate mirrors one candidate row of the sidecar response.
@@ -112,6 +113,32 @@ type sidecarResponse struct {
 	IntentCount int              `json:"intentCount"`
 	Segments    []sidecarSegment `json:"segments"`
 	Reason      string           `json:"reason"`
+}
+
+// toolGraphProfileForKB mirrors the pipeline's graphProfileForKB: intent
+// family sends nothing (pre-profile contract), other families send the entity
+// profile so the engine reads their nodes as records. Kept local because the
+// pipeline package imports the tools package, not the other way around.
+func toolGraphProfileForKB(kb *types.KnowledgeBase) map[string]any {
+	if kb == nil {
+		return nil
+	}
+	if kb.GraphTemplateFamily() == types.GraphTemplateFamilyIntent {
+		return nil
+	}
+	return map[string]any{
+		"bridge":             "raw",
+		"nodeTypes":          nil,
+		"textField":          "title",
+		"utteranceFields":    []string{"title"},
+		"semanticFields":     []string{"title", "job_title", "skills", "bio"},
+		"intentTypeField":    nil,
+		"objectField":        nil,
+		"substrMatch":        true,
+		"transferHeuristics": false,
+		"bareTopicMaxLen":    8,
+		"profileNotes":       "entity-family graph: raw nodes, title-keyed, no intent vocabulary",
+	}
 }
 
 // kbIntentStrategy returns the KB's configured recall strategy for the
@@ -203,8 +230,8 @@ func (t *SearchGraphIntentTool) trialKB(ctx context.Context, kbID, query string)
 		hit.Err = "not a graph KB"
 		return hit
 	}
-	if family := kb.GraphTemplateFamily(); family != types.GraphTemplateFamilyIntent {
-		hit.Err = fmt.Sprintf("%s-family graph: intent recognition needs an intent-family graph", family)
+	if family := kb.GraphTemplateFamily(); family != types.GraphTemplateFamilyIntent && family != types.GraphTemplateFamilyEntity {
+		hit.Err = fmt.Sprintf("%s-family graph: intent recognition supports intent- and entity-family graphs", family)
 		return hit
 	}
 	if strategy := kbIntentStrategy(kb); strategy == types.GraphIntentStrategyOff {
@@ -227,9 +254,10 @@ func (t *SearchGraphIntentTool) trialKB(ctx context.Context, kbID, query string)
 		policy["clarifyThreshold"] = v
 	}
 	body := sidecarRequest{
-		Graph:  graph,
-		Query:  query,
-		Policy: policy,
+		Graph:        graph,
+		Query:        query,
+		Policy:       policy,
+		GraphProfile: toolGraphProfileForKB(kb),
 	}
 	buf, err := json.Marshal(body)
 	if err != nil {
