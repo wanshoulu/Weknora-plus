@@ -1,6 +1,7 @@
 package service
 
 import (
+	"time"
 	"context"
 	"errors"
 	"sync"
@@ -109,6 +110,9 @@ func (r *kbDeleteSyncLogRepo) CancelPendingByDataSource(_ context.Context, dsID 
 	return nil
 }
 func (r *kbDeleteSyncLogRepo) CleanupOldLogs(_ context.Context, _ int) error { return nil }
+func (r *kbDeleteSyncLogRepo) FailStaleRunningLogs(_ context.Context, _ time.Duration) (int64, error) {
+	return 0, nil
+}
 
 var _ interfaces.SyncLogRepository = (*kbDeleteSyncLogRepo)(nil)
 

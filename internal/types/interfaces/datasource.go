@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"context"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/hibiken/asynq"
@@ -139,4 +140,11 @@ type SyncLogRepository interface {
 	// Failed logs of live sources are retained because they may be awaiting retry.
 	// defaultRetentionDays applies to missing sources and unset policies.
 	CleanupOldLogs(ctx context.Context, defaultRetentionDays int) error
+
+	// FailStaleRunningLogs closes running sync logs whose StartedAt predates
+	// maxStaleRunningAge. A worker crash (OOM kill, node loss) after Asynq
+	// exhausts its retries leaves the log running forever, and HasRunningSync
+	// would then block every future scheduled sync for that source. Runs on
+	// the daily housekeeping cron; returns the number of logs closed.
+	FailStaleRunningLogs(ctx context.Context, maxStaleRunningAge time.Duration) (int64, error)
 }

@@ -85,12 +85,13 @@ func (s *Scheduler) Start(ctx context.Context) error {
 				ds.ID, ds.SyncSchedule, err)
 		}
 	}
-	// Retention also runs for paused and manual-only sources. Reuse this
-	// runner so StopWithin waits for cleanup along with in-flight sync jobs.
+	// Retention and stale-run recovery also run for paused and manual-only
+	// sources. Reuse this runner so StopWithin waits for both along with
+	// in-flight sync jobs.
 	if _, err := s.cron.AddJob("@daily", cron.NewChain(
 		cron.SkipIfStillRunning(cron.DefaultLogger),
-	).Then(cron.FuncJob(s.cleanupSyncLogs))); err != nil {
-		return fmt.Errorf("register sync log retention: %w", err)
+	).Then(cron.FuncJob(s.dailySyncLogHousekeeping))); err != nil {
+		return fmt.Errorf("register sync log housekeeping: %w", err)
 	}
 
 	s.cron.Start()
@@ -103,6 +104,30 @@ func (s *Scheduler) cleanupSyncLogs() {
 	defer cancel()
 	if err := s.syncLogRepo.CleanupOldLogs(ctx, 30); err != nil {
 		logger.Warnf(ctx, "[Scheduler] sync log retention failed: %v", err)
+	}
+}
+
+// maxStaleRunningAge bounds how long a running sync log may stay open before
+// housekeeping closes it. Asynq caps a sync at MaxRetry(5) x Timeout(2h) ≈ 12h
+// worst case; 24h adds a wide margin for clock skew and slow final writes
+// while a genuinely live run can never reach the cutoff.
+const maxStaleRunningAge = 24 * time.Hour
+
+// dailySyncLogHousekeeping runs retention plus stale-running recovery in one
+// guarded daily job. A worker crash after Asynq exhausts its retries leaves a
+// running log behind, and HasRunningSync would then permanently skip every
+// scheduled sync for that data source — this is the only recovery path.
+func (s *Scheduler) dailySyncLogHousekeeping() {
+	s.cleanupSyncLogs()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	closed, err := s.syncLogRepo.FailStaleRunningLogs(ctx, maxStaleRunningAge)
+	if err != nil {
+		logger.Warnf(ctx, "[Scheduler] stale running sync log recovery failed: %v", err)
+		return
+	}
+	if closed > 0 {
+		logger.Warnf(ctx, "[Scheduler] closed %d stale running sync log(s) older than %s", closed, maxStaleRunningAge)
 	}
 }
 

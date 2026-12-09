@@ -268,6 +268,9 @@ func (r *processSyncSyncLogRepo) CancelPendingByDataSource(context.Context, stri
 	return nil
 }
 func (r *processSyncSyncLogRepo) CleanupOldLogs(context.Context, int) error { return nil }
+func (r *processSyncSyncLogRepo) FailStaleRunningLogs(context.Context, time.Duration) (int64, error) {
+	return 0, nil
+}
 
 func TestAllFetchedItemsFailedError(t *testing.T) {
 	err := allFetchedItemsFailedError(&types.SyncResult{

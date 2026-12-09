@@ -255,6 +255,33 @@ func (r *SyncLogRepository) HasRunningSync(ctx context.Context, dsID string) (bo
 	return count > 0, nil
 }
 
+// FailStaleRunningLogs closes running sync logs older than maxAge with a
+// terminal failed status. Asynq retries eventually stop (MaxRetry 5 x 2h
+// timeout ≈ 12h worst case); a worker crash after that — or a lost final
+// acknowledgement — leaves the row running forever, and the scheduler's
+// HasRunningSync gate would then skip every future sync for the source.
+// The 24h default at the call site clears those with a wide margin above
+// the worst-case retry window while never touching a genuinely live run
+// (a 2h-timeout task cannot outlive 12h including retries).
+func (r *SyncLogRepository) FailStaleRunningLogs(
+	ctx context.Context, maxAge time.Duration,
+) (int64, error) {
+	cutoff := time.Now().UTC().Add(-maxAge)
+	res := r.db.WithContext(ctx).
+		Model(&types.SyncLog{}).
+		Where("status = ?", types.SyncLogStatusRunning).
+		Where("started_at < ?", cutoff).
+		Updates(map[string]any{
+			"status":        types.SyncLogStatusFailed,
+			"error_message": "sync log closed by housekeeping: worker stopped reporting (stale running)",
+			"finished_at":   time.Now().UTC(),
+		})
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	return res.RowsAffected, nil
+}
+
 // Update updates an existing sync log entry
 func (r *SyncLogRepository) Update(ctx context.Context, log *types.SyncLog) error {
 	if log == nil {

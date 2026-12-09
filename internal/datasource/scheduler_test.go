@@ -133,6 +133,20 @@ func (r *fakeSyncLogRepo) CleanupOldLogs(_ context.Context, retentionDays int) e
 	return nil
 }
 
+func (r *fakeSyncLogRepo) FailStaleRunningLogs(_ context.Context, maxAge time.Duration) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cutoff := time.Now().UTC().Add(-maxAge)
+	var closed int64
+	for _, log := range r.logs {
+		if log.Status == types.SyncLogStatusRunning && log.StartedAt.Before(cutoff) {
+			log.Status = types.SyncLogStatusFailed
+			closed++
+		}
+	}
+	return closed, nil
+}
+
 func (r *fakeSyncLogRepo) HasRunningSync(_ context.Context, dsID string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

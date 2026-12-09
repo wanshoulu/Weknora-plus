@@ -501,7 +501,18 @@ func (s *DataSourceService) ResolveResourceAncestors(
 	return ancestors, nil
 }
 
-// ManualSync triggers an immediate sync for a data source
+// ManualSync triggers an immediate sync for a data source.
+//
+// Concurrency note (deliberate trade-off, audit #149 P2-B): ManualSync does
+// NOT check HasRunningSync before enqueuing, so a manual sync can run
+// concurrently with a scheduled one for the same data source. This is
+// intentional: manual sync is the only escape hatch when a scheduled sync is
+// wedged (e.g. a stale "running" sync log from a crashed worker blocks the
+// scheduler's HasRunningSync gate forever). Re-adding mutual exclusion here
+// would remove that escape hatch and permanently wedge the data source.
+// Safety net: the daily housekeeping job closes stale running logs
+// (FailStaleRunningLogs, maxStaleRunningAge = 24h), after which scheduled
+// build syncs resume on their own.
 func (s *DataSourceService) ManualSync(ctx context.Context, dsID string) (*types.SyncLog, error) {
 	ds, err := s.GetDataSource(ctx, dsID)
 	if err != nil {
