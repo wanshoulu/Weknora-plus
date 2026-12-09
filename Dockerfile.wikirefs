@@ -1,0 +1,3 @@
+FROM weknora-graph-app:profile119
+COPY WeKnora-wiki-bin /app/WeKnora
+RUN chmod 755 /app/WeKnora

@@ -40,17 +40,17 @@ type SearchGraphIntentInput struct {
 
 // graphIntentHit is one KB's recognition result.
 type graphIntentHit struct {
-	KBID        string   `json:"kb_id"`
-	KBName      string   `json:"kb_name"`
-	Status      string   `json:"status"`
-	Intent      string   `json:"intent,omitempty"`
-	IntentID    string   `json:"intent_id,omitempty"`
-	Score       int      `json:"score,omitempty"`
-	IntentCount int      `json:"intent_count"`
-	Evidence    []string `json:"evidence,omitempty"`
-	Reason      string   `json:"reason,omitempty"`
+	KBID         string   `json:"kb_id"`
+	KBName       string   `json:"kb_name"`
+	Status       string   `json:"status"`
+	Intent       string   `json:"intent,omitempty"`
+	IntentID     string   `json:"intent_id,omitempty"`
+	Score        int      `json:"score,omitempty"`
+	IntentCount  int      `json:"intent_count"`
+	Evidence     []string `json:"evidence,omitempty"`
+	Reason       string   `json:"reason,omitempty"`
 	Alternatives []string `json:"alternatives,omitempty"`
-	Err         string   `json:"error,omitempty"`
+	Err          string   `json:"error,omitempty"`
 }
 
 // SearchGraphIntentTool trials user questions against graph-builder intent
@@ -286,7 +286,7 @@ func (t *SearchGraphIntentTool) trialKB(ctx context.Context, kbID, query string)
 		return hit
 	}
 	var wrapped struct {
-		Success bool           `json:"success"`
+		Success bool            `json:"success"`
 		Data    sidecarResponse `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&wrapped); err != nil {

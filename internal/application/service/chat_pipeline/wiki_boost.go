@@ -12,6 +12,12 @@ import (
 // wikiBoostFactor is the score multiplier applied to wiki page chunks.
 // Wiki pages contain LLM-synthesized, cross-referenced knowledge and should
 // be preferred over raw document chunks when both are available.
+// Reachability note (2026-12 audit): no code path currently creates chunks
+// with ChunkType == "wiki_page" — wiki pages live in wiki_pages and are read
+// through the agent wiki tools, not synced into the chunk index. The fast
+// path below therefore always short-circuits in production today. The plugin
+// is kept intact as the designated consumer for a future wiki-to-chunk sync;
+// do not delete it as dead code without revisiting that plan.
 const wikiBoostFactor = 1.3
 
 // PluginWikiBoost boosts the relevance score of wiki page chunks in search results.

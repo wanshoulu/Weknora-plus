@@ -788,6 +788,47 @@ type wikiReadPageTool struct {
 	mu               sync.Mutex
 }
 
+// wikiRefContentMaxRunes bounds the excerpt a wiki reference carries into the
+// aggregated references list. Wiki pages can be multi-KB content blobs; a full
+// body would inflate the references event and the persisted message payload.
+const wikiRefContentMaxRunes = 1200
+
+// wikiReferenceID is the synthetic identity of a wiki page reference. It is
+// stable across calls and unique per (KB, page); knowledgeRefKey dedups on
+// ID alone, so no chunk index is involved.
+func wikiReferenceID(kbID, slug string) string {
+	return "wiki:" + kbID + ":" + slug
+}
+
+// wikiKnowledgeRefs converts the pages this call surfaced into retrieval
+// references so the references event and the persisted knowledge_references
+// include wiki evidence, same as search_knowledge and query_knowledge_graph.
+// Excerpts are truncated; order follows the caller's page order.
+func wikiKnowledgeRefs(pages []pendingWikiPage) []*types.SearchResult {
+	if len(pages) == 0 {
+		return nil
+	}
+	refs := make([]*types.SearchResult, 0, len(pages))
+	seen := make(map[string]bool, len(pages))
+	for _, pg := range pages {
+		if pg.page == nil || pg.kbID == "" || pg.page.Slug == "" {
+			continue
+		}
+		id := wikiReferenceID(pg.kbID, pg.page.Slug)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		refs = append(refs, &types.SearchResult{
+			ID:             id,
+			Content:        truncateRunes(pg.body, wikiRefContentMaxRunes),
+			KnowledgeTitle: pg.page.Title,
+			ChunkType:      string(types.ChunkTypeWikiPage),
+		})
+	}
+	return refs
+}
+
 func NewWikiReadPageTool(
 	wikiService interfaces.WikiPageService,
 	knowledgeService interfaces.KnowledgeService,
@@ -1160,6 +1201,7 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 			"truncated_slugs": truncatedSlugs,
 			"omitted_slugs":   omittedSlugs,
 		},
+		KnowledgeRefs: wikiKnowledgeRefs(pending),
 	}, nil
 }
 
@@ -1290,6 +1332,9 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 	var allOutputs []string
 	var searchErrors []string
 	successfulSearchCalls := 0
+	// Cross-query reference collection: each query iteration owns its own
+	// allHits, so the aggregated KnowledgeRefs need a call-scoped slice.
+	var allQueriesHits []pendingWikiPage
 	// Per-slug list of KB IDs that produced a match. Multiple KBs may share a
 	// slug when the agent has several wiki KBs in scope, so we keep the full list.
 	foundKBs := make(map[string][]string)
@@ -1381,6 +1426,9 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 			continue
 		}
 
+		for _, h := range allHits {
+			allQueriesHits = append(allQueriesHits, pendingWikiPage{page: h.page, kbID: h.kbID})
+		}
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "<search_results count=\"%d\" query=\"%s\">\n", len(allHits), query)
 		for _, h := range allHits {
@@ -1428,7 +1476,15 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 		Data: map[string]interface{}{
 			"found_kbs": foundKBs,
 		},
+		KnowledgeRefs: wikiSearchRefs(allQueriesHits),
 	}, nil
+}
+
+// wikiSearchRefs builds KnowledgeRefs from every hit across this call's
+// queries. searchHit pages arrive as-is; the converter reuses
+// wikiKnowledgeRefs by wrapping each hit in a minimal pendingWikiPage.
+func wikiSearchRefs(hits []pendingWikiPage) []*types.SearchResult {
+	return wikiKnowledgeRefs(hits)
 }
 
 // wikiSearchPattern turns the query into the POSIX pattern the repository
