@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
     graph_intent_strategy TEXT,
     graph_intent_match_threshold INTEGER,
     graph_intent_clarify_threshold INTEGER,
+    graph_template_profile TEXT,
     creator_id VARCHAR(36),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
