@@ -1,6 +1,7 @@
 package types
 
 import (
+	"bytes"
 	"database/sql/driver"
 	"encoding/json"
 	"strings"
@@ -1225,6 +1226,31 @@ func (p *GraphTemplateProfile) Family() string {
 		return GraphTemplateFamilyEntity
 	}
 	return GraphTemplateFamilyGeneral
+}
+
+// Value serializes the frozen template profile for database storage.
+func (p GraphTemplateProfile) Value() (driver.Value, error) { return json.Marshal(p) }
+
+// Scan deserializes the frozen template profile from a database value. A nil
+// or empty column (pre-profile rows) yields a nil pointer via the field
+// being left untouched by gorm when the driver reports NULL.
+func (p *GraphTemplateProfile) Scan(value interface{}) error {
+	if value == nil {
+		return nil
+	}
+	var b []byte
+	switch v := value.(type) {
+	case []byte:
+		b = v
+	case string:
+		b = []byte(v)
+	default:
+		return nil
+	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b, p)
 }
 
 // HasCapability reports whether the profile declares the named capability.
