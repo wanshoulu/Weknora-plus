@@ -145,6 +145,12 @@ func (s *stubKnowledgeBaseService) SetGraphTemplateKey(
 	return nil, nil
 }
 
+func (s *stubKnowledgeBaseService) SetGraphTemplateProfile(
+	context.Context, string, *types.GraphTemplateProfile,
+) error {
+	return nil
+}
+
 func TestQueryKnowledgeGraph_ReportsConfiguredEntityAndRelationTypes(t *testing.T) {
 	tool := NewQueryKnowledgeGraphTool(&stubKnowledgeBaseService{
 		kb: &types.KnowledgeBase{
