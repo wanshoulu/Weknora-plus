@@ -64,13 +64,12 @@
               </p>
               <!-- 领域模板选择（模板建图时）：创建即选定 schema，免去建完再去找入口 -->
               <div v-if="formData.graphBuildMode === 'schema'" class="form-item kb-graph-template">
-                <label class="form-label">{{ $t('knowledgeEditor.graphTemplate.title') }}</label>
+                <label class="form-label required">{{ $t('knowledgeEditor.graphTemplate.title') }}</label>
                 <p class="form-tip">{{ $t('knowledgeEditor.graphTemplate.description') }}</p>
                 <t-select
                   v-model="formData.graphTemplateKey"
                   class="kb-graph-template__select"
                   :disabled="editorMode === 'edit'"
-                  clearable
                   :placeholder="$t('knowledgeEditor.graphTemplate.selectPlaceholder')"
                 >
                   <t-option
@@ -114,7 +113,6 @@
                     <t-input-number
                       v-model="formData.graphIntentMatchThreshold"
                       :min="0"
-                      :max="85"
                       :step="1"
                       theme="normal"
                       :disabled="formData.graphIntentStrategy === 'off'"
@@ -127,7 +125,6 @@
                     <t-input-number
                       v-model="formData.graphIntentClarifyThreshold"
                       :min="0"
-                      :max="70"
                       :step="1"
                       theme="normal"
                       :disabled="formData.graphIntentStrategy === 'off'"
@@ -761,7 +758,6 @@ import {
 } from '@/utils/imageProcessingConfig'
 import { imageAttrDisplay, imageAttrConditionDisplay } from '@/utils/imageAttrDisplay'
 import { fetchGraphTemplates } from '@/api/graph-builder'
-import { graphFamilyForForm, type GraphTemplateFamily } from '@/utils/tool-capabilities'
 
 // The image-attribute registry, fetched from the backend (single source of
 // truth). Falls back to the static registry until the endpoint answers.
@@ -897,6 +893,9 @@ const initialGraphBuildMode = ref<'schema' | 'native'>('schema')
 const initialGraphIntentStrategy = ref<'off' | 'rules' | 'semantic' | 'hybrid'>('hybrid')
 const initialGraphIntentMatchThreshold = ref(0)
 const initialGraphIntentClarifyThreshold = ref(0)
+// 后端派生的图谱模板族（capabilities.graph_family），随 loadKBData 一起读入。
+// 族由模板自带的 profile 段决定、建图时才冻结，前端无从本地推导，只能信后端。
+const kbGraphFamily = ref<'intent' | 'entity' | 'general' | null>(null)
 const dsCount = ref(0)
 // Identifier of the user who created this KB. Empty for older rows
 // that predate per-KB ownership tracking; those KBs have no "owner" and
@@ -1273,6 +1272,8 @@ const loadKBData = async (
     generatedProfile.value = (kb as any).generated_profile || null
     kbCreatorId.value = (kb as any).creator_id || ''
     kbTenantId.value = Number((kb as any).tenant_id || 0)
+    // 族是后端从模板 profile 段派生并冻结在知识库行上的，前端只做透传展示
+    kbGraphFamily.value = (kb as any).capabilities?.graph_family || null
 
     // 设置表单数据
     const kbType = (kb.type as 'document' | 'faq') || 'document'
@@ -1481,12 +1482,14 @@ const isNativeGraphMode = computed(
   () => formData.value?.type === 'graph' && formData.value?.graphBuildMode === 'native',
 )
 
-// 图谱模板族预览：从当前表单状态（建图方式 + 模板 key）本地推导，与后端
-// capabilities.graph_family 同源（见 @/utils/tool-capabilities 的镜像表）。
+// 图谱模板族：只信后端派生值 capabilities.graph_family。族由模板自带的
+// profile 段决定，profile 要到真正建图时才冻结，所以创建阶段（还没有知识库行）
+// 恒为 null —— 不做任何本地预测，免得为了"预览"在前端复刻一份模板到族的映射表。
 // 仅在图谱类 KB 有意义；非图谱返回 null，模板里据此隐藏族徽标与意图区块。
-const graphFamily = computed<GraphTemplateFamily | null>(() => {
+const graphFamily = computed<'intent' | 'entity' | 'general' | null>(() => {
   if (formData.value?.type !== 'graph') return null
-  return graphFamilyForForm(formData.value.graphBuildMode, formData.value.graphTemplateKey)
+  if (editorMode.value !== 'edit') return null
+  return kbGraphFamily.value
 })
 // 意图族图谱才由意图引擎回答，意图识别策略/阈值区块据此渲染。实体族/通用族
 // 图谱由图检索回答，展示意图阈值只会误导用户去调一个永不生效的开关。
@@ -1769,6 +1772,18 @@ const validateForm = (): boolean => {
       currentSection.value = 'graph'
       return false
     }
+  }
+
+  // 模板建图必须显式选模板：模板决定图的语义（进而决定问题由谁回答），
+  // 留空会被后端兜底到默认意图模板，用户以为建的是实体库却拿到意图族。
+  if (
+    formData.value.type === 'graph'
+    && formData.value.graphBuildMode === 'schema'
+    && !String(formData.value.graphTemplateKey || '').trim()
+  ) {
+    MessagePlugin.warning(t('knowledgeEditor.graphTemplate.required'))
+    currentSection.value = 'basic'
+    return false
   }
 
   if (formData.value.type === 'faq' && !formData.value.faqConfig?.indexMode) {

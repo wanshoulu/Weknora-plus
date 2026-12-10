@@ -1369,17 +1369,18 @@ export default {
       graphThreshold: {
         title: '의도 인식 임계값',
         description: '매칭과 명확화 점수 기준입니다. 저장 후 즉시 적용되며, 비워 두거나 0이면 엔진 기본값(매칭 55 / 명확화 40)을 사용합니다. 매칭 기준은 명확화 기준 이상이어야 합니다.',
-        match: '매칭 임계값(40-85)',
+        match: '매칭 임계값',
         matchTip: '후보 의도가 이 점수 이상일 때 직접 매칭됩니다. 높이면 더 보수적으로 명확화를 선호합니다',
-        clarify: '명확화 임계값(25-70)',
+        clarify: '명확화 임계값',
         clarifyTip: '이 점수 미만인 후보는 명확화에서 제외됩니다. 낮추면 약한 근거의 후보도 명확화 기회를 얻습니다',
         defaultPlaceholder: '기본값',
       },
 graphTemplate: {
       title: 'Domain template',
-      description: '도메인 템플릿을 선택하세요. 선택하지 않으면 그래프 페이지에서 나중에 선택할 수 있습니다.',
+      description: '템플릿이 그래프의 의미를 정하고, 어떤 엔진이 질문에 답할지도 정합니다. 생성 전에 반드시 선택하세요.',
       selectPlaceholder: '도메인 템플릿 선택',
-      loadFailed: 'Failed to load templates (graph-builder not reachable). You can create the KB now and pick a template later on the graph page.',
+      required: '도메인 템플릿을 선택한 뒤에 그래프 지식베이스를 생성할 수 있습니다.',
+      loadFailed: '템플릿 목록을 불러오지 못했습니다(graph-builder 연결 불가). 목록을 불러올 때까지 그래프 지식베이스를 생성할 수 없으니 잠시 후 다시 시도하세요.',
       lockedTip: '빌드된 그래프의 템플릿은 이 드롭다운에서 전환합니다.',
     },
 

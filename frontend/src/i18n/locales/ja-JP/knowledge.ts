@@ -1369,17 +1369,18 @@ export default {
       graphThreshold: {
         title: '意図認識しきい値',
         description: 'マッチと確認のスコア線。保存後すぐに反映されます。空欄または 0 はエンジンの既定値（マッチ 55 / 確認 40）を使用します。マッチ線は確認線以上である必要があります。',
-        match: 'マッチしきい値（40-85）',
+        match: 'マッチしきい値',
         matchTip: '候補意図がこのスコア以上で初めて直接マッチします。上げるとより保守的になり、確認を促す傾向になります',
-        clarify: '確認しきい値（25-70）',
+        clarify: '確認しきい値',
         clarifyTip: 'このスコア未満の候補は確認に参加しません。下げると弱い証拠の候補にも確認の機会を与えられます',
         defaultPlaceholder: '既定値',
       },
 graphTemplate: {
       title: 'Domain template',
-      description: 'ドメインテンプレートを選択。未選択ならグラフ画面で後から選べます。',
+      description: 'テンプレートがグラフの意味を決め、どのエンジンが質問に答えるかも決まります。作成前に必ず選択してください。',
       selectPlaceholder: 'ドメインテンプレートを選択',
-      loadFailed: 'Failed to load templates (graph-builder not reachable). You can create the KB now and pick a template later on the graph page.',
+      required: 'ドメインテンプレートを選んでからグラフナレッジベースを作成してください。',
+      loadFailed: 'テンプレート一覧の読み込みに失敗しました（graph-builder に接続できません）。読み込めるまでグラフナレッジベースは作成できません。しばらくしてから再度お試しください。',
       lockedTip: '構築済みのテンプレートはこのドロップダウンで切り替えます。',
     },
 
