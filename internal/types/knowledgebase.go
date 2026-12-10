@@ -162,6 +162,14 @@ type KnowledgeBase struct {
 	// 40). 0 keeps the engine default. Must stay at or below the match
 	// threshold; the service layer enforces it.
 	GraphIntentClarifyThreshold int `yaml:"graph_intent_clarify_threshold" json:"graph_intent_clarify_threshold" gorm:"column:graph_intent_clarify_threshold"`
+	// GraphTemplateProfile is the frozen snapshot of the bound template's
+	// "profile" section, written at build time. The template JSON is the
+	// single mounting point for domain differences; freezing its profile here
+	// means later template-library edits never change what an already-built
+	// KB answers with — the same semantics as graph-builder's private
+	// per-asset template copy. Nil on rows built before profiles existed;
+	// see GraphTemplateFamily for how those fall back.
+	GraphTemplateProfile *GraphTemplateProfile `yaml:"graph_template_profile" json:"graph_template_profile,omitempty" gorm:"column:graph_template_profile;type:json"` //nolint:lll // one-line struct tag
 	// IsPinned and PinnedAt are computed per-caller from user_kb_pins
 	// (see migration 000050). They used to be stored on the row itself,
 	// which made pinning a workspace-wide ordering decision gated behind
@@ -1144,8 +1152,8 @@ var graphTemplateFamilies = map[string]string{
 	"template.intent.v4": GraphTemplateFamilyIntent,
 	// Native INTENT-node schemas. They carry intent_type / scope_in /
 	// scope_out directly instead of inside LEAF scenes.
-	"template.intent.v2":              GraphTemplateFamilyIntent,
-	"template.ccb-mobile-banking.v1":  GraphTemplateFamilyIntent,
+	"template.intent.v2":             GraphTemplateFamilyIntent,
+	"template.ccb-mobile-banking.v1": GraphTemplateFamilyIntent,
 
 	// ---- entity family: records + relations, answered by traversal ----
 	"template.icbc-hr.v1":              GraphTemplateFamilyEntity,
@@ -1158,8 +1166,79 @@ var graphTemplateFamilies = map[string]string{
 	"template.knowledge-concept.v1":    GraphTemplateFamilyEntity,
 
 	// ---- general: no domain vocabulary to route on ----
-	"template.generic-knowledge.v1":     GraphTemplateFamilyGeneral,
-	"template.blank-property-graph.v1":  GraphTemplateFamilyGeneral,
+	"template.generic-knowledge.v1":    GraphTemplateFamilyGeneral,
+	"template.blank-property-graph.v1": GraphTemplateFamilyGeneral,
+}
+
+// GraphTemplateProfile is the "profile" section a graph-builder template JSON
+// declares about itself. The template is the single mounting point for domain
+// differences: it fixes the node/edge vocabulary and thereby what a question
+// against the graph even means, so it also declares who answers. WeKnora
+// routes purely on this profile and deliberately keeps no built-in
+// per-template tables — a hardcoded key→family map used to live here and
+// silently rotted the day the deployed template library diverged from it
+// (templates that were never added to the map lost their capabilities).
+//
+// Deliberately absent: score thresholds. The intent engine's policy is the
+// single source of truth for those; a template that could move them would
+// fork that truth per deployment.
+type GraphTemplateProfile struct {
+	// Domain declares the answering family ("intent" / "entity"); see Family.
+	Domain string `json:"domain,omitempty"`
+	// Capabilities lists the features the template supports (e.g.
+	// "graph-build", "audit", "quality-scan", "intent-trial").
+	Capabilities []string `json:"capabilities,omitempty"`
+	// Engine names the sidecar that answers questions against this graph.
+	Engine *GraphTemplateEngine `json:"engine,omitempty"`
+	// GenerateRules are extra instructions for graph generation.
+	GenerateRules []string `json:"generate_rules,omitempty"`
+	// UI carries display hints for the frontend rendering of this graph KB.
+	UI *GraphTemplateUI `json:"ui,omitempty"`
+}
+
+// GraphTemplateEngine identifies the answering engine a template declares.
+type GraphTemplateEngine struct {
+	ID       string `json:"id,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
+// GraphTemplateUI carries the display hints a template declares for its
+// graphs (which summary sections to render, which panels to hide).
+type GraphTemplateUI struct {
+	SummarySections []string `json:"summary_sections,omitempty"`
+	Hide            []string `json:"hide,omitempty"`
+}
+
+// Family returns the answering family the profile declares. A missing or
+// unrecognised domain resolves to GraphTemplateFamilyGeneral, not to the
+// intent family — an undeclared template has not been shown to carry intent
+// semantics, and claiming them would reproduce the silent no_match the family
+// distinction exists to prevent. Safe on a nil receiver.
+func (p *GraphTemplateProfile) Family() string {
+	if p == nil {
+		return GraphTemplateFamilyGeneral
+	}
+	switch strings.TrimSpace(p.Domain) {
+	case GraphTemplateFamilyIntent:
+		return GraphTemplateFamilyIntent
+	case GraphTemplateFamilyEntity:
+		return GraphTemplateFamilyEntity
+	}
+	return GraphTemplateFamilyGeneral
+}
+
+// HasCapability reports whether the profile declares the named capability.
+// Safe on a nil receiver.
+func (p *GraphTemplateProfile) HasCapability(name string) bool {
+	if p == nil {
+		return false
+	}
+	for _, c := range p.Capabilities {
+		if c == name {
+			return true
+		}
+	}
+	return false
 }
 
 // IsValidGraphTemplateFamily reports whether s is a known family value. Used

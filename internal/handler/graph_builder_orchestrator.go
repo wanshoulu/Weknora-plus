@@ -527,6 +527,31 @@ func gbFallbackSchema() *gbTemplateSchema {
 	return tpl.toSchema()
 }
 
+// gbLoadAssetTemplateProfile fetches the asset's template snapshot and
+// returns the "profile" section the template declares about itself (domain /
+// capabilities / engine / generate rules / UI hints). The template JSON is
+// the single mounting point for that domain knowledge — WeKnora keeps no
+// per-template tables of its own. An unreachable snapshot or a template
+// without a profile section returns nil with a warning instead of an error:
+// the profile only steers family and capability routing, so losing it
+// degrades to the KB-level fallback and must never block a build.
+func (h *GraphBuilderProxyHandler) gbLoadAssetTemplateProfile(ctx context.Context, asset string) *types.GraphTemplateProfile {
+	var tpl struct {
+		Profile *types.GraphTemplateProfile `json:"profile"`
+	}
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/template?asset="+asset, nil, &tpl); err != nil {
+		logger.Warn(ctx, fmt.Sprintf(
+			"[graph-builder orchestration] template snapshot of %s unavailable, profile not frozen: %v", asset, err))
+		return nil
+	}
+	if tpl.Profile == nil {
+		logger.Warn(ctx, fmt.Sprintf(
+			"[graph-builder orchestration] template snapshot of %s declares no profile section, family routing falls back", asset))
+		return nil
+	}
+	return tpl.Profile
+}
+
 // gbLoadAssetSchema fetches the asset's template snapshot and derives the
 // normalization schema from it. The snapshot is authoritative: the asset was
 // registered with a specific templateKey, and the release gate validates
@@ -858,6 +883,25 @@ func (h *GraphBuilderProxyHandler) BuildKBGraph(c *gin.Context, kbId string) {
 		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
 		return
 	}
+	// Freeze the template profile snapshot onto the KB row. This runs after
+	// ensureGraphBuilderAsset - not inside resolveKBTemplateBinding - because
+	// the template endpoint resolves by asset, and on a first build the asset
+	// only exists from registration onwards. Every build re-freezes, so a
+	// template switched in resolveKBTemplateBinding swaps the snapshot in the
+	// same request (otherwise family routing would keep answering for the old
+	// template), and legacy rows without a snapshot self-heal on their next
+	// build. Persistence failure only warns: a missing snapshot degrades the
+	// family to its fallback, it is not a build-stopping fault.
+	if profile := h.gbLoadAssetTemplateProfile(ctx, asset); profile != nil {
+		if err := h.kbHandler.service.SetGraphTemplateProfile(ctx, kbId, profile); err != nil {
+			logger.Warn(ctx, fmt.Sprintf(
+				"[graph-builder orchestration] persist template profile snapshot for KB %s failed: %v", kbId, err))
+		} else {
+			// Keep the in-memory KB consistent so anything later in this
+			// request reads the new family without a reload.
+			grant.KnowledgeBase.GraphTemplateProfile = profile
+		}
+	}
 	// The normalization schema always follows the asset's template snapshot,
 	// never the request: save/publish validate against the same snapshot.
 	schema := h.gbLoadAssetSchema(ctx, asset)
@@ -1030,6 +1074,25 @@ func (h *GraphBuilderProxyHandler) runBuildTask(
 	if err := h.ensureGraphBuilderAsset(ctx, asset, kbId, templateKey); err != nil {
 		finishFail(err.Error())
 		return
+	}
+	// Freeze the template profile snapshot onto the KB row. This runs after
+	// ensureGraphBuilderAsset - not inside resolveKBTemplateBinding - because
+	// the template endpoint resolves by asset, and on a first build the asset
+	// only exists from registration onwards. Every build re-freezes, so a
+	// template switched in resolveKBTemplateBinding swaps the snapshot in the
+	// same request (otherwise family routing would keep answering for the old
+	// template), and legacy rows without a snapshot self-heal on their next
+	// build. Persistence failure only warns: a missing snapshot degrades the
+	// family to its fallback, it is not a build-stopping fault.
+	if profile := h.gbLoadAssetTemplateProfile(ctx, asset); profile != nil {
+		if err := h.kbHandler.service.SetGraphTemplateProfile(ctx, kbId, profile); err != nil {
+			logger.Warn(ctx, fmt.Sprintf(
+				"[graph-builder orchestration] persist template profile snapshot for KB %s failed: %v", kbId, err))
+		} else {
+			// Keep the in-memory KB consistent so anything later in this
+			// request reads the new family without a reload.
+			grant.KnowledgeBase.GraphTemplateProfile = profile
+		}
 	}
 	schema := h.gbLoadAssetSchema(ctx, asset)
 

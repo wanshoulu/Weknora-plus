@@ -1220,6 +1220,28 @@ func (s *knowledgeBaseService) SetGraphTemplateKey(ctx context.Context, id, key 
 	return kb, nil
 }
 
+// SetGraphTemplateProfile freezes the bound template's profile snapshot onto
+// the KB row. Written at build time from the asset's authoritative template
+// copy, so later template-library edits never change what an already-built KB
+// answers with — the same snapshot semantics graph-builder applies to the
+// asset's private template file.
+func (s *knowledgeBaseService) SetGraphTemplateProfile(ctx context.Context, id string, profile *types.GraphTemplateProfile) error {
+	kb, err := s.GetKnowledgeBaseByIDOnly(ctx, id)
+	if err != nil {
+		return err
+	}
+	if kb.Type != types.KnowledgeBaseTypeGraph {
+		return apperrors.NewBadRequestError("only graph-type knowledge bases have a graph template profile")
+	}
+	kb.GraphTemplateProfile = profile
+	if err := s.repo.UpdateKnowledgeBase(ctx, kb); err != nil {
+		logger.ErrorWithFields(ctx, err, map[string]interface{}{"knowledge_base_id": kb.ID})
+		return apperrors.NewInternalServerError("failed to persist graph template profile")
+	}
+	logger.Infof(ctx, "graph KB %s template profile snapshot frozen (family %q)", kb.ID, profile.Family())
+	return nil
+}
+
 // SetGraphIntentStrategy records the intent-engine recall strategy a
 // schema-mode graph KB feeds to the GRAPH_INTENT chat stage. Unlike the
 // graph build mode this is instant and lossless — no graph store is

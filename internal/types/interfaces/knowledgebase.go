@@ -120,6 +120,17 @@ type KnowledgeBaseService interface {
 	//   - Updated knowledge base object
 	//   - Possible errors (not found, non-graph KB, persistence failure)
 	SetGraphTemplateKey(ctx context.Context, id, key string) (*types.KnowledgeBase, error)
+	// SetGraphTemplateProfile freezes the bound template's profile snapshot
+	// onto the KB row. Written at build time from the asset's authoritative
+	// template copy; later template-library edits do not affect an
+	// already-built KB.
+	// Parameters:
+	//   - ctx: Context information
+	//   - id: Unique identifier of the knowledge base
+	//   - profile: Snapshot of the template's profile section
+	// Returns:
+	//   - Possible errors (not found, non-graph KB, persistence failure)
+	SetGraphTemplateProfile(ctx context.Context, id string, profile *types.GraphTemplateProfile) error
 
 	// TogglePinKnowledgeBase toggles the pin status of a knowledge base
 	TogglePinKnowledgeBase(ctx context.Context, id string) (*types.KnowledgeBase, error)
