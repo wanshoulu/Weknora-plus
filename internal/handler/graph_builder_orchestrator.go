@@ -178,6 +178,18 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.AuditStreamKBGraph(c, kbId)
 	case action == "validate" && c.Request.Method == http.MethodPost:
 		h.ValidateKBGraph(c, kbId)
+	case action == "document-triage" && c.Request.Method == http.MethodPost:
+		h.DocumentTriageKB(c, kbId)
+	case action == "fill-gaps" && c.Request.Method == http.MethodPost:
+		h.FillGapsKBGraph(c, kbId)
+	case action == "resolve-entities" && c.Request.Method == http.MethodPost:
+		h.ResolveEntitiesKBGraph(c, kbId)
+	case action == "content" && c.Request.Method == http.MethodGet:
+		h.GetKBGraphContent(c, kbId)
+	case action == "node-detail" && c.Request.Method == http.MethodGet:
+		h.GetKBGraphNodeDetail(c, kbId)
+	case action == "deploy-preview" && c.Request.Method == http.MethodPost:
+		h.DeployPreviewKBGraph(c, kbId)
 	default:
 		return false
 	}
@@ -3172,4 +3184,178 @@ func uniqueStrings(in []string) []string {
 		out = append(out, v)
 	}
 	return out
+}
+
+// ---------------------------------------------------------------------------
+// graph-builder capability upgrade wiring (2026-12-11): document triage,
+// quality fix tools, content browsing, async deploy preview. Each handler
+// follows the established orchestration pattern: resolve the KB grant first,
+// force the asset to the KB's own asset, wrap the upstream response in the
+// WeKnora {success, data} envelope.
+// ---------------------------------------------------------------------------
+
+// DocumentTriageKB proxies POST /api/org-graph/document-triage: the
+// pre-extraction health check that rejects junk documents (too short, garbled,
+// off-topic) at zero LLM cost before BuildKBGraph burns a full extraction run.
+// The relevance half is fail-open upstream (LLM unavailable → relevant:null),
+// so a graph-builder outage must not turn into a fake "irrelevant" verdict.
+func (h *GraphBuilderProxyHandler) DocumentTriageKB(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid document triage request body"))
+		return
+	}
+	asset := gbAssetKey(kbId)
+	body := gin.H{"asset": asset}
+	for k, v := range payload {
+		if k == "asset" {
+			continue
+		}
+		body[k] = v
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/document-triage", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "document triage unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// FillGapsKBGraph proxies POST /api/org-graph/fill-gaps: quality-scan
+// placeholders / missing attributes proposed for LLM repair. Upstream refuses
+// to call the model when there are no gaps, so this stays cheap to poll.
+func (h *GraphBuilderProxyHandler) FillGapsKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid fill-gaps request body"))
+		return
+	}
+	asset := gbAssetKey(kbId)
+	body := gin.H{"asset": asset}
+	for k, v := range payload {
+		if k == "asset" {
+			continue
+		}
+		body[k] = v
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/fill-gaps", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "fill-gaps unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// ResolveEntitiesKBGraph proxies POST /api/org-graph/resolve-entities: the
+// deterministic entity-disambiguation pass (name normalisation + whitelist
+// merging) behind the quality tab's fix flow.
+func (h *GraphBuilderProxyHandler) ResolveEntitiesKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid resolve-entities request body"))
+		return
+	}
+	asset := gbAssetKey(kbId)
+	body := gin.H{"asset": asset}
+	for k, v := range payload {
+		if k == "asset" {
+			continue
+		}
+		body[k] = v
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/resolve-entities", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "resolve-entities unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// GetKBGraphContent proxies GET /assets/{asset}/content: chunked content
+// browsing behind graph nodes (search term + pagination live in the query
+// string and pass through untouched).
+func (h *GraphBuilderProxyHandler) GetKBGraphContent(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	q := "/api/org-graph/assets/" + gbAssetKey(kbId) + "/content"
+	if raw := c.Request.URL.RawQuery; raw != "" {
+		q += "?" + raw
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodGet, q, nil, &out); err != nil {
+		_ = c.Error(gbReadError(err, "graph content unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// GetKBGraphNodeDetail proxies GET /assets/{asset}/entities/{nodeId}: the
+// per-node provenance view (node fields + anchored content). nodeId is the
+// upstream entity id token and is validated before use.
+func (h *GraphBuilderProxyHandler) GetKBGraphNodeDetail(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	nodeId := strings.TrimSpace(c.Query("node_id"))
+	if nodeId == "" || !gbTaskIDPattern.MatchString(nodeId) {
+		_ = c.Error(apperrors.NewBadRequestError("invalid or missing node_id"))
+		return
+	}
+	q := "/api/org-graph/assets/" + gbAssetKey(kbId) + "/entities/" + url.PathEscape(nodeId)
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodGet, q, nil, &out); err != nil {
+		_ = c.Error(gbReadError(err, "node detail unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// DeployPreviewKBGraph proxies POST /api/org-graph/deploy-preview: the dry-run
+// diff against the deploy target without touching it (unknown target ids are
+// reported, not rejected). Kept synchronous like the reference deployment —
+// the async /deploy-preview-jobs upgrade can follow once the frontend learns
+// to poll it.
+func (h *GraphBuilderProxyHandler) DeployPreviewKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	var payload map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid deploy preview request body"))
+		return
+	}
+	asset := gbAssetKey(kbId)
+	body := gin.H{"asset": asset}
+	for k, v := range payload {
+		if k == "asset" {
+			continue
+		}
+		body[k] = v
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/deploy-preview", body, &out); err != nil {
+		_ = c.Error(gbReadError(err, "deploy preview unavailable"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
