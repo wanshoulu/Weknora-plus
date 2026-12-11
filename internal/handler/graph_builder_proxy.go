@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -31,6 +35,18 @@ const (
 
 	graphBuilderKBHeader    = "X-WeKnora-KB-Id"
 	graphBuilderTokenHeader = "X-Graph-Builder-Token"
+
+	// gbTreeSpineEdgeType is the hierarchy relation every registered
+	// graph-builder template declares first. gbTemplateJSON.toSchema uses it
+	// on the write side; the template proxy uses it to backfill a snapshot
+	// that predates layout.tree_edges, so the two sides cannot drift.
+	gbTreeSpineEdgeType = "has_child"
+
+	// gbMaxTemplateBodyBytes caps how much of a template snapshot the proxy
+	// will buffer to normalize it. Production snapshots are <= ~37 KB, so the
+	// cap only exists to keep a malformed upstream response from being read
+	// without bound. Over the cap the body is passed through untouched.
+	gbMaxTemplateBodyBytes = 8 << 20
 )
 
 // graphBuilderReadOnlyPaths is the allowlist of transparent-proxy endpoints.
@@ -131,6 +147,21 @@ func NewGraphBuilderProxyHandler(
 			req.Header.Set(graphBuilderTokenHeader, h.serviceToken)
 		}
 	}
+	// Template snapshots frozen before the library gained layout.tree_edges
+	// leave the frontend hierarchy panel without a spine: DomainTreePanel
+	// builds its tree solely from tree_edges and deliberately has no
+	// fallback, so the left panel collapses into a flat per-type list with no
+	// expand/collapse. Normalizing on the way out fixes every asset at once
+	// instead of patching stored snapshots one by one, and it keeps working
+	// if an old-format snapshot is ever restored or re-registered.
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		if resp.Request != nil && resp.Request.URL != nil &&
+			isTemplateProxyPath(resp.Request.URL.Path) &&
+			resp.StatusCode == http.StatusOK {
+			gbNormalizeTemplateLayout(resp)
+		}
+		return nil
+	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		logger.Errorf(r.Context(), "[GraphBuilderProxy] upstream %s request failed: %v", addr, err)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -212,6 +243,134 @@ func graphBuilderPathAllowed(method, rest string) bool {
 	first := strings.SplitN(rest, "/", 2)[0]
 	_, ok := graphBuilderReadOnlyPaths[first]
 	return ok
+}
+
+// isTemplateProxyPath reports whether an upstream path is the single-asset
+// template snapshot endpoint. The Director rewrites /api/v1/graph-builder/*
+// onto /api/org-graph/*, so this matches on the rewritten path. Only that one
+// endpoint carries layout.tree_edges; the /templates discovery list does not.
+func isTemplateProxyPath(path string) bool {
+	return strings.HasSuffix(strings.TrimSuffix(path, "/"), "/api/org-graph/template")
+}
+
+// gbNormalizeTemplateLayout backfills layout.tree_edges on a graph-builder
+// template response when the asset snapshot predates that field.
+//
+// The rewrite is deliberately conservative: any parse failure, an unexpected
+// envelope, a compressed body, or a template that declares no edge types at
+// all leaves the original bytes untouched. A missing spine degrades the left
+// panel to a flat list, which is what happens today; inventing one would show
+// a confidently wrong hierarchy instead.
+func gbNormalizeTemplateLayout(resp *http.Response) {
+	if resp.Body == nil || resp.Header.Get("Content-Encoding") != "" {
+		return
+	}
+	upstream := resp.Body
+	// Read one byte past the cap so an oversized body is detected without
+	// buffering all of it.
+	raw, err := io.ReadAll(io.LimitReader(upstream, gbMaxTemplateBodyBytes+1))
+	if err != nil || len(raw) > gbMaxTemplateBodyBytes {
+		// Hand back everything consumed plus whatever is still unread, so a
+		// body we decline to normalize is never truncated for the client. The
+		// total length is now unknown: say so rather than advertise a length
+		// that no longer matches the stream.
+		resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), upstream))
+		resp.ContentLength = -1
+		resp.Header.Del("Content-Length")
+		return
+	}
+	// The whole body is buffered from here on, so the upstream stream is
+	// drained and can be closed.
+	_ = upstream.Close()
+	// restore hands the client exactly what upstream sent, so a normalization
+	// failure can never turn a working read into an empty body.
+	restore := func() {
+		resp.Body = io.NopCloser(bytes.NewReader(raw))
+		resp.ContentLength = int64(len(raw))
+	}
+
+	// UseNumber keeps numeric fields (layout.level_gap and friends) byte-stable
+	// through the round trip instead of re-encoding them as float64.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var env map[string]any
+	if err := dec.Decode(&env); err != nil {
+		restore()
+		return
+	}
+	data, _ := env["data"].(map[string]any)
+	if data == nil {
+		restore()
+		return
+	}
+	layout, _ := data["layout"].(map[string]any)
+	if existing, ok := layout["tree_edges"].([]any); ok && len(existing) > 0 {
+		restore()
+		return
+	}
+	spine := gbDeriveTemplateSpine(data)
+	if spine == "" {
+		restore()
+		return
+	}
+	if layout == nil {
+		layout = map[string]any{}
+	}
+	layout["tree_edges"] = []any{map[string]any{"type": spine, "parent": "source"}}
+	if _, ok := layout["tree_parent"].(string); !ok {
+		layout["tree_parent"] = "source"
+	}
+	data["layout"] = layout
+	env["data"] = data
+
+	patched, err := json.Marshal(env)
+	if err != nil {
+		restore()
+		return
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(patched))
+	resp.ContentLength = int64(len(patched))
+	// Upstream answers chunked, so there is normally no length to keep in
+	// sync; set both anyway so a future upstream that does send Content-Length
+	// cannot leave the client reading a stale length.
+	resp.Header.Del("Transfer-Encoding")
+	resp.Header.Set("Content-Length", strconv.Itoa(len(patched)))
+}
+
+// gbDeriveTemplateSpine picks the hierarchy edge type from a template's
+// declared edge_types, mirroring gbTemplateJSON.toSchema: has_child when
+// declared, otherwise the first declared type. Both the object form
+// ({"type": ...}, what graph-builder emits) and a bare string list are
+// accepted so a template format change cannot silently disable the backfill.
+// Returns "" when nothing is declared.
+func gbDeriveTemplateSpine(data map[string]any) string {
+	rawTypes, _ := data["edge_types"].([]any)
+	declared := make([]string, 0, len(rawTypes))
+	for _, item := range rawTypes {
+		var key string
+		switch v := item.(type) {
+		case string:
+			key = v
+		case map[string]any:
+			if s, ok := v["type"].(string); ok {
+				key = s
+			} else if s, ok := v["key"].(string); ok {
+				key = s
+			}
+		}
+		if key = strings.TrimSpace(key); key != "" {
+			declared = append(declared, key)
+		}
+	}
+	for _, t := range declared {
+		if t == gbTreeSpineEdgeType {
+			return t
+		}
+	}
+	if len(declared) > 0 {
+		return declared[0]
+	}
+	return ""
 }
 
 // graphBuilderKBID best-effort extracts a knowledge-base id so the downstream
