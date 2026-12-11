@@ -619,11 +619,20 @@ export interface TriageRecommendation {
   reasons?: string[];
 }
 
+/** Excel 多工作表分诊结构（structure 块的单项）。纯文本通道下 structure 恒为 null。 */
+export interface TriageSheet {
+  name?: string;
+  headers?: string[];
+  rows?: number;
+  match?: unknown | null;
+}
 export interface TriageResult {
   profile?: TriageProfile;
   /** 相关性判定是 fail-open：LLM 不可用时为 null，不能当成"不相关" */
   relevance?: unknown | null;
-  structure?: unknown | null;
+  /** 仅当调用方传入 sheets（Excel 多表）时非空；纯文本分诊恒为 null */
+  structure?: TriageSheet[] | null;
+  /** 抽取成本预估：分块数 / 预计秒数 / 预计模型调用次数 */
   plan?: { blocks?: number; estSeconds?: number; llmCalls?: number };
   recommendation?: TriageRecommendation;
 }

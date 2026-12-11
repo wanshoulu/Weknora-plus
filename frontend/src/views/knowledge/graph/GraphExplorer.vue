@@ -1270,6 +1270,46 @@
                   {{ triageRatio(entry.result.profile?.tableLikeRatio) }}
                 </span>
               </div>
+              <!-- 抽取成本预估（plan 恒非空）：分块数 / 模型调用次数 / 预计耗时。
+                   这是分诊的核心价值——抽取前就让成本可见，用户才谈得上拦截决策。 -->
+              <div v-if="entry.result.plan" class="graph-explorer__triage-plan">
+                <span class="graph-explorer__triage-plan-title">
+                  <t-icon name="time" size="13px" />
+                  {{ t('knowledgeEditor.graphExplorer.triageCostTitle') }}
+                </span>
+                <span class="graph-explorer__triage-metric">
+                  <em>{{ t('knowledgeEditor.graphExplorer.triageBlocks') }}</em>
+                  {{ entry.result.plan.blocks ?? '—' }}
+                </span>
+                <span class="graph-explorer__triage-metric">
+                  <em>{{ t('knowledgeEditor.graphExplorer.triageLlmCalls') }}</em>
+                  {{ entry.result.plan.llmCalls ?? '—' }}
+                </span>
+                <span class="graph-explorer__triage-metric">
+                  <em>{{ t('knowledgeEditor.graphExplorer.triageEstSeconds') }}</em>
+                  {{ triageDuration(entry.result.plan.estSeconds) }}
+                </span>
+              </div>
+              <!-- 表格结构（structure）：仅 Excel 多工作表通道非空；我方走解析后
+                   分片拼接的纯文本通道，structure 恒为 null，故用 v-if 条件渲染，
+                   不产生死块。接入 sheets 通道后此块自动生效。 -->
+              <div v-if="entry.result.structure?.length" class="graph-explorer__triage-structure">
+                <span class="graph-explorer__triage-plan-title">
+                  {{ t('knowledgeEditor.graphExplorer.triageStructureTitle') }}
+                </span>
+                <div
+                  v-for="(sheet, si) in entry.result.structure" :key="'sh-' + si"
+                  class="graph-explorer__triage-sheet"
+                >
+                  <span class="graph-explorer__triage-sheet-name">{{ sheet.name || '—' }}</span>
+                  <span class="graph-explorer__triage-sheet-meta">
+                    {{ t('knowledgeEditor.graphExplorer.triageSheetRows') }}: {{ sheet.rows ?? 0 }}
+                  </span>
+                  <span v-if="sheet.headers?.length" class="graph-explorer__triage-sheet-meta">
+                    {{ sheet.headers.join(' / ') }}
+                  </span>
+                </div>
+              </div>
               <ul v-if="entry.result.recommendation?.reasons?.length" class="graph-explorer__triage-reasons">
                 <li v-for="(rsn, ri) in entry.result.recommendation.reasons" :key="ri">{{ rsn }}</li>
               </ul>
@@ -4581,6 +4621,13 @@ const runTriage = async () => {
 const triageRatio = (r: number | undefined): string =>
   (typeof r === 'number' && Number.isFinite(r) ? `${Math.round(r * 100)}%` : '—');
 
+// 抽取耗时预估 → 可读串。<60s 显示秒，否则显示分（向上取整，保守口径）。
+const triageDuration = (s: number | undefined): string => {
+  if (typeof s !== 'number' || !Number.isFinite(s)) return '—';
+  if (s < 60) return `${Math.round(s)}s`;
+  return `${Math.ceil(s / 60)}min`;
+};
+
 // 改选文档后旧分诊结果就过期了：清空，避免挂着与当前选择不符的报告误导用户。
 // （runTriage 不改 selectedDocIds，所以不会误清正在跑的那一轮。）
 watch(selectedDocIds, () => { triageEntries.value = []; });
@@ -6531,6 +6578,23 @@ aside :deep(.t-select) {
 .graph-explorer__build-drawer .graph-explorer__triage-metric em {
   font-style: normal; color: #8b919c; margin-right: 4px;
 }
+.graph-explorer__build-drawer .graph-explorer__triage-plan {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  margin: 6px 0 2px; padding-top: 6px; border-top: 1px dashed #e8ecf1;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-plan-title {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--app-text-xs); color: #b35c00; font-weight: 600;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-structure {
+  margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e8ecf1;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-sheet {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  font-size: var(--app-text-xs); color: #3a3f47; margin-bottom: 3px;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-sheet-name { font-weight: 600; color: #2c3038; }
+.graph-explorer__build-drawer .graph-explorer__triage-sheet-meta { color: #8b919c; }
 .graph-explorer__build-drawer .graph-explorer__triage-reasons {
   margin: 4px 0 0; padding-left: 18px; font-size: var(--app-text-xs); color: #5a6070; line-height: 1.6;
 }

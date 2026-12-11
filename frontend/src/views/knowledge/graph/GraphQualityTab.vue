@@ -54,6 +54,17 @@
         </div>
       </div>
 
+      <!-- 维度跳过提示：llm:false 时 recall+semantic 不参与加权，满分也可能是
+           "召回素材未评估"的假象，必须在大分数旁如实标注，否则误导 -->
+      <p v-if="hasSkippedDims" class="graph-quality__skipped-note">
+        <t-icon name="error-circle" size="14px" />
+        {{ t('knowledgeEditor.graphQuality.dimsSkippedNote', {
+          n: skippedDims.length,
+          total: report.score.dimensions?.length ?? 0,
+          names: skippedDimNames,
+        }) }}
+      </p>
+
       <!-- 四维分解：结构 / 召回 / 语义 / 连通 -->
       <div v-if="report.score.dimensions?.length" class="graph-quality__dims">
         <div v-for="dim in report.score.dimensions" :key="dim.key" class="graph-quality__dim">
@@ -542,6 +553,19 @@ const gradeClass = computed(() => {
   if (g === 'C') return 'is-mid';
   return g ? 'is-bad' : '';
 });
+
+// 被跳过的评分维度（score=null，不计入加权）。llm:false 时 recall+semantic 两维
+// 会 skipped，于是"召回素材几乎全空"的图也能拿到满分 A——大号评分环不提示这一点
+// 就是误导。这里统计被跳过的维度名，在评分卡顶部强制显示，把"分数不代表召回
+// 质量"如实讲清楚。
+const skippedDims = computed(() => {
+  const dims = report.value?.score?.dimensions || [];
+  return dims.filter(d => d.skipped || d.score == null);
+});
+const hasSkippedDims = computed(() => skippedDims.value.length > 0);
+const skippedDimNames = computed(() =>
+  skippedDims.value.map(d => d.name || d.key || '').filter(Boolean).join('、'),
+);
 
 /* ---------- 评分卡：四维 / 指标 / 建议 ---------- */
 const dimClass = (dim: QualityDimension) => {
@@ -1213,6 +1237,23 @@ loadIgnores();
   margin: 2px 0 0;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
+}
+.graph-quality__skipped-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-warning-color-1);
+  border: 1px solid var(--td-warning-color-3);
+  color: var(--td-warning-color);
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+}
+.graph-quality__skipped-note .t-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 .graph-quality__dims {
   display: grid;
