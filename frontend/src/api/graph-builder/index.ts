@@ -426,3 +426,331 @@ export async function trialGraphIntent(
   }
   return data;
 }
+
+// ── 内容浏览 / 实体详情（已发布版本检索）─────────────────────────────
+// 对应 GET /assets/{asset}/content 与 /assets/{asset}/entities/{nodeId}，
+// 经 Go 层 action=content / action=node-detail 转发。
+//
+// 契约来自实测（223-graph，94 节点）：搜索参数名是 q（不是 term）——
+// Go 层原样透传 RawQuery，参数名以上游为准。节点是上游形状
+// {id,type,properties}，与画布的 {id,name,props} 不同，消费方自行取 properties.title。
+
+export interface ContentNode {
+  id: string;
+  type: string;
+  properties: Record<string, unknown>;
+}
+
+export interface GraphContentPage {
+  assetId: string;
+  version: string;
+  /** 该版本节点总数（不受 q/type 过滤影响） */
+  total: number;
+  /** 命中 q/type 过滤的条数 */
+  matched: number;
+  /** 全量的类型分布，用于筛选下拉的「类型（N）」标签 */
+  typeCounts: Record<string, number>;
+  nodes: ContentNode[];
+  offset: number;
+  limit: number;
+}
+
+export interface GraphContentQuery {
+  /** 关键词（上游按 id/title/description 匹配） */
+  q?: string;
+  /** 节点类型精确过滤，取自 typeCounts 的 key */
+  type?: string;
+  limit?: number;
+  offset?: number;
+  /** 缺省为当前生效版本 */
+  version?: string;
+}
+
+/** 分页浏览已发布版本的节点。matched < total 即说明过滤生效。 */
+export async function fetchGraphContent(
+  kbId: string,
+  query: GraphContentQuery = {},
+): Promise<GraphContentPage> {
+  const params = new URLSearchParams();
+  if (query.q) params.set('q', query.q);
+  if (query.type) params.set('type', query.type);
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  if (query.offset !== undefined) params.set('offset', String(query.offset));
+  if (query.version) params.set('version', query.version);
+  const qs = params.toString();
+
+  const res = await get<{ success?: boolean; data?: GraphContentPage }>(
+    `${BASE}/kbs/${kbId}/content${qs ? `?${qs}` : ''}`,
+    { timeout: 60000 },
+  );
+  const page = res?.data;
+  if (!page || !Array.isArray(page.nodes)) {
+    throw new Error('invalid graph content payload');
+  }
+  return page;
+}
+
+export interface EntityDetailEdge {
+  id: string;
+  type: string;
+  source: string;
+  target: string;
+  properties?: Record<string, unknown>;
+}
+
+export interface EntityDetail {
+  assetId: string;
+  version: string;
+  node: ContentNode;
+  /** 关联边总数（可能多于下面 edges 的长度） */
+  degree: number;
+  edges: EntityDetailEdge[];
+  neighbors: ContentNode[];
+}
+
+/**
+ * 单节点取证视图：节点字段 + 关联边 + 邻居。
+ *
+ * node_id 走查询串而不是路径段：本项目节点 id 是中文标签，且上游 Tomcat 对
+ * 百分号编码的分隔符（%2F）一律 400，所以含 '/' 的 id 无法寻址 —— 后端会回
+ * 一条点名该限制的 400，前端原样展示即可，不要把它当成"节点不存在"。
+ */
+export async function fetchEntityDetail(
+  kbId: string,
+  nodeId: string,
+  version?: string,
+): Promise<EntityDetail> {
+  const params = new URLSearchParams({ node_id: nodeId });
+  if (version) params.set('version', version);
+
+  const res = await get<{ success?: boolean; data?: EntityDetail }>(
+    `${BASE}/kbs/${kbId}/node-detail?${params.toString()}`,
+    { timeout: 60000 },
+  );
+  const detail = res?.data;
+  if (!detail || !detail.node || typeof detail.node.id !== 'string') {
+    throw new Error('invalid entity detail payload');
+  }
+  return detail;
+}
+
+// ── 部署预演（dry-run diff，不触碰部署目标）────────────────────────────
+
+export interface DeployDiffCount {
+  total?: number;
+  added?: number;
+  changed?: number;
+  removed?: number;
+  unchanged?: number;
+  idDrifted?: number;
+  changeRate?: number;
+  idDriftRate?: number;
+  /** vectors 专有 */
+  textChanged?: number;
+  metaChanged?: number;
+  pending?: number;
+  rewriteAll?: boolean;
+  rewriteReason?: string | null;
+  needEmbedding?: number;
+}
+
+export interface DeployPreviewTarget {
+  /** 基线说明；读不到基线时为 null，此时只能全量 */
+  baseline?: string | null;
+  deployedAt?: string;
+  lastMode?: string;
+  hint?: string;
+  diff?: {
+    nodes?: DeployDiffCount;
+    edges?: DeployDiffCount;
+    vectors?: DeployDiffCount;
+  } | null;
+  /** 已渲染好的中文摘要，优先直接展示，不要自己再拼一遍 */
+  hints?: string[];
+  manifest?: Record<string, unknown>;
+  content?: Record<string, unknown>;
+}
+
+export interface GraphDeployPreview {
+  asset: string;
+  version?: string;
+  activeVersion?: string;
+  /** key 是部署目标 id（remote / hg-remote …），value 是该目标的 diff */
+  targets: Record<string, DeployPreviewTarget>;
+  /** 增量/全量由调用方显式选择，系统不自动切换 */
+  note?: string;
+}
+
+/**
+ * 预演一次部署会写多少、改多少（上游是 GET，选项由 Go 层转成查询串）。
+ *
+ * 无参即预演当前生效版本 —— 后端容忍空 body，不要为了"没选项"而塞占位字段。
+ */
+export async function fetchDeployPreview(
+  kbId: string,
+  options: Record<string, string> = {},
+): Promise<GraphDeployPreview> {
+  const res = await post<{ success?: boolean; data?: GraphDeployPreview }>(
+    `${BASE}/kbs/${kbId}/deploy-preview`,
+    options,
+    { timeout: 120000 },
+  );
+  const preview = res?.data;
+  if (!preview || typeof preview.targets !== 'object' || preview.targets === null) {
+    throw new Error('invalid deploy preview payload');
+  }
+  return preview;
+}
+
+// ── 文档分诊（抽取前的零成本健康检查）──────────────────────────────────
+
+export interface TriageProfile {
+  chars: number;
+  lines: number;
+  emptyLineRatio: number;
+  garbledRatio: number;
+  tableLikeRatio: number;
+  sample?: string;
+}
+
+export interface TriageRecommendation {
+  /** extract = 值得抽取；reject = 上游给出了具体理由，应原样展示 */
+  mode: 'extract' | 'reject' | string;
+  reasons?: string[];
+}
+
+export interface TriageResult {
+  profile?: TriageProfile;
+  /** 相关性判定是 fail-open：LLM 不可用时为 null，不能当成"不相关" */
+  relevance?: unknown | null;
+  structure?: unknown | null;
+  plan?: { blocks?: number; estSeconds?: number; llmCalls?: number };
+  recommendation?: TriageRecommendation;
+}
+
+/**
+ * 抽取前分诊：拦掉过短/乱码/离题的文档，零 LLM 成本。
+ *
+ * relevance 为 null 表示上游没能判定（fail-open），此时不该显示"不相关"，
+ * 否则一次 graph-builder 故障会变成对正常文档的错误否决。
+ */
+export async function triageDocument(
+  kbId: string,
+  text: string,
+  sheets?: Array<{ name: string; headers: string[]; rows: number }> | null,
+): Promise<TriageResult> {
+  const res = await post<{ success?: boolean; data?: TriageResult }>(
+    `${BASE}/kbs/${kbId}/document-triage`,
+    { text, sheets: sheets ?? undefined },
+    { timeout: 120000 },
+  );
+  const result = res?.data;
+  if (!result || typeof result !== 'object') {
+    throw new Error('invalid document triage payload');
+  }
+  return result;
+}
+
+// ── 整图修复通道（fill-gaps / resolve-entities）─────────────────────────
+// 两者都返回**上游形状**的 document，且默认只读：不带 save:true 时后端不会
+// 写草稿（这两个是探针，点了"扫描"不等于同意改写已部署资产的草稿）。
+// 写回由后端完成（POST 上游 /api/org-graph/save），前端不做任何形状反向映射。
+
+export interface FillGapEntry {
+  nodeId?: string;
+  field?: string;
+  key?: string;
+  oldValue?: unknown;
+  newValue?: unknown;
+  value?: unknown;
+  reason?: string;
+  evidence?: string;
+  [k: string]: unknown;
+}
+
+export interface WholeGraphSaveOutcome {
+  /** true = 已写回草稿；false + reason = 无可保存内容（不是失败） */
+  saved: boolean;
+  reason?: string;
+  nodes?: number;
+  edges?: number;
+}
+
+export interface FillGapsResult {
+  document?: unknown;
+  fills?: FillGapEntry[];
+  rejected?: FillGapEntry[];
+  warnings?: string[];
+  stats?: { gaps?: number; filled?: number; rejected?: number };
+  /** 仅当请求带 save:true 时出现 */
+  saved?: WholeGraphSaveOutcome;
+}
+
+/**
+ * 原文取证补缺口：占位符/空必填 → 让模型只从原文取证填值，再过白名单。
+ *
+ * 无缺口时上游压根不调模型（stats.gaps=0），所以这个调用很便宜；但模型未
+ * 配置时是 503 —— 顺序在缺口计算之前，于是"无缺口 + 无模型"仍然 503。
+ *
+ * save=true 才会把修复结果写回草稿；响应里的 saved 是写回回执。
+ */
+export async function fillGaps(
+  kbId: string,
+  options: { save?: boolean } = {},
+): Promise<FillGapsResult> {
+  const res = await post<{ success?: boolean; data?: FillGapsResult }>(
+    `${BASE}/kbs/${kbId}/fill-gaps`,
+    options,
+    // LLM 取证通道：上游 gbCall 允许 180s+，前端给足余量
+    { timeout: 600000 },
+  );
+  const result = res?.data;
+  if (!result || typeof result !== 'object') {
+    throw new Error('invalid fill-gaps payload');
+  }
+  return result;
+}
+
+export interface EntityMerge {
+  keptId: string;
+  keptName: string;
+  droppedId: string;
+  droppedName: string;
+  type: string;
+}
+
+export interface ResolveEntitiesResult {
+  document?: unknown;
+  merges?: EntityMerge[];
+  warnings?: string[];
+  stats?: {
+    groups?: number;
+    mergedNodes?: number;
+    movedEdges?: number;
+    droppedEdges?: number;
+  };
+  /** 仅当请求带 save:true 时出现 */
+  saved?: WholeGraphSaveOutcome;
+}
+
+/**
+ * 确定性实体消解（零模型调用）：归一名 + 白名单合并。
+ *
+ * 模板缺失/损坏被上游吞掉（只按节点自身名称合并），所以 warnings 要看。
+ * save=true 才会写回草稿。
+ */
+export async function resolveEntities(
+  kbId: string,
+  options: { save?: boolean } = {},
+): Promise<ResolveEntitiesResult> {
+  const res = await post<{ success?: boolean; data?: ResolveEntitiesResult }>(
+    `${BASE}/kbs/${kbId}/resolve-entities`,
+    options,
+    { timeout: 120000 },
+  );
+  const result = res?.data;
+  if (!result || typeof result !== 'object') {
+    throw new Error('invalid resolve-entities payload');
+  }
+  return result;
+}
