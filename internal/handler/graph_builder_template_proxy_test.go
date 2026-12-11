@@ -25,7 +25,7 @@ func newProdTemplateProxy(t *testing.T, upstreamURL string) *GraphBuilderProxyHa
 	t.Helper()
 	t.Setenv(graphBuilderAddrEnv, upstreamURL)
 	t.Setenv(graphBuilderTokenEnv, "internal-token")
-	h := NewGraphBuilderProxyHandler(nil, nil)
+	h := NewGraphBuilderProxyHandler(nil, nil, nil)
 	require.NotNil(t, h.proxy, "constructor must build a proxy from GRAPH_BUILDER_ADDR")
 	require.NotNil(t, h.proxy.ModifyResponse, "proxy must install the template normalizer")
 	return h

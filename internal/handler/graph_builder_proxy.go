@@ -19,6 +19,7 @@ import (
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
 )
 
 const (
@@ -97,6 +98,13 @@ type GraphBuilderProxyHandler struct {
 	// only exercise the transparent proxy.
 	kbHandler *KnowledgeBaseHandler
 	chunkRepo interfaces.ChunkRepository
+	// neo4jDriver reads the deployment record (DeployMeta) that answers
+	// "is this graph actually in Neo4j, and since when". graph-builder
+	// exposes no such endpoint: deploy-progress needs a deployId the page
+	// no longer has after a reload and resets to idle once the run ends.
+	// Nil when NEO4J_ENABLE is not true, which makes the state "unknown"
+	// rather than "not deployed".
+	neo4jDriver neo4j.Driver
 }
 
 // NewGraphBuilderProxyHandler builds the reverse proxy from
@@ -107,12 +115,14 @@ type GraphBuilderProxyHandler struct {
 func NewGraphBuilderProxyHandler(
 	kbHandler *KnowledgeBaseHandler,
 	chunkRepo interfaces.ChunkRepository,
+	neo4jDriver neo4j.Driver,
 ) *GraphBuilderProxyHandler {
 	h := &GraphBuilderProxyHandler{
 		serviceToken: strings.TrimSpace(os.Getenv(graphBuilderTokenEnv)),
 		autoApprove:  strings.EqualFold(strings.TrimSpace(os.Getenv(graphBuilderAutoApproveEnv)), "true"),
 		kbHandler:    kbHandler,
 		chunkRepo:    chunkRepo,
+		neo4jDriver:  neo4jDriver,
 	}
 	addr := strings.TrimSpace(os.Getenv(graphBuilderAddrEnv))
 	if addr == "" {

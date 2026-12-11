@@ -26,6 +26,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
 )
 
 // graph-builder orchestration endpoints dispatched from the /graph-builder
@@ -52,6 +53,11 @@ const (
 	gbHTTPTimeout      = 600 * time.Second
 	gbDeployPollEvery  = 2 * time.Second
 	gbDeployPollBudget = 60 * time.Second
+	// gbDeployTargetID is the only deploy target this installation offers
+	// (deploy-targets reports remote=available, hg-remote=false because
+	// there is no HugeGraph+Milvus pair). publish already hardcodes it;
+	// the DeployMeta key is "<asset>::<targetId>".
+	gbDeployTargetID = "remote"
 	// gbBuildTaskTTL bounds how long a finished build task stays queryable.
 	gbBuildTaskTTL = 30 * time.Minute
 )
@@ -195,6 +201,10 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.GetKBGraphData(c, kbId)
 	case action == "deploy-status" && c.Request.Method == http.MethodGet:
 		h.GetDeployStatus(c, kbId)
+	case action == "deploy-state" && c.Request.Method == http.MethodGet:
+		h.GetKBDeployState(c, kbId)
+	case action == "deploy" && c.Request.Method == http.MethodPost:
+		h.DeployKBGraph(c, kbId)
 	case action == "versions" && c.Request.Method == http.MethodGet:
 		h.ListKBGraphVersions(c, kbId)
 	case action == "publish" && c.Request.Method == http.MethodPost:
@@ -3072,6 +3082,90 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 	}
 
 	// Deploy the published version to the remote Neo4j target.
+	outcome := h.gbDeployVersion(ctx, asset, version)
+	if outcome.CallErr != nil {
+		// The version is already published upstream. A 500 makes the caller
+		// retry publish and create a duplicate version; report the partial
+		// success as 202 with the deploy failure instead.
+		logger.Errorf(ctx,
+			"[graph-builder orchestration] publish %s ok, deploy failed kb_id=%s asset=%s: %v",
+			version, kbId, asset, outcome.CallErr)
+		c.JSON(http.StatusAccepted, gin.H{
+			"success": true,
+			"data": gin.H{
+				"version":       version,
+				"asset":         asset,
+				"deploy_status": "failed",
+				"deploy_error":  outcome.CallErr.Error(),
+				"neo4j_target":  gbDeployTargetID,
+				"approval":      approval,
+			},
+		})
+		return
+	}
+
+	deployStatus := outcome.Status
+	deployPending := outcome.Pending
+	logger.Info(ctx, fmt.Sprintf(
+		"[graph-builder orchestration] publish done kb_id=%s asset=%s version=%s deploy_id=%s deploy_status=%s pending=%t",
+		kbId, asset, version, outcome.DeployID, deployStatus, deployPending))
+	// A still-running (or timed-out) deploy is not a completed publish: 202
+	// tells the caller to poll instead of showing a green "deployed" toast.
+	c.JSON(gbDeployHTTPStatus(outcome), gin.H{
+		"success": true,
+		"data": gin.H{
+			"version":        version,
+			"asset":          asset,
+			"deploy_id":      outcome.DeployID,
+			"deploy_status":  deployStatus,
+			"deploy_pending": deployPending,
+			"neo4j_target":   gbDeployTargetID,
+			"approval":       approval,
+		},
+	})
+}
+
+// gbDeployOutcome is the terminal state of one deploy-graph run.
+//
+// CallErr is set only when the deploy-graph POST itself failed — that is the
+// case where the version is published but nothing was sent to Neo4j, which
+// publish has to report as a partial success instead of retrying the whole
+// publish and duplicating the version. A run that reached Neo4j and then
+// failed shows up as Status == "failed" with CallErr == nil.
+type gbDeployOutcome struct {
+	DeployID string
+	Status   string
+	Pending  bool
+	CallErr  error
+}
+
+// gbDeployHTTPStatus maps a deploy outcome to the HTTP status the caller must
+// see. 200 only on a confirmed terminal success; anything still running (or we
+// stopped waiting on) is 202 so the client polls instead of showing a green
+// "deployed" toast, and a deploy that reached Neo4j and failed is also 202 (the
+// version is published, only the deploy leg failed). A CallErr means the
+// deploy-graph POST itself never landed, which publish reports as its own 202
+// partial-success branch before reaching here, but redeploy funnels it through
+// the same status so the two cannot drift.
+//
+// Shared by publish and redeploy: the retry path exists precisely because a
+// publish can leave a version deployed-but-failed, and answering the two calls
+// with different status codes is how that state becomes invisible to the UI.
+func gbDeployHTTPStatus(outcome gbDeployOutcome) int {
+	if outcome.Pending || outcome.CallErr != nil || outcome.Status == "failed" {
+		return http.StatusAccepted
+	}
+	return http.StatusOK
+}
+
+// gbDeployVersion deploys a published version to the remote Neo4j target and
+// waits for the terminal state within gbDeployPollBudget.
+//
+// Shared by publish and the retry endpoint so the two cannot drift: the retry
+// path exists precisely because a publish left a version deployed-but-failed,
+// and doing something different on the second attempt is how that state
+// becomes unrecoverable.
+func (h *GraphBuilderProxyHandler) gbDeployVersion(ctx context.Context, asset, version string) gbDeployOutcome {
 	var deployRes struct {
 		DeployID string `json:"deployId"`
 		Status   string `json:"status"`
@@ -3080,42 +3174,25 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 		"asset":   asset,
 		"version": version,
 		"mode":    "full",
-		"targets": []string{"remote"},
+		"targets": []string{gbDeployTargetID},
 	}, &deployRes); err != nil {
-		// The version is already published upstream. A 500 makes the caller
-		// retry publish and create a duplicate version; report the partial
-		// success as 202 with the deploy failure instead.
-		logger.Errorf(ctx,
-			"[graph-builder orchestration] publish %s ok, deploy failed kb_id=%s asset=%s: %v",
-			version, kbId, asset, err)
-		c.JSON(http.StatusAccepted, gin.H{
-			"success": true,
-			"data": gin.H{
-				"version":       version,
-				"asset":         asset,
-				"deploy_status": "failed",
-				"deploy_error":  err.Error(),
-				"neo4j_target":  "remote",
-				"approval":      approval,
-			},
-		})
-		return
+		return gbDeployOutcome{CallErr: err}
 	}
 
-	deployStatus := deployRes.Status
-	if deployStatus == "" {
-		deployStatus = "started"
+	status := deployRes.Status
+	if status == "" {
+		status = "started"
 	}
 	deadline := time.Now().Add(gbDeployPollBudget)
-	for deployStatus != "done" && deployStatus != "failed" && time.Now().Before(deadline) {
+	for status != "done" && status != "failed" && time.Now().Before(deadline) {
 		// time.Sleep ignored request cancellation; a client disconnect kept
 		// the orchestration goroutine alive for the whole poll budget.
 		select {
 		case <-ctx.Done():
-			deployStatus = "cancelled: " + ctx.Err().Error()
+			status = "cancelled: " + ctx.Err().Error()
 		case <-time.After(gbDeployPollEvery):
 		}
-		if strings.HasPrefix(deployStatus, "cancelled:") {
+		if strings.HasPrefix(status, "cancelled:") {
 			break
 		}
 		var progress struct {
@@ -3123,35 +3200,224 @@ func (h *GraphBuilderProxyHandler) PublishKBGraph(c *gin.Context, kbId string) {
 			Steps  map[string]any `json:"steps"`
 		}
 		if err := h.gbCall(ctx, http.MethodGet,
-			fmt.Sprintf("/api/org-graph/deploy-progress?asset=%s&deployId=%s", asset, deployRes.DeployID), nil, &progress); err != nil {
-			deployStatus = "unknown: " + err.Error()
+			fmt.Sprintf("/api/org-graph/deploy-progress?asset=%s&deployId=%s",
+				url.QueryEscape(asset), url.QueryEscape(deployRes.DeployID)), nil, &progress); err != nil {
+			status = "unknown: " + err.Error()
 			break
 		}
-		deployStatus = progress.Status
+		status = progress.Status
 	}
 
-	deployPending := deployStatus != "done" && deployStatus != "failed"
-	logger.Info(ctx, fmt.Sprintf(
-		"[graph-builder orchestration] publish done kb_id=%s asset=%s version=%s deploy_id=%s deploy_status=%s pending=%t",
-		kbId, asset, version, deployRes.DeployID, deployStatus, deployPending))
-	// A still-running (or timed-out) deploy is not a completed publish: 202
-	// tells the caller to poll instead of showing a green "deployed" toast.
-	status := http.StatusOK
-	if deployPending || deployStatus == "failed" {
-		status = http.StatusAccepted
+	return gbDeployOutcome{
+		DeployID: deployRes.DeployID,
+		Status:   status,
+		// Neither terminal state means the run is still going (or we stopped
+		// waiting); callers must not report it as finished.
+		Pending: status != "done" && status != "failed",
 	}
-	c.JSON(status, gin.H{
-		"success": true,
-		"data": gin.H{
-			"version":        version,
-			"asset":          asset,
-			"deploy_id":      deployRes.DeployID,
-			"deploy_status":  deployStatus,
-			"deploy_pending": deployPending,
-			"neo4j_target":   "remote",
-			"approval":       approval,
-		},
+}
+
+// gbDeployMetaPayload is the subset of the DeployMeta payload this reads.
+// graph-builder writes it on a successful deploy; the node is the only record
+// that survives a reload, which is why the version page reads it instead of
+// polling deploy-progress.
+type gbDeployMetaPayload struct {
+	GraphID    string `json:"graphId"`
+	TargetID   string `json:"targetId"`
+	Mode       string `json:"mode"`
+	DeployedAt string `json:"deployedAt"`
+	Counts     struct {
+		Nodes      int `json:"nodes"`
+		Edges      int `json:"edges"`
+		Scenes     int `json:"scenes"`
+		SceneTexts int `json:"sceneTexts"`
+	} `json:"counts"`
+	Embedding struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+		Dim      int    `json:"dim"`
+	} `json:"embedding"`
+}
+
+// gbDeployMetaKey builds the DeployMeta lookup key. graph-builder writes the
+// node as meta_key = "<asset>::<targetId>"; a wrong separator or target reads
+// nothing and would report every deployed graph as "not deployed", which is the
+// one mistake that silently turns a live graph into a redeploy loop. Named so a
+// test can assert the exact shape instead of re-deriving it.
+func gbDeployMetaKey(asset string) string {
+	return asset + "::" + gbDeployTargetID
+}
+
+// gbReadDeployMeta returns the deployment record for an asset, or nil when
+// nothing has been deployed to the remote target. A nil driver (NEO4J_ENABLE
+// is off) is reported as an error by the caller rather than silently as
+// "not deployed", because the two mean different things to an operator.
+func (h *GraphBuilderProxyHandler) gbReadDeployMeta(ctx context.Context, asset string) (*gbDeployMetaPayload, error) {
+	if h.neo4jDriver == nil {
+		return nil, nil
+	}
+	session := h.neo4jDriver.NewSession(ctx, neo4j.SessionConfig{AccessMode: neo4j.AccessModeRead})
+	defer func() { _ = session.Close(ctx) }()
+
+	raw, err := session.ExecuteRead(ctx, func(tx neo4j.ManagedTransaction) (any, error) {
+		res, err := tx.Run(ctx,
+			"MATCH (m:DeployMeta {meta_key: $key}) RETURN m.payload AS payload LIMIT 1",
+			map[string]any{"key": gbDeployMetaKey(asset)})
+		if err != nil {
+			return nil, err
+		}
+		// Next instead of Single: a missing record is a normal "never
+		// deployed" answer, not an error to surface to the user.
+		if !res.Next(ctx) {
+			return "", res.Err()
+		}
+		rec := res.Record()
+		value, ok := rec.Get("payload")
+		if !ok || value == nil {
+			return "", nil
+		}
+		payload, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf("DeployMeta.payload is %T, expected string", value)
+		}
+		return payload, nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	payload, _ := raw.(string)
+	if strings.TrimSpace(payload) == "" {
+		return nil, nil
+	}
+	var meta gbDeployMetaPayload
+	if err := json.Unmarshal([]byte(payload), &meta); err != nil {
+		return nil, fmt.Errorf("decode DeployMeta payload: %w", err)
+	}
+	return &meta, nil
+}
+
+// GetKBDeployState reports whether the KB's graph is actually in Neo4j.
+//
+// The version page used to have no way to tell a published-and-deployed graph
+// from a published-but-deploy-failed one, so the "部署失败，请到版本页重试"
+// guidance pointed at a page with nothing to retry from. This is the read half
+// of that fix; DeployKBGraph is the write half.
+func (h *GraphBuilderProxyHandler) GetKBDeployState(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+
+	if h.neo4jDriver == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+			"deployed": false,
+			"state":    "unknown",
+			"reason":   "NEO4J_ENABLE is not true, deployment state cannot be read",
+			"target":   gbDeployTargetID,
+		}})
+		return
+	}
+
+	meta, err := h.gbReadDeployMeta(ctx, asset)
+	if err != nil {
+		// A Neo4j outage must not look like "not deployed": that would invite
+		// a redundant redeploy of a graph that is in fact live.
+		_ = c.Error(apperrors.NewServiceUnavailableError(
+			"deployment state unavailable: " + err.Error()))
+		return
+	}
+	if meta == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+			"deployed": false,
+			"state":    "not-deployed",
+			"target":   gbDeployTargetID,
+		}})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+		"deployed":        true,
+		"state":           "deployed",
+		"target":          firstNonEmpty(meta.TargetID, gbDeployTargetID),
+		"mode":            meta.Mode,
+		"deployed_at":     meta.DeployedAt,
+		"embedding_model": meta.Embedding.Model,
+		"counts": gin.H{
+			"nodes":       meta.Counts.Nodes,
+			"edges":       meta.Counts.Edges,
+			"scenes":      meta.Counts.Scenes,
+			"scene_texts": meta.Counts.SceneTexts,
+		},
+	}})
+}
+
+// DeployKBGraph redeploys an already-published version. This is the retry the
+// publish failure message refers to: publish leaves the version published when
+// only the deploy leg failed, so re-publishing would create a duplicate
+// version while redeploying the same one is idempotent upstream (mode=full).
+//
+// version defaults to the asset's active (latest published) version.
+func (h *GraphBuilderProxyHandler) DeployKBGraph(c *gin.Context, kbId string) {
+	ctx := c.Request.Context()
+	// Serialise against build/save/publish/rollback: they all mutate the same
+	// on-disk asset, and a redeploy racing a publish would deploy a half-written
+	// version.
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
+	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
+		return
+	}
+	asset := gbAssetKey(kbId)
+
+	var req struct {
+		Version string `json:"version"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	// An empty body is a valid "redeploy the active version" request, so a
+	// decode failure on EOF is not an error.
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid deploy request body"))
+		return
+	}
+	version := strings.TrimSpace(req.Version)
+	if version == "" {
+		var status struct {
+			ActiveVersion string `json:"activeVersion"`
+		}
+		if err := h.gbCall(ctx, http.MethodGet,
+			"/api/org-graph/status?asset="+url.QueryEscape(asset), nil, &status); err != nil {
+			_ = c.Error(gbReadError(err, "deploy unavailable"))
+			return
+		}
+		version = strings.TrimSpace(status.ActiveVersion)
+	}
+	if version == "" {
+		// Nothing is published, so there is nothing to deploy. 409 rather than
+		// 404: the asset exists, it just has no releasable version yet.
+		_ = c.Error(apperrors.NewConflictError(
+			"no published version to deploy for asset " + asset))
+		return
+	}
+
+	logger.Info(ctx, fmt.Sprintf(
+		"[graph-builder orchestration] redeploy kb_id=%s asset=%s version=%s", kbId, asset, version))
+	outcome := h.gbDeployVersion(ctx, asset, version)
+
+	data := gin.H{
+		"version":        version,
+		"asset":          asset,
+		"deploy_id":      outcome.DeployID,
+		"deploy_status":  outcome.Status,
+		"deploy_pending": outcome.Pending,
+		"neo4j_target":   gbDeployTargetID,
+	}
+	if outcome.CallErr != nil {
+		data["deploy_status"] = "failed"
+		data["deploy_error"] = outcome.CallErr.Error()
+	}
+
+	c.JSON(gbDeployHTTPStatus(outcome), gin.H{"success": true, "data": data})
 }
 
 // decodeLoadedDocument rebuilds the graph document for the publish call. The
