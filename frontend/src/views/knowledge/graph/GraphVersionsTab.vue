@@ -27,6 +27,19 @@
           {{ $t('graphExplorer.versions.retryDeploy') }}
         </t-button>
       </t-tooltip>
+      <!-- 部署预演：只读 dry-run，不触碰部署目标（任务181 deploy-preview 前端化） -->
+      <t-tooltip v-if="!demo" :content="$t('graphExplorer.versions.deployPreviewTip')">
+        <t-button
+          variant="text"
+          size="small"
+          :disabled="deployPreviewLoading"
+          :loading="deployPreviewLoading"
+          @click="openDeployPreview"
+        >
+          <template #icon><t-icon name="view-list" /></template>
+          {{ $t('graphExplorer.versions.deployPreview') }}
+        </t-button>
+      </t-tooltip>
     </div>
 
     <t-alert v-if="loadError" theme="error" :message="loadError" />
@@ -229,6 +242,81 @@
         {{ $t('graphExplorer.versions.diffEmpty') }}
       </p>
     </t-drawer>
+
+    <!-- 部署预演抽屉：发布/重试前先看会写多少、改多少（只读 dry-run） -->
+    <t-drawer
+      v-model:visible="previewVisible"
+      :header="previewTitle"
+      size="600px"
+      :footer="null"
+      :close-btn="true"
+    >
+      <div v-if="deployPreviewLoading" class="graph-versions__diff-loading"><t-loading /></div>
+      <template v-else-if="preview">
+        <p class="graph-versions__preview-scope">
+          {{ $t('graphExplorer.versions.deployPreviewScope', {
+            version: preview.version || preview.activeVersion || '—',
+          }) }}
+        </p>
+
+        <div
+          v-for="(target, tid) in preview.targets"
+          :key="String(tid)"
+          class="graph-versions__dp-target"
+        >
+          <div class="graph-versions__dp-head">
+            <span class="graph-versions__dp-name">{{ targetLabel(String(tid)) }}</span>
+            <t-tag
+              size="small"
+              :theme="target.diff ? 'primary' : 'warning'"
+              variant="light"
+            >
+              {{ target.baseline
+                ? $t('graphExplorer.versions.deployPreviewBaseline', { baseline: target.baseline })
+                : $t('graphExplorer.versions.deployPreviewNoBaseline') }}
+            </t-tag>
+            <t-tag v-if="target.deployedAt" size="small" variant="light">
+              {{ $t('graphExplorer.versions.deployPreviewDeployedAt', { time: formatTime(target.deployedAt) }) }}
+            </t-tag>
+            <t-tag v-if="target.lastMode" size="small" variant="light">
+              {{ $t('graphExplorer.versions.deployPreviewLastMode', { mode: target.lastMode }) }}
+            </t-tag>
+          </div>
+
+          <!-- 上游给的单条限制说明（读不到基线时的原因），原样展示不自行改写 -->
+          <p v-if="target.hint" class="graph-versions__dp-hint">{{ target.hint }}</p>
+
+          <!-- 上游已渲染好的中文摘要：直接展示，不再自己拼一遍 -->
+          <ul v-if="target.hints?.length" class="graph-versions__dp-hints">
+            <li v-for="(hint, i) in target.hints" :key="'dp-h' + i">{{ hint }}</li>
+          </ul>
+
+          <!-- diff 明细数字：只展示上游给出的计数字段，changeRate 不渲染
+               （实测 added+removed 会超过 total，1.6382 这种比率当百分比会误导） -->
+          <div v-if="target.diff" class="graph-versions__dp-diff">
+            <div v-for="row in diffRows(target.diff)" :key="row.key" class="graph-versions__dp-card">
+              <span class="graph-versions__diff-label">{{ row.label }}</span>
+              <span class="graph-versions__diff-nums">{{ row.total }}</span>
+              <span class="graph-versions__diff-delta">
+                <t-tag v-if="row.added" size="small" theme="success" variant="light">+{{ row.added }}</t-tag>
+                <t-tag v-if="row.changed" size="small" theme="warning" variant="light">~{{ row.changed }}</t-tag>
+                <t-tag v-if="row.removed" size="small" theme="danger" variant="light">-{{ row.removed }}</t-tag>
+                <t-tag v-if="row.unchanged" size="small" variant="light">={{ row.unchanged }}</t-tag>
+              </span>
+              <span v-if="row.extra" class="graph-versions__dp-extra">{{ row.extra }}</span>
+            </div>
+          </div>
+          <p v-else-if="!target.hint" class="graph-versions__diff-empty">
+            {{ $t('graphExplorer.versions.deployPreviewNoDiff') }}
+          </p>
+        </div>
+
+        <p v-if="preview.note" class="graph-versions__dp-note">{{ preview.note }}</p>
+      </template>
+      <p v-else class="graph-versions__diff-empty">
+        {{ $t('graphExplorer.versions.deployPreviewEmpty') }}
+      </p>
+    </t-drawer>
   </div>
 </template>
 
@@ -238,11 +326,15 @@ import { get as httpGet, post as httpPost } from '@/utils/request';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import {
+  fetchDeployPreview,
   fetchDeployState,
   fetchGraphVersions,
   publishGraphVersion,
   redeployGraphVersion,
   rollbackGraphVersion,
+  type DeployPreviewTarget,
+  type DeployDiffCount,
+  type GraphDeployPreview,
   type GraphDeployState,
   type GraphPublishResult,
   type GraphVersion,
@@ -581,6 +673,98 @@ const openDiff = async (row: GraphVersion) => {
     diffLoading.value = false;
   }
 };
+
+/* ---------- 部署预演（任务181：deploy-preview 前端化） ----------
+   只读 dry-run：上游 GET /api/org-graph/deploy-preview 回读部署目标当前数据
+   做 diff，不写任何东西，所以放在发布/重试按钮旁边随时可点。
+   与 retryDeploy 一样不预判角色：Go 层按 Editor 校验，只读账号会拿到
+   403 的可行动错误并由下面 catch 原样弹出。 */
+const previewVisible = ref(false);
+const preview = ref<GraphDeployPreview | null>(null);
+const deployPreviewLoading = ref(false);
+const previewTitle = computed(() => t('graphExplorer.versions.deployPreviewTitle'));
+
+interface DeployDiffRow {
+  key: string;
+  label: string;
+  total: number;
+  added: number;
+  changed: number;
+  removed: number;
+  unchanged: number;
+  extra: string;
+}
+
+const targetLabel = (tid: string) => {
+  const map: Record<string, string> = {
+    remote: t('graphExplorer.versions.deployTargetRemote'),
+    'hg-remote': t('graphExplorer.versions.deployTargetHugegraph'),
+  };
+  return map[tid] || tid;
+};
+
+/** 向量卡补充说明：改文案/改元数据/待向量化，rewriteAll 时给出上游原因 */
+const vectorsExtra = (c?: DeployDiffCount): string => {
+  if (!c) return '';
+  const parts: string[] = [];
+  if (c.textChanged) parts.push(t('graphExplorer.versions.deployPreviewTextChanged', { n: c.textChanged }));
+  if (c.metaChanged) parts.push(t('graphExplorer.versions.deployPreviewMetaChanged', { n: c.metaChanged }));
+  if (c.needEmbedding) parts.push(t('graphExplorer.versions.deployPreviewNeedEmbedding', { n: c.needEmbedding }));
+  if (c.pending) parts.push(t('graphExplorer.versions.deployPreviewPendingVectors', { n: c.pending }));
+  if (c.rewriteAll) {
+    parts.push(c.rewriteReason
+      ? t('graphExplorer.versions.deployPreviewRewriteAll', { reason: c.rewriteReason })
+      : t('graphExplorer.versions.deployPreviewRewriteAllNoReason'));
+  }
+  return parts.join(' · ');
+};
+
+/**
+ * 把上游 diff 拆成三张卡（节点 / 关系 / 向量）。
+ *
+ * changeRate 与 idDriftRate 刻意不展示：实测 223-graph 的 changeRate=1.6383
+ * —— added 与 removed 同时进分子而分母只有 total，当百分比读会把人带偏。
+ * 需要判断改动规模时直接看 +/~/- 三个数。
+ */
+const diffRows = (diff: DeployPreviewTarget['diff']): DeployDiffRow[] => {
+  if (!diff) return [];
+  const num = (v?: number) => (typeof v === 'number' ? v : 0);
+  const rows: DeployDiffRow[] = [];
+  const push = (key: string, label: string, c?: DeployDiffCount, extra = '') => {
+    if (!c) return;
+    rows.push({
+      key,
+      label,
+      total: num(c.total),
+      added: num(c.added),
+      changed: num(c.changed),
+      removed: num(c.removed),
+      unchanged: num(c.unchanged),
+      extra,
+    });
+  };
+  push('nodes', t('graphExplorer.versions.deployPreviewNodes'), diff.nodes);
+  push('edges', t('graphExplorer.versions.deployPreviewEdges'), diff.edges);
+  push('vectors', t('graphExplorer.versions.deployPreviewVectors'), diff.vectors, vectorsExtra(diff.vectors));
+  return rows;
+};
+
+const openDeployPreview = async () => {
+  if (!props.knowledgeBaseId || deployPreviewLoading.value) return;
+  previewVisible.value = true;
+  deployPreviewLoading.value = true;
+  preview.value = null;
+  try {
+    // 无选项即预演当前生效版本；不为"没选项"塞占位字段（后端容忍空 body）
+    preview.value = await fetchDeployPreview(props.knowledgeBaseId);
+  } catch (e) {
+    const err = e as { status?: number; message?: string };
+    MessagePlugin.error(err?.message || t('graphExplorer.versions.deployPreviewFailed'));
+    previewVisible.value = false;
+  } finally {
+    deployPreviewLoading.value = false;
+  }
+};
 </script>
 
 <style lang="less" scoped>
@@ -732,5 +916,69 @@ const openDiff = async (row: GraphVersion) => {
   text-align: center;
   color: var(--td-text-color-placeholder);
   padding: 24px 0;
+}
+
+/* ---------- 部署预演抽屉（任务181） ---------- */
+.graph-versions__preview-scope {
+  margin: 0 0 12px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+}
+.graph-versions__dp-target {
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: 12px;
+  margin-bottom: 12px;
+  background: var(--td-bg-color-container);
+}
+.graph-versions__dp-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.graph-versions__dp-name {
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.graph-versions__dp-hint {
+  margin: 6px 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-warning-color);
+}
+.graph-versions__dp-hints {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+  li { margin-bottom: 2px; }
+}
+.graph-versions__dp-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.graph-versions__dp-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+}
+.graph-versions__dp-extra {
+  width: 100%;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-versions__dp-note {
+  margin: 12px 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  line-height: 1.6;
 }
 </style>
