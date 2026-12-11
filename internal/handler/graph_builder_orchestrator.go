@@ -3349,12 +3349,12 @@ func (h *GraphBuilderProxyHandler) DeployPreviewKBGraph(c *gin.Context, kbId str
 	asset := gbAssetKey(kbId)
 	query := url.Values{}
 	query.Set("asset", asset)
-	for k, v := range payload {
+	for k, rv := range payload {
 		if k == "asset" {
 			continue
 		}
-		sv, ok := v.(string)
-		if !ok {
+		var sv string
+		if err := json.Unmarshal(rv, &sv); err != nil {
 			_ = c.Error(apperrors.NewBadRequestError("deploy preview options must be string query values"))
 			return
 		}
