@@ -145,6 +145,18 @@
         <template #icon><t-icon name="chat" /></template>
         {{ t('knowledgeEditor.graphExplorer.trialButton') }}
       </t-button>
+      <!-- 内容浏览：读已发布版本（与画布草稿可能不一致），支持搜索/类型筛选/分页 -->
+      <t-tooltip :content="t('knowledgeEditor.graphExplorer.contentButtonTip')">
+        <t-button
+          size="small"
+          variant="outline"
+          class="graph-explorer__content-btn"
+          @click="openContentDrawer"
+        >
+          <template #icon><t-icon name="search" /></template>
+          {{ t('knowledgeEditor.graphExplorer.contentButton') }}
+        </t-button>
+      </t-tooltip>
       <t-button theme="primary" size="small" class="graph-explorer__build" @click="openBuildDrawer">
         <template #icon><t-icon name="add" /></template>
         {{ t('knowledgeEditor.graphExplorer.buildButton') }}
@@ -691,6 +703,21 @@
           <p class="graph-explorer__detail-meta">
             {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
           </p>
+          <!-- 上游取证：同一节点在**已发布版本**里的字段与关联边。
+               画布是草稿、这里是已发布版本，两者可能不一致，所以独立成入口而不是覆盖上面的数据 -->
+          <div class="graph-explorer__ai-review">
+            <t-tooltip :content="t('knowledgeEditor.graphExplorer.detailForensicsTip')">
+              <t-button
+                size="small"
+                variant="dashed"
+                :loading="detailLoading"
+                @click="loadDetailForSelected"
+              >
+                <template #icon><t-icon name="search" /></template>
+                {{ t('knowledgeEditor.graphExplorer.detailForensics') }}
+              </t-button>
+            </t-tooltip>
+          </div>
           <!-- AI 辅助审核：浏览模式直接对选中节点逐字段审（采纳即写画布+静默保存草稿） -->
           <div class="graph-explorer__ai-review">
             <t-button
@@ -1305,6 +1332,149 @@
         </template>
       </div>
     </t-drawer>
+
+    <!-- 内容浏览（任务181 content）：已发布版本的分页检索 + 单节点取证（node-detail）。
+         与画布分开呈现：画布是草稿，这里是已发布版本，两者可能不一致。 -->
+    <t-drawer
+      v-model:visible="contentDrawerVisible"
+      :header="t('knowledgeEditor.graphExplorer.contentTitle')"
+      size="560px"
+      :footer="false"
+    >
+      <div class="graph-explorer__content">
+        <!-- 版本标识：让用户知道看的是哪一版，不是当前草稿 -->
+        <p v-if="contentPage" class="graph-explorer__content-version">
+          {{ t('knowledgeEditor.graphExplorer.contentVersion', { version: contentPage.version || '—' }) }}
+          <span class="graph-explorer__content-counts">
+            {{ t('knowledgeEditor.graphExplorer.contentCounts', {
+              matched: contentPage.matched,
+              total: contentPage.total,
+            }) }}
+          </span>
+        </p>
+
+        <div class="graph-explorer__content-filters">
+          <t-input
+            v-model="contentQuery"
+            size="small"
+            clearable
+            :placeholder="t('knowledgeEditor.graphExplorer.contentSearchPlaceholder')"
+            @enter="searchContent"
+            @clear="searchContent"
+          />
+          <t-select
+            v-model="contentType"
+            size="small"
+            :options="contentTypeOptions"
+            @change="searchContent"
+          />
+          <t-button size="small" theme="primary" :loading="contentLoading" @click="searchContent">
+            <template #icon><t-icon name="search" /></template>
+            {{ t('knowledgeEditor.graphExplorer.contentSearch') }}
+          </t-button>
+        </div>
+
+        <div v-if="contentError" class="graph-explorer__content-error">{{ contentError }}</div>
+
+        <div v-if="contentLoading && !contentPage" class="graph-explorer__content-loading">
+          <t-loading size="small" />
+        </div>
+
+        <template v-else-if="contentPage">
+          <div v-if="contentPage.nodes.length" class="graph-explorer__content-list">
+            <button
+              v-for="n in contentPage.nodes"
+              :key="n.id"
+              type="button"
+              class="graph-explorer__content-row"
+              :class="{ 'is-active': detailNodeId === n.id }"
+              @click="openEntityDetail(n.id)"
+            >
+              <span class="graph-explorer__content-dot" :style="{ background: nodeColor(n.type) }" />
+              <span class="graph-explorer__content-name">{{ contentNodeName(n) }}</span>
+              <span class="graph-explorer__content-type">{{ nodeTypeDisplay(n.type) }}</span>
+              <span v-if="contentNodeDesc(n)" class="graph-explorer__content-desc">{{ contentNodeDesc(n) }}</span>
+            </button>
+          </div>
+          <p v-else class="graph-explorer__content-empty">
+            {{ t('knowledgeEditor.graphExplorer.contentNoResult') }}
+          </p>
+
+          <!-- 分页：matched 是过滤后的条数，total 是该版本节点总数 -->
+          <div class="graph-explorer__content-pager">
+            <t-button size="small" variant="text" :disabled="!canPrev || contentLoading" @click="prevContentPage">
+              <template #icon><t-icon name="chevron-left" /></template>
+              {{ t('knowledgeEditor.graphExplorer.contentPrev') }}
+            </t-button>
+            <span class="graph-explorer__content-pageno">
+              {{ t('knowledgeEditor.graphExplorer.contentPageNo', {
+                page: contentPageNo,
+                pages: contentPageCount,
+              }) }}
+            </span>
+            <t-button size="small" variant="text" :disabled="!canNext || contentLoading" @click="nextContentPage">
+              {{ t('knowledgeEditor.graphExplorer.contentNext') }}
+            </t-button>
+          </div>
+        </template>
+
+        <!-- 单节点取证（node-detail）：上游已发布版本的权威字段 + 关联边 -->
+        <template v-if="detailNodeId">
+          <div class="graph-explorer__detail-forensics">
+            <p class="graph-explorer__detail-props-title">
+              {{ t('knowledgeEditor.graphExplorer.detailForensicsTitle') }}
+            </p>
+            <div v-if="detailLoading" class="graph-explorer__content-loading"><t-loading size="small" /></div>
+            <div v-else-if="detailError" class="graph-explorer__content-error">{{ detailError }}</div>
+            <template v-else-if="detail">
+              <div class="graph-explorer__detail-id">
+                ID：{{ detail.node.id }}
+                <span>{{ ' · ' + nodeTypeDisplay(detail.node.type) }}</span>
+                <span v-if="detail.version">{{ ' · ' + detail.version }}</span>
+              </div>
+              <dl v-if="detailPropRows.length" class="graph-explorer__props-table">
+                <template v-for="row in detailPropRows" :key="row.key">
+                  <dt>{{ row.key }}</dt>
+                  <dd>{{ row.value }}</dd>
+                </template>
+              </dl>
+              <p class="graph-explorer__detail-meta">
+                {{ t('knowledgeEditor.graphExplorer.detailDegree', {
+                  degree: detail.degree,
+                  shown: detail.edges.length,
+                }) }}
+              </p>
+              <div v-if="detail.edges.length" class="graph-explorer__neighbors">
+                <button
+                  v-for="(e, i) in detail.edges"
+                  :key="e.id || 'de-' + i"
+                  type="button"
+                  class="graph-explorer__neighbor-row"
+                  @click="openEntityDetail(detailEdgeLabel(e, detail.node.id).other)"
+                >
+                  <span class="graph-explorer__neighbor-arrow">
+                    {{ detailEdgeLabel(e, detail.node.id).arrow }}
+                  </span>
+                  <span class="graph-explorer__neighbor-name">
+                    {{ detailEdgeLabel(e, detail.node.id).other }}
+                  </span>
+                  <span class="graph-explorer__neighbor-type">
+                    {{ edgeTypeDisplay(detailEdgeLabel(e, detail.node.id).type) }}
+                  </span>
+                </button>
+              </div>
+              <!-- 定位到画布：只有草稿里也有这个节点才有意义 -->
+              <div class="graph-explorer__content-locate">
+                <t-button size="small" variant="outline" @click="locateInCanvas(detail.node.id)">
+                  <template #icon><t-icon name="location" /></template>
+                  {{ t('knowledgeEditor.graphExplorer.contentLocate') }}
+                </t-button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+    </t-drawer>
   </div>
 </template>
 
@@ -1319,6 +1489,8 @@ import { ROOT_FOLDER_PATH, buildUploadFileName } from '@/views/knowledge/folderT
 import { post as httpPost, get as httpGet } from '@/utils/request';
 import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 import {
+  fetchEntityDetail,
+  fetchGraphContent,
   fetchGraphDocument,
   fetchGraphTemplates,
   fetchAssetTemplate,
@@ -1329,8 +1501,11 @@ import {
   publishGraphVersion,
   saveGraphDraft,
   trialGraphIntent,
+  type ContentNode,
+  type EntityDetail,
   type IntentTrialResult,
   type IntentTrialStrategy,
+  type GraphContentPage,
   type GraphDocument,
   type GraphMeta,
   type GraphTemplate,
@@ -1416,6 +1591,161 @@ const runTrial = async () => {
   } finally {
     trialLoading.value = false;
   }
+};
+
+// ── 内容浏览 / 实体取证（任务181：content + node-detail 前端化）──
+// 这两个端点读的是**已发布版本**，画布读的是**草稿**，两者可以不一致。
+// 所以这里不复用画布数据、也不假装是同一份：抽屉标题标明版本，定位按钮在
+// 节点不在草稿里时给明确提示，而不是静默无反应。
+const CONTENT_PAGE_SIZE = 20;
+const contentDrawerVisible = ref(false);
+const contentLoading = ref(false);
+const contentPage = ref<GraphContentPage | null>(null);
+const contentQuery = ref('');
+const contentType = ref('');
+const contentOffset = ref(0);
+const contentError = ref('');
+
+const detailLoading = ref(false);
+const detail = ref<EntityDetail | null>(null);
+const detailError = ref('');
+const detailNodeId = ref('');
+
+const openContentDrawer = async () => {
+  contentQuery.value = '';
+  contentType.value = '';
+  contentOffset.value = 0;
+  contentError.value = '';
+  detail.value = null;
+  detailError.value = '';
+  contentDrawerVisible.value = true;
+  await loadContent();
+};
+
+const loadContent = async () => {
+  if (contentLoading.value) return;
+  contentLoading.value = true;
+  contentError.value = '';
+  try {
+    contentPage.value = await fetchGraphContent(props.knowledgeBaseId, {
+      q: contentQuery.value.trim() || undefined,
+      type: contentType.value || undefined,
+      limit: CONTENT_PAGE_SIZE,
+      offset: contentOffset.value,
+    });
+  } catch (e: any) {
+    contentPage.value = null;
+    contentError.value = e?.message
+      || t('knowledgeEditor.graphExplorer.contentFailed');
+  } finally {
+    contentLoading.value = false;
+  }
+};
+
+const searchContent = () => {
+  contentOffset.value = 0;
+  void loadContent();
+};
+
+/** 类型筛选下拉：用上游给的 typeCounts 直接生成「类型（N）」标签 */
+const contentTypeOptions = computed(() => [
+  { label: t('knowledgeEditor.graphExplorer.contentTypeAll'), value: '' },
+  ...Object.entries(contentPage.value?.typeCounts ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([type, count]) => ({
+      label: t('knowledgeEditor.graphExplorer.contentTypeOption', { type, count }),
+      value: type,
+    })),
+]);
+
+const contentPageNo = computed(() =>
+  Math.floor(contentOffset.value / CONTENT_PAGE_SIZE) + 1);
+const contentPageCount = computed(() =>
+  Math.max(1, Math.ceil((contentPage.value?.matched ?? 0) / CONTENT_PAGE_SIZE)));
+const canPrev = computed(() => contentOffset.value > 0);
+const canNext = computed(() =>
+  contentOffset.value + CONTENT_PAGE_SIZE < (contentPage.value?.matched ?? 0));
+
+const prevContentPage = () => {
+  contentOffset.value = Math.max(0, contentOffset.value - CONTENT_PAGE_SIZE);
+  void loadContent();
+};
+const nextContentPage = () => {
+  contentOffset.value += CONTENT_PAGE_SIZE;
+  void loadContent();
+};
+
+/** 上游节点是 {id,type,properties}，展示名取 properties.title（与画布 name 不同源） */
+const contentNodeName = (n: ContentNode): string => {
+  const title = n.properties?.title;
+  return typeof title === 'string' && title ? title : n.id;
+};
+
+const contentNodeDesc = (n: ContentNode): string => {
+  const d = n.properties?.description;
+  return typeof d === 'string' ? d : '';
+};
+
+const openEntityDetail = async (nodeId: string) => {
+  if (!nodeId || detailLoading.value) return;
+  detailLoading.value = true;
+  detailError.value = '';
+  detail.value = null;
+  detailNodeId.value = nodeId;
+  try {
+    detail.value = await fetchEntityDetail(props.knowledgeBaseId, nodeId);
+  } catch (e: any) {
+    const status = e?.status;
+    // 400 = 后端点名了限制（如 id 含 '/' 无法寻址），是可行动信息不是"查不到"，
+    // 原样展示上游文案；404 才是节点不在该版本里
+    detailError.value = e?.message
+      || (status === 404
+        ? t('knowledgeEditor.graphExplorer.detailNotFound')
+        : t('knowledgeEditor.graphExplorer.detailFailed'));
+  } finally {
+    detailLoading.value = false;
+  }
+};
+
+/**
+ * 从已发布版本定位到画布草稿。
+ *
+ * focusNode 对不在 graphDoc 里的节点是静默无反应的，所以这里先自己查一遍，
+ * 查不到就明说「该节点只在已发布版本里，草稿中没有」，不让用户以为按钮坏了。
+ */
+const locateInCanvas = (nodeId: string) => {
+  const inDraft = graphDoc.value?.nodes.some((n) => n.id === nodeId);
+  if (!inDraft) {
+    MessagePlugin.warning(t('knowledgeEditor.graphExplorer.contentNotInDraft', { id: nodeId }));
+    return;
+  }
+  contentDrawerVisible.value = false;
+  focusNode(nodeId);
+};
+
+/** 侧栏「已发布版本取证」：对当前选中节点拉一次上游详情 */
+const loadDetailForSelected = async () => {
+  const id = selectedNode.value?.id;
+  if (!id) return;
+  contentDrawerVisible.value = true;
+  await openEntityDetail(id);
+};
+
+/** 详情里的字段行：排除 title/description（已单独展示），其余按 key 列出 */
+const detailPropRows = computed(() => {
+  const props0 = detail.value?.node?.properties ?? {};
+  return Object.entries(props0)
+    .filter(([k]) => k !== 'title' && k !== 'description')
+    .map(([k, v]) => ({ key: k, value: formatPropValue(v) }));
+});
+
+const detailEdgeLabel = (e: { source: string; target: string; type: string }, selfId: string) => {
+  const outgoing = e.source === selfId;
+  return {
+    arrow: outgoing ? '→' : '←',
+    other: outgoing ? e.target : e.source,
+    type: e.type,
+  };
 };
 
 const graphDoc = ref<GraphDocument | null>(null);
@@ -6037,4 +6367,98 @@ aside :deep(.t-select) {
 .graph-explorer__trial-cand { display: flex; justify-content: space-between; padding: 5px 0; font-size: var(--app-text-sm); }
 .graph-explorer__trial-cand-score { color: var(--td-brand-color); font-variant-numeric: tabular-nums; }
 .graph-explorer__trial-none { margin: 0; font-size: var(--app-text-sm); color: var(--td-text-color-placeholder); }
+
+/* ---------- 内容浏览 / 实体取证抽屉（任务181） ---------- */
+.graph-explorer__content { display: flex; flex-direction: column; gap: 12px; }
+.graph-explorer__content-version {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+  font-weight: 500;
+}
+.graph-explorer__content-counts {
+  font-weight: 400;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__content-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.graph-explorer__content-error { color: var(--td-error-color); font-size: var(--app-text-sm); }
+.graph-explorer__content-loading { display: flex; justify-content: center; padding: 24px 0; }
+.graph-explorer__content-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 340px;
+  overflow: auto;
+}
+.graph-explorer__content-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s;
+}
+.graph-explorer__content-row:hover { border-color: var(--td-brand-color); }
+.graph-explorer__content-row.is-active { border-color: var(--td-brand-color); background: var(--td-brand-color-light); }
+.graph-explorer__content-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.graph-explorer__content-name {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+  font-weight: 500;
+  word-break: break-all;
+}
+.graph-explorer__content-type {
+  margin-left: auto;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  flex-shrink: 0;
+}
+.graph-explorer__content-desc {
+  flex-basis: 100%;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-explorer__content-empty {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__content-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.graph-explorer__content-pageno { font-size: var(--app-text-sm); color: var(--td-text-color-secondary); font-variant-numeric: tabular-nums; }
+.graph-explorer__detail-forensics {
+  border-top: 1px solid var(--td-border-level-1-color);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.graph-explorer__content-locate { margin-top: 4px; }
 </style>
