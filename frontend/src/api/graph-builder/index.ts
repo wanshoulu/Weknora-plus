@@ -281,6 +281,66 @@ export async function publishGraphVersion(kbId: string, version?: string, note?:
   return result;
 }
 
+/**
+ * 资产级部署状态（读 Neo4j DeployMeta）。
+ *
+ * 为什么不用 deploy-progress：它需要发布时返回的 deploy_id（页面刷新即丢），
+ * 且部署一结束就回 idle。DeployMeta 是 graph-builder 成功部署后写入 Neo4j 的
+ * 唯一持久记录，因此版本页用它回答"这张图到底在不在 Neo4j、什么时候进去的"。
+ *
+ * DeployMeta 的粒度是 asset+target、payload 里没有 version 字段，所以这是
+ * **资产级**状态（当前生效的那一份），无法逐版本行映射。
+ */
+export type DeployStateStatus = 'deployed' | 'not-deployed' | 'unknown';
+
+export interface GraphDeployState {
+  deployed: boolean;
+  /** unknown = NEO4J_ENABLE 未开，读不到部署记录（不等于"未部署"） */
+  state: DeployStateStatus;
+  target?: string;
+  mode?: string;
+  deployed_at?: string;
+  embedding_model?: string;
+  /** state=unknown 时的原因说明 */
+  reason?: string;
+  counts?: { nodes: number; edges: number; scenes: number; scene_texts: number };
+}
+
+/** 查询资产级 Neo4j 部署状态。后端 Neo4j 故障时返回 503（不会伪装成 not-deployed）。 */
+export async function fetchDeployState(kbId: string): Promise<GraphDeployState> {
+  const res = await get<{ success?: boolean; data?: GraphDeployState }>(
+    `${BASE}/kbs/${kbId}/deploy-state`,
+    { timeout: 20000 },
+  );
+  if (!res?.data || typeof res.data.deployed !== 'boolean' || !res.data.state) {
+    throw new Error('invalid deploy state payload');
+  }
+  return res.data;
+}
+
+/**
+ * 重新部署一个已发布版本（发布只成功了一半时的重试入口）。
+ *
+ * 发布时若 deploy 这一段失败，版本上游已是 published —— 此时再发布一次会造出
+ * 重复版本，而重部署同一版本在 graph-builder 侧是幂等的（mode=full）。
+ * version 省略则部署资产的 active（最新发布）版本。
+ */
+export async function redeployGraphVersion(
+  kbId: string,
+  version?: string,
+): Promise<GraphPublishResult> {
+  const res = await post<{ success?: boolean; data?: GraphPublishResult }>(
+    `${BASE}/kbs/${kbId}/deploy`,
+    { ...(version ? { version } : {}) },
+    { timeout: 610000 },
+  );
+  const result = res?.data;
+  if (!result || !result.version) {
+    throw new Error('invalid deploy result payload');
+  }
+  return result;
+}
+
 export interface GraphSaveDraftResult {
   saved: boolean;
   nodes: number;

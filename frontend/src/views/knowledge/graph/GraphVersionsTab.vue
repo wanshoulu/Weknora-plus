@@ -4,10 +4,29 @@
       <t-tag v-if="demo" size="small" theme="warning" variant="light">
         {{ $t('graphExplorer.demoBadge') }}
       </t-tag>
+      <!-- 资产级 Neo4j 部署状态（读 DeployMeta；非逐版本——payload 无 version 字段） -->
+      <t-tooltip v-if="!demo && deployState" :content="deployStateTip">
+        <t-tag size="small" :theme="deployTheme" variant="light" class="graph-versions__deploy-tag">
+          {{ deployLabel }}
+        </t-tag>
+      </t-tooltip>
       <t-button variant="text" size="small" @click="loadVersions">
         <template #icon><t-icon name="refresh" /></template>
         {{ $t('graphExplorer.versions.refresh') }}
       </t-button>
+      <t-tooltip v-if="canRetryDeploy" :content="$t('graphExplorer.versions.retryDeployTip')">
+        <t-button
+          variant="text"
+          size="small"
+          theme="primary"
+          :disabled="redeploying"
+          :loading="redeploying"
+          @click="retryDeploy"
+        >
+          <template #icon><t-icon name="refresh" /></template>
+          {{ $t('graphExplorer.versions.retryDeploy') }}
+        </t-button>
+      </t-tooltip>
     </div>
 
     <t-alert v-if="loadError" theme="error" :message="loadError" />
@@ -214,11 +233,20 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { get as httpGet, post as httpPost } from '@/utils/request';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
-import { fetchGraphVersions, publishGraphVersion, rollbackGraphVersion, type GraphVersion } from '@/api/graph-builder';
+import {
+  fetchDeployState,
+  fetchGraphVersions,
+  publishGraphVersion,
+  redeployGraphVersion,
+  rollbackGraphVersion,
+  type GraphDeployState,
+  type GraphPublishResult,
+  type GraphVersion,
+} from '@/api/graph-builder';
 import { demoVersionsWithSession, getSessionBuildVersion, mergeRealSessionVersions } from '@/api/graph-builder/mock';
 import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 
@@ -372,14 +400,11 @@ const confirmPublish = async () => {
   publishing.value = true;
   try {
     const result = await publishGraphVersion(props.knowledgeBaseId, row.version, publishNote.value.trim() || undefined);
-    MessagePlugin.success(
-      t('graphExplorer.versions.publishSuccess', {
-        version: result.version,
-        status: result.deploy_status || '',
-      }),
-    );
+    // 不再无脑弹 success：部署 pending/failed 时由 reportDeployOutcome 给正确语义
+    reportDeployOutcome(result);
     previewRow.value = null;
     await loadVersions();
+    await loadDeployState();
   } catch (error) {
     MessagePlugin.error(publishFailureMessage(error));
   } finally {
@@ -405,13 +430,119 @@ const rollback = async (row: GraphVersion) => {
   }
 };
 
+/* ---------- 资产级 Neo4j 部署状态（任务180） ---------- */
+// 读 DeployMeta：graph-builder 成功部署后写入 Neo4j 的唯一持久记录。
+// 不用 deploy-progress（需发布时的 deploy_id，刷新即丢，且部署完回 idle）。
+const deployState = ref<GraphDeployState | null>(null);
+const redeploying = ref(false);
+
+const loadDeployState = async () => {
+  try {
+    deployState.value = await fetchDeployState(props.knowledgeBaseId);
+  } catch {
+    // 部署状态读取失败不应阻塞版本列表；置空 → 不显示徽章（不误报"未部署"）
+    deployState.value = null;
+  }
+};
+
+const deployLabel = computed(() => {
+  const s = deployState.value;
+  if (!s) return '';
+  if (s.state === 'deployed') {
+    return s.deployed_at
+      ? t('graphExplorer.versions.deployStateDeployedAt', { time: formatTime(s.deployed_at) })
+      : t('graphExplorer.versions.deployStateDeployed');
+  }
+  if (s.state === 'not-deployed') return t('graphExplorer.versions.deployStateNotDeployed');
+  return t('graphExplorer.versions.deployStateUnknown');
+});
+
+const deployTheme = computed<'success' | 'warning' | 'default'>(() => {
+  const s = deployState.value;
+  if (s?.state === 'deployed') return 'success';
+  if (s?.state === 'not-deployed') return 'warning';
+  return 'default';
+});
+
+const deployStateTip = computed(() => {
+  const s = deployState.value;
+  if (!s) return '';
+  if (s.state === 'unknown') return s.reason || t('graphExplorer.versions.deployStateUnknown');
+  if (s.state === 'deployed' && s.counts) {
+    return t('graphExplorer.versions.deployStateCounts', {
+      nodes: s.counts.nodes,
+      edges: s.counts.edges,
+    });
+  }
+  return t('graphExplorer.versions.deployStateNotDeployedTip');
+});
+
+// 重试部署：有已发布版本但当前未部署成功时可用（否则后端会 409，无对象可部署）
+const canRetryDeploy = computed(() => {
+  if (demo.value || redeploying.value) return false;
+  const s = deployState.value;
+  if (!s || s.state === 'deployed') return false;
+  return versions.value.some((v) => v.status === 'published');
+});
+
+/**
+ * 按部署结果给出语义正确的提示（publish 与 retry 共用，防两处漂移）。
+ * 核心修复：deploy 仍在进行（pending）或失败时绝不弹绿色 success —— 这正是
+ * "发布失败请到版本页重试"却看不到失败的根因。
+ */
+const reportDeployOutcome = (result: GraphPublishResult) => {
+  const status = result.deploy_status || '';
+  if (status === 'done') {
+    MessagePlugin.success(t('graphExplorer.versions.deployDone', { version: result.version }));
+  } else if (status === 'failed' || result.deploy_error) {
+    MessagePlugin.error(t('graphExplorer.versions.deployFailed', {
+      version: result.version,
+      reason: result.deploy_error || status,
+    }));
+  } else if (result.deploy_pending) {
+    MessagePlugin.warning(t('graphExplorer.versions.deployPending', { version: result.version }));
+  } else {
+    MessagePlugin.success(t('graphExplorer.versions.publishSuccess', {
+      version: result.version,
+      status,
+    }));
+  }
+};
+
+const deployFailureMessage = (error: unknown): string => {
+  const e = error as { status?: number; message?: string };
+  const detail = e?.message || '';
+  const base = e?.status === 409
+    ? t('graphExplorer.versions.retryDeployNoPublished')
+    : t('graphExplorer.versions.retryDeployFailed');
+  return `${base}${detail ? `: ${detail}` : ''}`;
+};
+
+const retryDeploy = async () => {
+  if (redeploying.value) return;
+  redeploying.value = true;
+  try {
+    const result = await redeployGraphVersion(props.knowledgeBaseId);
+    reportDeployOutcome(result);
+    await loadDeployState();
+    await loadVersions();
+  } catch (error) {
+    MessagePlugin.error(deployFailureMessage(error));
+  } finally {
+    redeploying.value = false;
+  }
+};
+
 defineExpose({ refresh: loadVersions });
 
 // 默认选中最新版本行：会话内模拟构建产生的版本（与画布版本头同一来源）
 const versionRowClass = ({ row }: { row: GraphVersion }) =>
   getSessionBuildVersion()?.version === row.version ? 'graph-versions__row--latest' : '';
 
-onMounted(loadVersions);
+onMounted(() => {
+  loadVersions();
+  loadDeployState();
+});
 
 /* ---------- 版本对比 ---------- */
 interface DiffSide { from: number; to: number; added: number; removed: number; changed: number }

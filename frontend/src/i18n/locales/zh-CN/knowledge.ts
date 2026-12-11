@@ -214,7 +214,20 @@ export default {
       serviceUnavailable: '图谱服务暂时不可用，请稍后重试',
       noVersions: '尚无图谱版本，请先构建图谱',
       rollbackFailed: '回滚失败',
-      publishPendingApproval: '发布已提交，等待 graph-builder 审批（请求 {id}）'
+      publishPendingApproval: '发布已提交，等待 graph-builder 审批（请求 {id}）',
+      deployStateDeployed: '已部署到 Neo4j',
+      deployStateDeployedAt: '部署于 {time}',
+      deployStateNotDeployed: '未部署',
+      deployStateNotDeployedTip: '图谱已发布但尚未写入 Neo4j，可点击「重试部署」',
+      deployStateUnknown: '部署状态未知',
+      deployStateCounts: 'Neo4j：{nodes} 节点 / {edges} 关系',
+      retryDeploy: '重试部署',
+      retryDeployTip: '将当前已发布版本重新部署到 Neo4j（幂等，不产生重复版本）',
+      retryDeployNoPublished: '没有可部署的已发布版本',
+      retryDeployFailed: '部署失败',
+      deployDone: '{version} 已部署到 Neo4j',
+      deployFailed: '{version} 部署失败：{reason}',
+      deployPending: '正在部署 {version}，请稍后刷新查看状态'
     }
   },
   knowledgeEditor: {

@@ -1624,7 +1624,20 @@ graphTemplate: {
       serviceUnavailable: 'The graph service is temporarily unavailable. Please retry later.',
       noVersions: 'No graph versions yet. Build a graph first.',
       rollbackFailed: 'Rollback failed',
-      publishPendingApproval: 'Publish submitted; awaiting approval in graph-builder (request {id})'
+      publishPendingApproval: 'Publish submitted; awaiting approval in graph-builder (request {id})',
+      deployStateDeployed: 'Deployed to Neo4j',
+      deployStateDeployedAt: 'Deployed {time}',
+      deployStateNotDeployed: 'Not deployed',
+      deployStateNotDeployedTip: 'Graph is published but not yet in Neo4j. Use retry deploy.',
+      deployStateUnknown: 'Deploy state unknown',
+      deployStateCounts: 'Neo4j: {nodes} nodes / {edges} edges',
+      retryDeploy: 'Retry deploy',
+      retryDeployTip: 'Redeploy the active published version to Neo4j (idempotent, no duplicate version)',
+      retryDeployNoPublished: 'No published version to deploy',
+      retryDeployFailed: 'Deploy failed',
+      deployDone: 'Deployed {version} to Neo4j',
+      deployFailed: 'Deploy of {version} failed: {reason}',
+      deployPending: 'Deploying {version}; refresh to check status'
     }
   },
   knowledgeList: {
