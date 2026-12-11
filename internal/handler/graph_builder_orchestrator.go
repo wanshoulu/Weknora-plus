@@ -3328,10 +3328,12 @@ func (h *GraphBuilderProxyHandler) GetKBGraphNodeDetail(c *gin.Context, kbId str
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
 
-// DeployPreviewKBGraph proxies POST /api/org-graph/deploy-preview: the dry-run
-// diff against the deploy target without touching it (unknown target ids are
-// reported, not rejected). Kept synchronous like the reference deployment —
-// the async /deploy-preview-jobs upgrade can follow once the frontend learns
+// DeployPreviewKBGraph proxies /api/org-graph/deploy-preview (GET upstream):
+// the dry-run diff against the deploy target without touching it (unknown
+// target ids are reported, not rejected). The upstream route is registered
+// with @GetMapping, so the proxy forwards as GET and passes options through
+// the query string. Kept synchronous like the reference deployment — the
+// async /deploy-preview-jobs upgrade can follow once the frontend learns
 // to poll it.
 func (h *GraphBuilderProxyHandler) DeployPreviewKBGraph(c *gin.Context, kbId string) {
 	ctx := c.Request.Context()
@@ -3345,15 +3347,21 @@ func (h *GraphBuilderProxyHandler) DeployPreviewKBGraph(c *gin.Context, kbId str
 		return
 	}
 	asset := gbAssetKey(kbId)
-	body := gin.H{"asset": asset}
+	query := url.Values{}
+	query.Set("asset", asset)
 	for k, v := range payload {
 		if k == "asset" {
 			continue
 		}
-		body[k] = v
+		sv, ok := v.(string)
+		if !ok {
+			_ = c.Error(apperrors.NewBadRequestError("deploy preview options must be string query values"))
+			return
+		}
+		query.Set(k, sv)
 	}
 	var out json.RawMessage
-	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/deploy-preview", body, &out); err != nil {
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/deploy-preview?"+query.Encode(), nil, &out); err != nil {
 		_ = c.Error(gbReadError(err, "deploy preview unavailable"))
 		return
 	}
