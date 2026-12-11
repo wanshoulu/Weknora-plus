@@ -87,18 +87,69 @@ func gbTruncateUTF8(s string, maxBytes int) (string, bool) {
 	return s[:cut], true
 }
 
-// gbReadError maps a graph-builder read failure onto the WeKnora error
-// contract. Only "no graph yet" / "unknown asset" are 404; an upstream
-// outage or a 5xx is 503 and must stay visible to the frontend.
+// gbReadError maps a graph-builder failure onto the WeKnora error contract.
+//
+// The status class matters for triage. graph-builder answers a malformed
+// request with 400 plus an explicit code (ORG_GRAPH_TRIAGE_EMPTY,
+// ORG_GRAPH_DOCUMENT_REQUIRED, ...), but flattening every non-404 onto 503
+// told the operator "the service is down" when the real cause was our own
+// request body. Client errors now pass through with their own class, and 503
+// stays reserved for genuine outages and upstream 5xx.
+//
+// Publish keeps its dedicated gbUpstreamConflict path, which runs first and
+// attaches the release-gate blockers as structured details; a 409 that
+// reaches this function is mapped to 409 without those details, which is
+// still more accurate than the 503 it used to become.
 func gbReadError(err error, what string) error {
 	if errors.Is(err, errGraphNotBuilt) {
 		return apperrors.NewNotFoundError(what + ": " + err.Error())
 	}
 	var upstream *gbUpstreamError
-	if errors.As(err, &upstream) && upstream.Status == http.StatusNotFound {
-		return apperrors.NewNotFoundError(what + ": " + err.Error())
+	if !errors.As(err, &upstream) {
+		// A transport failure, a decode failure or an already-typed AppError:
+		// nothing here distinguishes causes, so report the outage.
+		return apperrors.NewServiceUnavailableError(what + ": " + err.Error())
 	}
-	return apperrors.NewServiceUnavailableError(what + ": " + err.Error())
+	msg := what + ": " + gbUpstreamMessage(upstream)
+	switch upstream.Status {
+	case http.StatusNotFound:
+		return apperrors.NewNotFoundError(msg)
+	case http.StatusBadRequest:
+		return apperrors.NewBadRequestError(msg)
+	case http.StatusConflict:
+		return apperrors.NewConflictError(msg)
+	case http.StatusForbidden:
+		return apperrors.NewForbiddenError(msg)
+	case http.StatusUnauthorized:
+		return apperrors.NewUnauthorizedError(msg)
+	case http.StatusTooManyRequests:
+		return apperrors.NewTooManyRequestsError(msg)
+	default:
+		return apperrors.NewServiceUnavailableError(msg)
+	}
+}
+
+// gbUpstreamMessage extracts graph-builder's own reason from its error
+// envelope {"success":false,"error":{"code","message"}} so the client reads
+// "缺少 text 字段（分诊内容为空）" instead of a raw HTTP dump. Anything that is
+// not the envelope (an upstream crash page, a proxy 502) falls back to the
+// full formatted error, which is the only evidence available.
+func gbUpstreamMessage(upstream *gbUpstreamError) string {
+	var env struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(upstream.Body), &env) == nil {
+		if message := strings.TrimSpace(env.Error.Message); message != "" {
+			if code := strings.TrimSpace(env.Error.Code); code != "" {
+				return fmt.Sprintf("HTTP %d %s: %s", upstream.Status, code, message)
+			}
+			return fmt.Sprintf("HTTP %d: %s", upstream.Status, message)
+		}
+	}
+	return upstream.Error()
 }
 
 type gbExtractedEntity struct {
