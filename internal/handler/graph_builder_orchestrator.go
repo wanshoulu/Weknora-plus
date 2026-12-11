@@ -401,7 +401,7 @@ func (t *gbTemplateJSON) toSchema() *gbTemplateSchema {
 		s.edgeFields[v] = edgeFields
 	}
 
-	s.treeEdgeType = "has_child"
+	s.treeEdgeType = gbTreeSpineEdgeType
 	// 先判空再取下标：if 条件里两个表达式都会求值，TreeEdges 为空时 [0] 越界 panic
 	// （HR 等非意图模板 layout 无 tree_edges 时必崩——E2E 实证）
 	if len(t.Layout.TreeEdges) > 0 {
