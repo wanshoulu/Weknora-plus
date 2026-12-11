@@ -2609,6 +2609,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           :key="'quality-' + kbId"
           :knowledge-base-id="kbId"
           @locate="onQualityLocate"
+          @graph-mutated="onGraphMutated"
         />
       </div>
 

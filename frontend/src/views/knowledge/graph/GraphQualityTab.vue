@@ -278,6 +278,123 @@
       </template>
     </div>
 
+    <!-- 整图修复通道（任务181）：原文取证补缺口 + 确定性实体消解 -->
+    <div class="graph-quality__passes">
+      <div class="graph-quality__passes-bar">
+        <t-button
+          theme="default"
+          size="small"
+          :loading="fillGapsLoading"
+          :disabled="!kbId || resolveLoading"
+          @click="runFillGaps"
+        >
+          <template #icon><t-icon name="edit-1" /></template>
+          {{ t('knowledgeEditor.graphQuality.fillGaps') }}
+        </t-button>
+        <t-button
+          theme="default"
+          size="small"
+          :loading="resolveLoading"
+          :disabled="!kbId || fillGapsLoading"
+          @click="runResolveEntities"
+        >
+          <template #icon><t-icon name="view-list" /></template>
+          {{ t('knowledgeEditor.graphQuality.resolveEntities') }}
+        </t-button>
+        <!-- 写回开关：默认关闭。这两个是探针，点了「修复」不等于同意改写草稿 -->
+        <t-checkbox v-model="passSave">
+          {{ t('knowledgeEditor.graphQuality.passSave') }}
+        </t-checkbox>
+        <span class="graph-quality__hint">
+          {{ passSave
+            ? t('knowledgeEditor.graphQuality.passSaveOnHint')
+            : t('knowledgeEditor.graphQuality.passSaveOffHint') }}
+        </span>
+      </div>
+
+      <!-- 补缺口结果 -->
+      <div v-if="fillResult" class="graph-quality__pass-card">
+        <p class="graph-quality__section-title">
+          {{ t('knowledgeEditor.graphQuality.fillGapsTitle') }}
+          <t-tag size="small" theme="success" variant="light">
+            {{ t('knowledgeEditor.graphQuality.fillStats', {
+              gaps: fillResult.stats?.gaps ?? 0,
+              filled: fillResult.stats?.filled ?? 0,
+            }) }}
+          </t-tag>
+          <t-tag v-if="(fillResult.rejected?.length ?? 0) > 0" size="small" theme="warning" variant="light">
+            {{ t('knowledgeEditor.graphQuality.fillRejectedCount', { n: fillResult.rejected!.length }) }}
+          </t-tag>
+          <t-tag :theme="fillResult.saved?.saved ? 'success' : 'default'" size="small" variant="light">
+            {{ savedLabel(fillResult.saved) }}
+          </t-tag>
+        </p>
+        <div v-if="fillResult.fills?.length" class="graph-quality__pass-list">
+          <div v-for="(f, i) in fillResult.fills" :key="'fg-' + i" class="graph-quality__pass-row">
+            <span class="graph-quality__pass-target">{{ f.nodeId || '—' }}</span>
+            <span class="graph-quality__pass-field">{{ f.field || f.key || '—' }}</span>
+            <div class="graph-quality__pass-values">
+              <span class="graph-quality__proposal-old">{{ formatProposalValue(f.oldValue ?? f.value) }}</span>
+              <t-icon name="arrow-right" size="14px" class="graph-quality__endpoint-arrow" />
+              <span class="graph-quality__proposal-new">{{ formatProposalValue(f.newValue) }}</span>
+            </div>
+            <p v-if="f.evidence" class="graph-quality__pass-evidence">{{ f.evidence }}</p>
+          </div>
+        </div>
+        <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.fillNothing') }}</p>
+        <ul v-if="fillResult.warnings?.length" class="graph-quality__gate-list">
+          <li v-for="(w, i) in fillResult.warnings" :key="'fw-' + i" class="is-warning">
+            <t-icon name="error-circle" size="14px" />
+            <span>{{ w }}</span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- 实体消解结果 -->
+      <div v-if="resolveResult" class="graph-quality__pass-card">
+        <p class="graph-quality__section-title">
+          {{ t('knowledgeEditor.graphQuality.resolveTitle') }}
+          <t-tag size="small" theme="success" variant="light">
+            {{ t('knowledgeEditor.graphQuality.resolveStats', {
+              groups: resolveResult.stats?.groups ?? 0,
+              mergedNodes: resolveResult.stats?.mergedNodes ?? 0,
+              movedEdges: resolveResult.stats?.movedEdges ?? 0,
+              droppedEdges: resolveResult.stats?.droppedEdges ?? 0,
+            }) }}
+          </t-tag>
+          <t-tag :theme="resolveResult.saved?.saved ? 'success' : 'default'" size="small" variant="light">
+            {{ savedLabel(resolveResult.saved) }}
+          </t-tag>
+        </p>
+        <div v-if="resolveResult.merges?.length" class="graph-quality__pass-list">
+          <div v-for="(m, i) in resolveResult.merges" :key="'mg-' + i" class="graph-quality__pass-row">
+            <div class="graph-quality__pass-values">
+              <span class="graph-quality__proposal-old">{{ m.droppedName || m.droppedId }}</span>
+              <t-icon name="arrow-right" size="14px" class="graph-quality__endpoint-arrow" />
+              <span class="graph-quality__proposal-new">{{ m.keptName || m.keptId }}</span>
+            </div>
+            <t-tag size="small" variant="light">{{ m.type }}</t-tag>
+            <t-button
+              size="small"
+              variant="text"
+              theme="primary"
+              @click="emit('locate', m.keptId)"
+            >
+              {{ t('knowledgeEditor.graphQuality.locate') }}
+            </t-button>
+          </div>
+        </div>
+        <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.resolveNothing') }}</p>
+        <!-- 模板缺失时上游会吞掉白名单只按名称合并，warnings 必须让人看见 -->
+        <ul v-if="resolveResult.warnings?.length" class="graph-quality__gate-list">
+          <li v-for="(w, i) in resolveResult.warnings" :key="'rw-' + i" class="is-warning">
+            <t-icon name="error-circle" size="14px" />
+            <span>{{ w }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+
     <!-- 豁免清单 -->
     <div v-if="ignoreEntries.length" class="graph-quality__ignores">
       <p class="graph-quality__section-title">
@@ -328,11 +445,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import { post, get } from '@/utils/request';
+import {
+  fillGaps,
+  resolveEntities,
+  type EntityMerge,
+  type FillGapEntry,
+  type WholeGraphSaveOutcome,
+} from '@/api/graph-builder';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
-const emit = defineEmits<{ (e: 'locate', nodeId: string): void }>();
+const emit = defineEmits<{
+  (e: 'locate', nodeId: string): void;
+  /** 整图修复写回草稿后通知父组件刷新画布与版本列表（与 graph-saved 同义） */
+  (e: 'graph-mutated'): void;
+}>();
 const { t } = useI18n();
 
 interface QualityFinding {
@@ -657,6 +785,140 @@ const startDeepAudit = async () => {
     deepAuditing.value = false;
   }
 };
+
+/* ---------- 整图修复通道（任务181：fill-gaps / resolve-entities） ----------
+   两者都是**整图重写**：上游返回一份改写后的 document，默认只读不写回。
+   勾选「写回草稿」才带 save:true，由 Go 层 POST 上游 /api/org-graph/save 落草稿，
+   前端不做任何形状反向映射（上游形状 {id,type,properties} 与画布 {id,name,props}
+   不同，映射统一在 Go 层——这是本项目的架构约定）。
+
+   写回后 emit('graph-mutated')：与画布保存/版本回滚同义，父组件据此刷新
+   仍挂载的一侧，另一侧切回时由 onMounted 自动重拉。 */
+const fillGapsLoading = ref(false);
+const resolveLoading = ref(false);
+const passSave = ref(false);
+const fillResult = ref<FillGapsOutcome | null>(null);
+const resolveResult = ref<ResolveOutcome | null>(null);
+
+interface FillGapsOutcome {
+  fills?: FillGapEntry[];
+  rejected?: FillGapEntry[];
+  warnings?: string[];
+  stats?: { gaps?: number; filled?: number; rejected?: number };
+  saved?: WholeGraphSaveOutcome;
+}
+interface ResolveOutcome {
+  merges?: EntityMerge[];
+  warnings?: string[];
+  stats?: { groups?: number; mergedNodes?: number; movedEdges?: number; droppedEdges?: number };
+  saved?: WholeGraphSaveOutcome;
+}
+
+/** 写回回执文案：saved=true 写回成功；false 且带 reason 是「无可写内容」不是失败 */
+const savedLabel = (saved?: WholeGraphSaveOutcome): string => {
+  if (!saved) return t('knowledgeEditor.graphQuality.passReadOnly');
+  if (saved.saved) {
+    return t('knowledgeEditor.graphQuality.passSaved', {
+      nodes: saved.nodes ?? 0,
+      edges: saved.edges ?? 0,
+    });
+  }
+  return t('knowledgeEditor.graphQuality.passSaveSkipped', { reason: saved.reason || '—' });
+};
+
+/** 写回成功才提示父组件刷新；只读探测不打扰画布 */
+const reportPassOutcome = (saved: WholeGraphSaveOutcome | undefined, what: string) => {
+  if (saved?.saved) {
+    MessagePlugin.success(t('knowledgeEditor.graphQuality.passSavedToast', { what }));
+    emit('graph-mutated');
+    return;
+  }
+  MessagePlugin.success(t('knowledgeEditor.graphQuality.passDoneToast', { what }));
+};
+
+/**
+ * 写回前的二次确认。
+ *
+ * 整图重写会落进草稿并可能被随后的发布带到线上，勾选「写回草稿」时先确认
+ * 一次；只读探测不打断（探针可以随便点）。
+ */
+const confirmPassWrite = (what: string, run: () => Promise<void>) => {
+  if (!passSave.value) {
+    void run();
+    return;
+  }
+  const dialog = DialogPlugin.confirm({
+    header: t('common.confirm'),
+    body: t('knowledgeEditor.graphQuality.passWriteConfirm', { what }),
+    confirmBtn: t('common.confirm'),
+    cancelBtn: t('common.cancel'),
+    onConfirm: () => {
+      dialog.destroy();
+      void run();
+    },
+    onCancel: () => {
+      dialog.destroy();
+    },
+  });
+};
+
+const runFillGaps = () => confirmPassWrite(
+  t('knowledgeEditor.graphQuality.fillGaps'),
+  async () => {
+    if (!kbId.value || fillGapsLoading.value) return;
+    fillGapsLoading.value = true;
+    error.value = '';
+    try {
+      // save 缺省即 false：不勾写回时后端绝不写草稿（探针不能静默变写操作）
+      fillResult.value = await fillGaps(kbId.value, { save: passSave.value });
+      reportPassOutcome(
+        fillResult.value.saved,
+        t('knowledgeEditor.graphQuality.fillGaps'),
+      );
+      // 补缺口可能改节点属性，重扫一次让评分与问题列表跟上
+      if (fillResult.value.saved?.saved) await runScan();
+    } catch (e) {
+      const err = e as { status?: number; message?: string };
+      // 503 = 上游未配置修复用的 LLM（gbCall 失败被分类成服务不可用），
+      // 给可行动提示而不是裸错误串
+      error.value = err?.status === 503
+        ? t('knowledgeEditor.graphQuality.fillGapsNoModel')
+        : (err?.message || t('knowledgeEditor.graphQuality.fillGapsFailed'));
+      MessagePlugin.error(error.value);
+    } finally {
+      fillGapsLoading.value = false;
+    }
+  },
+);
+
+const runResolveEntities = () => confirmPassWrite(
+  t('knowledgeEditor.graphQuality.resolveEntities'),
+  async () => {
+    if (!kbId.value || resolveLoading.value) return;
+    resolveLoading.value = true;
+    error.value = '';
+    try {
+      resolveResult.value = await resolveEntities(kbId.value, { save: passSave.value });
+      reportPassOutcome(
+        resolveResult.value.saved,
+        t('knowledgeEditor.graphQuality.resolveEntities'),
+      );
+      // 消解会删节点、搬边：域列表与质检结果都过期了
+      if (resolveResult.value.saved?.saved) {
+        domainGraph.value = null;
+        domainNodes.value = [];
+        await loadDomains();
+        await runScan();
+      }
+    } catch (e) {
+      const err = e as { status?: number; message?: string };
+      error.value = err?.message || t('knowledgeEditor.graphQuality.resolveFailed');
+      MessagePlugin.error(error.value);
+    } finally {
+      resolveLoading.value = false;
+    }
+  },
+);
 
 const loadIgnores = async () => {
   if (!kbId.value) return;
@@ -1231,5 +1493,67 @@ loadIgnores();
   margin: 0 0 10px;
   font-size: var(--app-text-sm);
   color: var(--td-text-color-primary);
+}
+
+/* ---------- 整图修复通道（任务181） ---------- */
+.graph-quality__passes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.graph-quality__passes-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.graph-quality__pass-card {
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: 12px;
+  background: var(--td-bg-color-container);
+}
+.graph-quality__pass-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow: auto;
+  margin-top: 6px;
+}
+.graph-quality__pass-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+  font-size: var(--app-text-sm);
+}
+.graph-quality__pass-target {
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+  word-break: break-all;
+}
+.graph-quality__pass-field {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  font-family: var(--td-font-family-code, monospace);
+}
+.graph-quality__pass-values {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 160px;
+}
+.graph-quality__pass-evidence {
+  width: 100%;
+  margin: 4px 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  line-height: 1.6;
 }
 </style>
