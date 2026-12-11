@@ -1046,7 +1046,7 @@ loadIgnores();
 .graph-quality__advice-count {
   color: var(--td-text-color-secondary);
 }
-.graph-quality__layers {.graph-quality__layers {
+.graph-quality__layers {
   margin-top: 10px;
   display: flex;
   gap: 8px;

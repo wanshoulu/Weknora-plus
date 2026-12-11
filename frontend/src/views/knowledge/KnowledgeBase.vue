@@ -59,6 +59,7 @@ import WikiBrowser from './wiki/WikiBrowser.vue';
 import GraphExplorer from './graph/GraphExplorer.vue';
 import GraphVersionsTab from './graph/GraphVersionsTab.vue';
 import EntityGraphTab from './graph/EntityGraphTab.vue';
+import GraphQualityTab from './graph/GraphQualityTab.vue';
 
 /* 图谱数据被改写（保存草稿 / 回滚）：刷新仍挂载的一侧；
    另一侧（页签互斥挂载）切回来时由 onMounted 自动重拉 */
