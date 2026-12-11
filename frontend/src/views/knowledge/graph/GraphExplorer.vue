@@ -1187,6 +1187,21 @@
             <t-icon name="folder-open" class="graph-explorer__empty-icon" />
             <p class="graph-explorer__empty">{{ t('knowledgeEditor.graphExplorer.docsEmpty') }}</p>
           </div>
+          <div v-if="kbDocuments.length > 0" class="graph-explorer__triage-bar">
+            <t-button
+              variant="outline" size="small" theme="default"
+              :loading="triageRunning"
+              :disabled="selectedDocIds.length === 0 || docsParsing"
+              class="graph-explorer__triage-btn"
+              @click="runTriage"
+            >
+              <t-icon name="search" />
+              {{ t('knowledgeEditor.graphExplorer.triageRun') }}
+            </t-button>
+            <span class="graph-explorer__triage-tip">
+              {{ t('knowledgeEditor.graphExplorer.triageRunTip') }}
+            </span>
+          </div>
         </div>
         <div class="graph-explorer__section">
           <p class="graph-explorer__section-title">{{ t('knowledgeEditor.graphExplorer.templateHint') }}</p>
@@ -1201,6 +1216,65 @@
               <span class="graph-explorer__template-name">{{ shortTemplateName(tpl) }}</span>
             </t-radio>
           </t-radio-group>
+        </div>
+        <div v-if="triageEntries.length > 0" class="graph-explorer__section graph-explorer__triage-results">
+          <p class="graph-explorer__section-title">
+            {{ t('knowledgeEditor.graphExplorer.triageResultTitle') }}
+          </p>
+          <p class="graph-explorer__triage-basis">
+            <t-icon name="info-circle" size="13px" />
+            {{ t('knowledgeEditor.graphExplorer.triageBasisNote') }}
+          </p>
+          <div
+            v-for="entry in triageEntries" :key="entry.docId"
+            class="graph-explorer__triage-card"
+            :class="{
+              'is-reject': entry.result?.recommendation?.mode === 'reject',
+              'is-extract': entry.result?.recommendation?.mode === 'extract',
+            }"
+          >
+            <div class="graph-explorer__triage-head">
+              <span class="graph-explorer__triage-name" :title="entry.docName">{{ entry.docName }}</span>
+              <t-tag
+                v-if="entry.running" size="small" variant="light" theme="primary"
+              >{{ t('knowledgeEditor.graphExplorer.triageRunning') }}</t-tag>
+              <t-tag
+                v-else-if="entry.error" size="small" variant="light" theme="warning"
+              >{{ t('knowledgeEditor.graphExplorer.triageError') }}</t-tag>
+              <t-tag
+                v-else-if="entry.result?.recommendation" size="small" variant="light"
+                :theme="entry.result.recommendation.mode === 'reject' ? 'danger' : 'success'"
+              >
+                {{ entry.result.recommendation.mode === 'reject'
+                  ? t('knowledgeEditor.graphExplorer.triageReject')
+                  : t('knowledgeEditor.graphExplorer.triageExtract') }}
+              </t-tag>
+            </div>
+            <p v-if="entry.error" class="graph-explorer__triage-msg">{{ entry.error }}</p>
+            <template v-else-if="entry.result">
+              <div class="graph-explorer__triage-metrics">
+                <span class="graph-explorer__triage-metric">
+                  <em>{{ t('knowledgeEditor.graphExplorer.triageChars') }}</em>
+                  {{ entry.result.profile?.chars ?? '—' }}
+                </span>
+                <span class="graph-explorer__triage-metric">
+                  <em>{{ t('knowledgeEditor.graphExplorer.triageLines') }}</em>
+                  {{ entry.result.profile?.lines ?? '—' }}
+                </span>
+                <span class="graph-explorer__triage-metric">
+                  <em>{{ t('knowledgeEditor.graphExplorer.triageGarbled') }}</em>
+                  {{ triageRatio(entry.result.profile?.garbledRatio) }}
+                </span>
+                <span class="graph-explorer__triage-metric">
+                  <em>{{ t('knowledgeEditor.graphExplorer.triageTable') }}</em>
+                  {{ triageRatio(entry.result.profile?.tableLikeRatio) }}
+                </span>
+              </div>
+              <ul v-if="entry.result.recommendation?.reasons?.length" class="graph-explorer__triage-reasons">
+                <li v-for="(rsn, ri) in entry.result.recommendation.reasons" :key="ri">{{ rsn }}</li>
+              </ul>
+            </template>
+          </div>
         </div>
           <t-alert
             v-if="buildError"
@@ -1483,7 +1557,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
-import { listKnowledgeFiles } from '@/api/knowledge-base';
+import { getKnowledgeDetailsCon, listKnowledgeFiles } from '@/api/knowledge-base';
 import { useUploadTasksStore } from '@/stores/uploadTasks';
 import { ROOT_FOLDER_PATH, buildUploadFileName } from '@/views/knowledge/folderTree';
 import { post as httpPost, get as httpGet } from '@/utils/request';
@@ -1501,6 +1575,7 @@ import {
   publishGraphVersion,
   saveGraphDraft,
   trialGraphIntent,
+  triageDocument,
   type ContentNode,
   type EntityDetail,
   type IntentTrialResult,
@@ -1511,6 +1586,7 @@ import {
   type GraphTemplate,
   type GraphVersion,
   type GraphBuildReport,
+  type TriageResult,
 } from '@/api/graph-builder';
 import {
   demoBuildReport,
@@ -4424,6 +4500,92 @@ let buildTimer: ReturnType<typeof setInterval> | null = null;
 // 真实构建失败时的错误详情，展示在构建抽屉里（不再伪装成成功）
 const buildError = ref('');
 
+/* ---------- 抽取前文档分诊（document-triage）----------
+ * 上游 triage 端点要的是文档正文 text，但建图抽屉只有 doc id；Go 层
+ * DocumentTriageKB 是纯透传（只补 asset，不代取正文）。所以正文由前端经
+ * WeKnora 自己的 /api/v1/chunks/:id 拉解析后的分片拼接而成。
+ *
+ * 两点如实标注（也写进了 UI 文案）：
+ * 1) profile（字数/乱码率/表格占比）基于**解析后的分片**而非原始文档，且为
+ *    避免为一次健康检查拉取超大正文，只取前 TRIAGE_MAX_PAGES 页；"过短/乱码/
+ *    离题"这类判断在样本上依然成立（前几页都不短 → 文档不短）。
+ * 2) 分诊只提示、不拦截建图：relevance 是 fail-open（上游 LLM 不可用时为
+ *    null），若据此自动 disable「开始生成」，会把一次 graph-builder 故障误判
+ *    成"文档不相关"。是否采纳建议由用户决定。
+ */
+const TRIAGE_MAX_PAGES = 4; // 每页 25 分片 → 最多取前 100 分片做健康检查
+const TRIAGE_MAX_CHARS = 60000; // 拼接正文上限，避免请求体过大
+
+interface TriageEntry {
+  docId: string;
+  docName: string;
+  running: boolean;
+  result: TriageResult | null;
+  error: string;
+}
+
+const triageRunning = ref(false);
+const triageEntries = ref<TriageEntry[]>([]);
+
+// 拉一个文档解析后的正文：取前若干页分片拼接，超长截断。
+const fetchDocText = async (docId: string): Promise<string> => {
+  const parts: string[] = [];
+  for (let page = 1; page <= TRIAGE_MAX_PAGES; page += 1) {
+    const res: any = await getKnowledgeDetailsCon(docId, page);
+    if (!res?.success || !Array.isArray(res?.data)) break;
+    const items = res.data as Array<{ content?: string }>;
+    if (items.length === 0) break;
+    for (const it of items) {
+      if (it?.content) parts.push(String(it.content));
+    }
+    if (parts.join('\n').length >= TRIAGE_MAX_CHARS) break;
+    if (items.length < 25) break; // 尾页（page_size=25）
+  }
+  return parts.join('\n').slice(0, TRIAGE_MAX_CHARS);
+};
+
+const runTriage = async () => {
+  if (selectedDocIds.value.length === 0) {
+    MessagePlugin.warning(t('knowledgeEditor.graphExplorer.needDocs'));
+    return;
+  }
+  if (!gbConnected.value) {
+    MessagePlugin.error(t('knowledgeEditor.graphExplorer.serviceUnavailable'));
+    return;
+  }
+  const chosen = kbDocuments.value.filter(d => selectedDocIds.value.includes(d.id));
+  triageEntries.value = chosen.map(d => ({
+    docId: d.id, docName: d.name, running: true, result: null, error: '',
+  }));
+  triageRunning.value = true;
+  // 逐个分诊：建图一般只选少量文档，串行避免一次性打爆上游与本地拼接。
+  for (let i = 0; i < triageEntries.value.length; i += 1) {
+    const entry = triageEntries.value[i];
+    try {
+      const text = await fetchDocText(entry.docId);
+      if (!text.trim()) {
+        entry.error = t('knowledgeEditor.graphExplorer.triageNoText');
+      } else {
+        entry.result = await triageDocument(props.knowledgeBaseId, text);
+      }
+    } catch (e) {
+      entry.error = (e as { message?: string })?.message || String(e);
+    } finally {
+      entry.running = false;
+    }
+  }
+  triageRunning.value = false;
+};
+
+// 比率 → 百分比串；非有限数（上游未给）显示占位符而非 0%。
+const triageRatio = (r: number | undefined): string =>
+  (typeof r === 'number' && Number.isFinite(r) ? `${Math.round(r * 100)}%` : '—');
+
+// 改选文档后旧分诊结果就过期了：清空，避免挂着与当前选择不符的报告误导用户。
+// （runTriage 不改 selectedDocIds，所以不会误清正在跑的那一轮。）
+watch(selectedDocIds, () => { triageEntries.value = []; });
+
+
 const shortTemplateName = (tpl: GraphTemplate) => (tpl.name || tpl.key).replace(/[（(][^）)]*[）)]\s*$/, '').trim();
 const templateDesc = (tpl: GraphTemplate) => tpl.description || '';
 
@@ -6330,6 +6492,49 @@ aside :deep(.t-select) {
 .graph-explorer__build-drawer .graph-explorer__build-footer .graph-explorer__start {
   width: 100%; height: 40px; font-size: var(--app-text-base); font-weight: 600;
 }
+/* 抽取前文档分诊 */
+.graph-explorer__build-drawer .graph-explorer__triage-bar {
+  display: flex; align-items: center; gap: 8px; margin-top: 10px;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-btn .t-icon { margin-right: 4px; }
+.graph-explorer__build-drawer .graph-explorer__triage-tip {
+  font-size: var(--app-text-xs); color: #8b919c; line-height: 1.4;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-results { margin-top: 4px; }
+.graph-explorer__build-drawer .graph-explorer__triage-basis {
+  display: flex; align-items: center; gap: 5px;
+  margin: 0 0 8px; font-size: var(--app-text-xs); color: #8b919c; line-height: 1.5;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-card {
+  border: 1px solid #e3e8ee; border-left: 3px solid #c8cdd6;
+  border-radius: var(--app-radius-md); padding: 9px 11px; margin-bottom: 8px; background: #fff;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-card.is-extract { border-left-color: #2ba471; }
+.graph-explorer__build-drawer .graph-explorer__triage-card.is-reject { border-left-color: #d54941; background: #fff8f7; }
+.graph-explorer__build-drawer .graph-explorer__triage-head {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-name {
+  flex: 1; min-width: 0; font-size: var(--app-text-sm); font-weight: 600; color: #2c3038;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-msg {
+  margin: 0; font-size: var(--app-text-xs); color: #b35c00; line-height: 1.5;
+  word-break: break-word;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-metrics {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 4px;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-metric {
+  font-size: var(--app-text-xs); color: #3a3f47; font-variant-numeric: tabular-nums;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-metric em {
+  font-style: normal; color: #8b919c; margin-right: 4px;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-reasons {
+  margin: 4px 0 0; padding-left: 18px; font-size: var(--app-text-xs); color: #5a6070; line-height: 1.6;
+}
+.graph-explorer__build-drawer .graph-explorer__triage-reasons li { margin-bottom: 2px; }
 /* 自适应高度的抽屉加左侧圆角与投影，明确它是浮层而非被截断的页面 */
 .graph-explorer__build-drawer .t-drawer__content-wrapper {
   border-radius: var(--app-radius-xl) 0 0 12px; box-shadow: -8px 0 28px rgba(0, 0, 0, .14); overflow: hidden;
