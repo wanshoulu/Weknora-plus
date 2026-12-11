@@ -3619,7 +3619,9 @@ func (h *GraphBuilderProxyHandler) gbWholeGraphBody(
 ) (gin.H, error) {
 	body := gin.H{"asset": asset}
 	for k, v := range payload {
-		if k == "asset" || k == "document" {
+		// asset/document are ours to fill in and save is ours to honour; none
+		// of the three mean anything to the upstream pass.
+		if k == "asset" || k == "document" || k == "save" {
 			continue
 		}
 		body[k] = v
@@ -3636,9 +3638,115 @@ func (h *GraphBuilderProxyHandler) gbWholeGraphBody(
 	return body, nil
 }
 
+// gbSaveRequested reports whether the caller explicitly asked for a whole-graph
+// pass to be persisted. It is false unless the body carries a JSON true: a
+// missing key, a false, a string "true" or anything malformed all mean "no".
+// Guessing yes here would turn every probe into a write.
+func gbSaveRequested(payload map[string]json.RawMessage) bool {
+	raw, ok := payload["save"]
+	if !ok {
+		return false
+	}
+	var save bool
+	if err := json.Unmarshal(raw, &save); err != nil {
+		return false
+	}
+	return save
+}
+
+// gbSaveWholeGraphResult writes the document a whole-graph pass returned back
+// to the upstream draft, and reports what landed. Upstream only auto-saves for
+// /reviews/apply, so fill-gaps and resolve-entities have to be saved by us.
+//
+// The empty-graph guard matches SaveKBGraphDraft: a draft with neither nodes
+// nor edges breaks the KB (GET /graph then 404s), so it is refused instead of
+// written — a repair pass that somehow emptied the graph must not be the thing
+// that wipes it.
+func (h *GraphBuilderProxyHandler) gbSaveWholeGraphResult(
+	ctx context.Context, asset string, out json.RawMessage,
+) (gin.H, error) {
+	var result struct {
+		Document map[string]any `json:"document"`
+	}
+	if err := json.Unmarshal(out, &result); err != nil {
+		return nil, fmt.Errorf("decode pass result: %w", err)
+	}
+	if len(result.Document) == 0 {
+		return gin.H{"saved": false, "reason": "the pass returned no document to save"}, nil
+	}
+	nodes := gbAsAnySlice(result.Document["nodes"])
+	edges := gbAsAnySlice(result.Document["edges"])
+	if len(nodes) == 0 && len(edges) == 0 {
+		return nil, apperrors.NewBadRequestError(
+			"refusing to save an empty graph draft: the pass returned no nodes and no edges")
+	}
+	var saved struct {
+		Saved bool `json:"saved"`
+	}
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/save", gin.H{
+		"asset":    asset,
+		"document": result.Document,
+	}, &saved); err != nil {
+		return nil, err
+	}
+	return gin.H{"saved": saved.Saved, "nodes": len(nodes), "edges": len(edges)}, nil
+}
+
+// gbMergeSavedIntoData folds the save outcome into the pass result so the
+// client reads it from the same envelope as fills/merges/stats. Anything that
+// is not an object the outcome cannot be folded into is returned untouched —
+// losing the "saved" field is better than corrupting the payload.
+func gbMergeSavedIntoData(out json.RawMessage, saved gin.H) json.RawMessage {
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(out, &data); err != nil || data == nil {
+		return out
+	}
+	raw, err := json.Marshal(saved)
+	if err != nil {
+		return out
+	}
+	data["saved"] = raw
+	merged, err := json.Marshal(data)
+	if err != nil {
+		return out
+	}
+	return merged
+}
+
+// gbAnswerWholeGraphPass finishes a whole-graph pass: it answers with the pass
+// result and, only when the caller asked for save:true, persists the rewritten
+// document first. The caller holds gbLockFor(kbId), so the save cannot
+// interleave with build/save/publish/redeploy on the same asset.
+func (h *GraphBuilderProxyHandler) gbAnswerWholeGraphPass(
+	c *gin.Context, ctx context.Context, asset string,
+	payload map[string]json.RawMessage, out json.RawMessage, what string,
+) {
+	if !gbSaveRequested(payload) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": out})
+		return
+	}
+	saved, err := h.gbSaveWholeGraphResult(ctx, asset, out)
+	if err != nil {
+		// An already-typed AppError (the empty-graph 400) must keep its own
+		// status: gbReadError would flatten it into a 503 outage and send the
+		// operator looking for a graph-builder failure that never happened.
+		var appErr *apperrors.AppError
+		if errors.As(err, &appErr) {
+			_ = c.Error(appErr)
+			return
+		}
+		_ = c.Error(gbReadError(err, what+" result could not be saved"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gbMergeSavedIntoData(out, saved)})
+}
+
 // FillGapsKBGraph proxies POST /api/org-graph/fill-gaps: quality-scan
 // placeholders / missing attributes proposed for LLM repair. Upstream refuses
 // to call the model when there are no gaps, so this stays cheap to poll.
+//
+// Read-only unless the body carries save:true, which persists the repaired
+// document to the draft before answering (see gbAnswerWholeGraphPass).
 func (h *GraphBuilderProxyHandler) FillGapsKBGraph(c *gin.Context, kbId string) {
 	ctx := c.Request.Context()
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
@@ -3664,12 +3772,15 @@ func (h *GraphBuilderProxyHandler) FillGapsKBGraph(c *gin.Context, kbId string) 
 		_ = c.Error(gbReadError(err, "fill-gaps unavailable"))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+	h.gbAnswerWholeGraphPass(c, ctx, asset, payload, out, "fill-gaps")
 }
 
 // ResolveEntitiesKBGraph proxies POST /api/org-graph/resolve-entities: the
 // deterministic entity-disambiguation pass (name normalisation + whitelist
 // merging) behind the quality tab's fix flow.
+//
+// Read-only unless the body carries save:true, which persists the merged
+// document to the draft before answering (see gbAnswerWholeGraphPass).
 func (h *GraphBuilderProxyHandler) ResolveEntitiesKBGraph(c *gin.Context, kbId string) {
 	ctx := c.Request.Context()
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
@@ -3695,7 +3806,7 @@ func (h *GraphBuilderProxyHandler) ResolveEntitiesKBGraph(c *gin.Context, kbId s
 		_ = c.Error(gbReadError(err, "resolve-entities unavailable"))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+	h.gbAnswerWholeGraphPass(c, ctx, asset, payload, out, "resolve-entities")
 }
 
 // GetKBGraphContent proxies GET /assets/{asset}/content: chunked content
