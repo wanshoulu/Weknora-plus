@@ -3543,6 +3543,98 @@ func (h *GraphBuilderProxyHandler) DocumentTriageKB(c *gin.Context, kbId string)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
 
+// gbDecodeWholeGraphPayload reads the optional JSON body of a whole-graph
+// pass. An empty body is valid and means "run it against the current draft",
+// which is what the UI sends; a malformed body is still a 400 because that is
+// the caller's mistake, not an outage.
+func gbDecodeWholeGraphPayload(c *gin.Context, what string) (map[string]json.RawMessage, bool) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+	payload := map[string]json.RawMessage{}
+	if c.Request.Body == nil {
+		return payload, true
+	}
+	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil && !errors.Is(err, io.EOF) {
+		_ = c.Error(apperrors.NewBadRequestError("Invalid " + what + " request body"))
+		return nil, false
+	}
+	if payload == nil {
+		payload = map[string]json.RawMessage{}
+	}
+	return payload, true
+}
+
+// gbLoadDraftDocument loads the asset's current draft and returns it in the
+// upstream document shape these whole-graph passes expect: {metadata, nodes,
+// edges} with nodes as {id, type, properties}.
+//
+// This exists because the canvas document the frontend holds is the *mapped*
+// shape gbLoadCanvasGraph returns ({id, name, type, description, props}) — the
+// frontend cannot rebuild the upstream shape without reimplementing that
+// mapping, and a caller that guesses it wrong gets ORG_GRAPH_DOCUMENT_REQUIRED
+// back. publish already loads the draft itself for the same reason; fill-gaps
+// and resolve-entities are the same kind of whole-graph-in/whole-graph-out
+// call, so they load it here too.
+func (h *GraphBuilderProxyHandler) gbLoadDraftDocument(ctx context.Context, asset string) (gin.H, error) {
+	var loaded struct {
+		Nodes       []json.RawMessage `json:"nodes"`
+		Edges       []json.RawMessage `json:"edges"`
+		Document    json.RawMessage   `json:"document"`
+		Metadata    map[string]any    `json:"metadata"`
+		TemplateRef map[string]any    `json:"template_ref"`
+		LoadedFrom  string            `json:"loaded_from"`
+	}
+	if err := h.gbCall(ctx, http.MethodGet, "/api/org-graph/load?asset="+url.QueryEscape(asset), nil, &loaded); err != nil {
+		return nil, err
+	}
+	// Upstream already returns a whole document for assets saved as one;
+	// otherwise assemble it from the loaded parts (same as publish does).
+	if len(loaded.Document) > 0 {
+		var doc gin.H
+		if err := json.Unmarshal(loaded.Document, &doc); err == nil && doc["nodes"] != nil {
+			return doc, nil
+		}
+	}
+	if len(loaded.Nodes) == 0 && len(loaded.Edges) == 0 {
+		return nil, errGraphNotBuilt
+	}
+	metadata := loaded.Metadata
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	return gin.H{
+		"metadata": metadata,
+		"nodes":    loaded.Nodes,
+		"edges":    loaded.Edges,
+	}, nil
+}
+
+// gbWholeGraphBody builds the upstream request body for a whole-graph pass.
+// An explicit document from the caller wins (curl-level callers and tests rely
+// on it); otherwise the current draft is loaded. Extra caller keys are passed
+// through untouched so upstream options keep working, and a caller-supplied
+// "asset" is ignored — the KB id in the path is authoritative.
+func (h *GraphBuilderProxyHandler) gbWholeGraphBody(
+	ctx context.Context, asset string, payload map[string]json.RawMessage,
+) (gin.H, error) {
+	body := gin.H{"asset": asset}
+	for k, v := range payload {
+		if k == "asset" || k == "document" {
+			continue
+		}
+		body[k] = v
+	}
+	if raw, ok := payload["document"]; ok && len(raw) > 0 && string(raw) != "null" {
+		body["document"] = raw
+		return body, nil
+	}
+	doc, err := h.gbLoadDraftDocument(ctx, asset)
+	if err != nil {
+		return nil, err
+	}
+	body["document"] = doc
+	return body, nil
+}
+
 // FillGapsKBGraph proxies POST /api/org-graph/fill-gaps: quality-scan
 // placeholders / missing attributes proposed for LLM repair. Upstream refuses
 // to call the model when there are no gaps, so this stays cheap to poll.
@@ -3551,19 +3643,20 @@ func (h *GraphBuilderProxyHandler) FillGapsKBGraph(c *gin.Context, kbId string) 
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
-	var payload map[string]json.RawMessage
-	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
-		_ = c.Error(apperrors.NewBadRequestError("Invalid fill-gaps request body"))
+	payload, ok := gbDecodeWholeGraphPayload(c, "fill-gaps")
+	if !ok {
 		return
 	}
 	asset := gbAssetKey(kbId)
-	body := gin.H{"asset": asset}
-	for k, v := range payload {
-		if k == "asset" {
-			continue
-		}
-		body[k] = v
+	// Serialise against build/save/publish/redeploy: this rewrites the whole
+	// draft, and two writers would leave whichever finished last half-applied.
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
+	body, err := h.gbWholeGraphBody(ctx, asset, payload)
+	if err != nil {
+		_ = c.Error(gbReadError(err, "fill-gaps has no draft to work on"))
+		return
 	}
 	var out json.RawMessage
 	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/fill-gaps", body, &out); err != nil {
@@ -3581,19 +3674,20 @@ func (h *GraphBuilderProxyHandler) ResolveEntitiesKBGraph(c *gin.Context, kbId s
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
-	var payload map[string]json.RawMessage
-	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
-		_ = c.Error(apperrors.NewBadRequestError("Invalid resolve-entities request body"))
+	payload, ok := gbDecodeWholeGraphPayload(c, "resolve-entities")
+	if !ok {
 		return
 	}
 	asset := gbAssetKey(kbId)
-	body := gin.H{"asset": asset}
-	for k, v := range payload {
-		if k == "asset" {
-			continue
-		}
-		body[k] = v
+	// Deterministic (no model call) but still a whole-draft rewrite, so it
+	// takes the same lock as the other draft writers.
+	mu := h.gbLockFor(kbId)
+	mu.Lock()
+	defer mu.Unlock()
+	body, err := h.gbWholeGraphBody(ctx, asset, payload)
+	if err != nil {
+		_ = c.Error(gbReadError(err, "resolve-entities has no draft to work on"))
+		return
 	}
 	var out json.RawMessage
 	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/resolve-entities", body, &out); err != nil {
