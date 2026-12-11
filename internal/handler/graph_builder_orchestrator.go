@@ -3521,10 +3521,11 @@ func (h *GraphBuilderProxyHandler) DocumentTriageKB(c *gin.Context, kbId string)
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
-	var payload map[string]json.RawMessage
-	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
-		_ = c.Error(apperrors.NewBadRequestError("Invalid document triage request body"))
+	// An empty body is allowed through so upstream answers with its own precise
+	// reason (ORG_GRAPH_TRIAGE_EMPTY: "缺少 text 字段") instead of our generic
+	// 400 — that message is the one an operator can act on.
+	payload, ok := gbDecodeWholeGraphPayload(c, "document triage")
+	if !ok {
 		return
 	}
 	asset := gbAssetKey(kbId)
@@ -3717,6 +3718,68 @@ func (h *GraphBuilderProxyHandler) GetKBGraphContent(c *gin.Context, kbId string
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
 }
 
+// gbEntityDetailPath validates an entity id and builds the upstream detail
+// path for it. It is the whole of what the handler does before the upstream
+// call, kept as one function so a test can assert the validation that is
+// actually applied: testing the predicate alone left the call site free to go
+// back to gbTaskIDPattern, which rejected every real node id in this
+// deployment.
+func gbEntityDetailPath(kbId, rawNodeID string) (string, string) {
+	nodeId, reason := gbValidateEntityID(rawNodeID)
+	if reason != "" {
+		return "", reason
+	}
+	return "/api/org-graph/assets/" + gbAssetKey(kbId) + "/entities/" + url.PathEscape(nodeId), ""
+}
+
+// gbValidateEntityID checks an entity id that is about to be carried in an
+// upstream URL path segment. It returns the trimmed id and an empty reason when
+// the id is usable, or an operator-actionable reason when it is not.
+//
+// Entity ids in this deployment are human labels ("储蓄账户账户余额查询"), not
+// the opaque hex/uuid tokens gbTaskIDPattern was written for; validating them
+// with that pattern rejected every node of every real graph and left
+// node-detail dead on arrival. What actually matters here is narrower and
+// stricter at the same time: the id has to survive one percent-escaped path
+// segment, and it must not be able to forge a request.
+func gbValidateEntityID(raw string) (string, string) {
+	nodeId := strings.TrimSpace(raw)
+	if nodeId == "" {
+		return "", "missing node_id"
+	}
+	if strings.ContainsAny(nodeId, "/\\%") {
+		// A "/" cannot be carried at all: PathEscape turns it into %2F and
+		// upstream Tomcat answers 400 for encoded separators. Name the actual
+		// limitation, because "invalid node_id" would send the operator
+		// hunting for a typo in an id that is spelled correctly.
+		return "", "node_id cannot contain '/', '\\' or '%': the upstream cannot address such an entity id"
+	}
+	if strings.Contains(nodeId, "..") {
+		return "", "invalid node_id: path traversal is not allowed"
+	}
+	if gbHasControlOrSpace(nodeId) {
+		return "", "invalid node_id: control characters and spaces are not allowed"
+	}
+	// Bound it so a hostile id cannot become an absurd request line. Real ids
+	// in the deployed graphs are under 40 bytes; 512 leaves wide headroom.
+	if len(nodeId) > 512 {
+		return "", "invalid node_id: longer than 512 bytes"
+	}
+	return nodeId, ""
+}
+
+// gbHasControlOrSpace reports whether s holds an ASCII control character or a
+// space. Entity ids are free-form labels, so only these are rejected: they are
+// what would let an id forge a header or break the upstream's path parsing.
+func gbHasControlOrSpace(s string) bool {
+	for _, r := range s {
+		if r <= ' ' || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
 // GetKBGraphNodeDetail proxies GET /assets/{asset}/entities/{nodeId}: the
 // per-node provenance view (node fields + anchored content). nodeId is the
 // upstream entity id token and is validated before use.
@@ -3725,18 +3788,34 @@ func (h *GraphBuilderProxyHandler) GetKBGraphNodeDetail(c *gin.Context, kbId str
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleViewer); !ok {
 		return
 	}
-	nodeId := strings.TrimSpace(c.Query("node_id"))
-	if nodeId == "" || !gbTaskIDPattern.MatchString(nodeId) {
-		_ = c.Error(apperrors.NewBadRequestError("invalid or missing node_id"))
-		return
-	}
-	q := "/api/org-graph/assets/" + gbAssetKey(kbId) + "/entities/" + url.PathEscape(nodeId)
-	var out json.RawMessage
-	if err := h.gbCall(ctx, http.MethodGet, q, nil, &out); err != nil {
-		_ = c.Error(gbReadError(err, "node detail unavailable"))
+	out, err := h.gbFetchEntityDetail(ctx, kbId, c.Query("node_id"))
+	if err != nil {
+		_ = c.Error(err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": json.RawMessage(out)})
+}
+
+// gbFetchEntityDetail validates an entity id and fetches its upstream detail
+// record. Everything GetKBGraphNodeDetail does besides resolving KB access
+// lives here so a test can drive it against a fake upstream and observe both
+// the validation and the request that reaches graph-builder.
+//
+// Testing gbValidateEntityID on its own was not enough: the call site stayed
+// free to validate with gbTaskIDPattern instead, which is exactly the bug this
+// fixes — that pattern rejected all 94 node ids of the deployed graph.
+func (h *GraphBuilderProxyHandler) gbFetchEntityDetail(
+	ctx context.Context, kbId, rawNodeID string,
+) (json.RawMessage, error) {
+	q, reason := gbEntityDetailPath(kbId, rawNodeID)
+	if reason != "" {
+		return nil, apperrors.NewBadRequestError(reason)
+	}
+	var out json.RawMessage
+	if err := h.gbCall(ctx, http.MethodGet, q, nil, &out); err != nil {
+		return nil, gbReadError(err, "node detail unavailable")
+	}
+	return out, nil
 }
 
 // DeployPreviewKBGraph proxies /api/org-graph/deploy-preview (GET upstream):
@@ -3751,10 +3830,10 @@ func (h *GraphBuilderProxyHandler) DeployPreviewKBGraph(c *gin.Context, kbId str
 	if _, ok := h.resolveOrchestratedKB(c, kbId, types.OrgRoleEditor); !ok {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
-	var payload map[string]json.RawMessage
-	if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
-		_ = c.Error(apperrors.NewBadRequestError("Invalid deploy preview request body"))
+	// Options are optional: a preview with no options previews the active
+	// version, which is what the UI's "预览部署" button sends.
+	payload, ok := gbDecodeWholeGraphPayload(c, "deploy preview")
+	if !ok {
 		return
 	}
 	asset := gbAssetKey(kbId)
