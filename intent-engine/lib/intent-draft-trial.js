@@ -735,6 +735,25 @@ function summarizeLocal(lists, segments, profile) {
 // intents as qualifierGap and decide() short-circuits into clarify before the
 // model judgment is ever read. Strip them so the topic is the business object.
 const TOPIC_INTERROGATIVE_PREFIX = /^(?:有哪些|有什么|都有哪些|有些什么|有什么样的|哪一些|哪些|什么|啥)/;
+/**
+ * Whether a query states a business topic but no action class.
+ *
+ * decide() refuses to match these: "月度账单" names a thing without saying
+ * whether the user wants to read it, ask about it or operate on it, so any
+ * verdict would be a coin flip the engine dresses up as confidence. The rule
+ * is length-gated (normalize() <= bareTopicMaxLen) so a longer phrasing that
+ * still infers no action -- "我的月度账单去哪里看" -- stays matchable.
+ *
+ * Extracted from decide() unchanged and exported because the eval dataset
+ * deriver needs the same answer before it writes an expectation: a leaf whose
+ * ONLY declared surface is a bare topic can never reach `matched`, so deriving
+ * one would manufacture a permanent failure and send the optimizer after a
+ * defect that does not exist. Two copies of this rule would drift; one cannot.
+ */
+function isBareTopicQuery(query, profile) {
+  const prof = profile || resolveGraphProfile(undefined);
+  return !inferAction(query, actionWordsFor(prof)) && normalize(query).length <= prof.bareTopicMaxLen;
+}
 function coreTopic(query) {
   return normalize(string(query)
     .replace(/^(?:再|然后|请|帮我|我想|我要|给我)*/g, '')
@@ -792,7 +811,7 @@ function decide(segment, candidates, policy, judgment, transfer, profile) {
   // A low score still vetoes: matchThreshold is a statement about evidence
   // strength, not about wording, so it stays in force either way.
   const modelAffirmed = !!(judgment && selected && judgment.clarify !== true);
-  const bareTopic = !inferAction(segment, actionWordsFor(prof)) && normalize(segment).length <= prof.bareTopicMaxLen;
+  const bareTopic = isBareTopicQuery(segment, prof);
   if (!modelAffirmed && bareTopic && top && top.score >= 15) return { status: 'clarify', selectedId: '',
     reason: '只说出了业务主题，尚不清楚是咨询、查询还是办理。',
     graphBasis: graphBasisOf(top),
@@ -1117,6 +1136,7 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
 module.exports = {
   DEFAULT_POLICY, capabilities, policyOptions, splitQuery, localRecall, runDraftIntentTrial,
   semanticRecall, decide, buildGraphIndex, annotateConfusable, graphClarification, graphBasisOf,
+  isBareTopicQuery,
   clarificationAlternatives, clarificationAlternativeRows, summarizeLocal,
   resolveGraphProfile, actionWordsFor, distractorsFor, inferAction, analyzeTransfer,
 };
