@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # run-ci.sh — graph-builder 域只读契约用例驱动
 #
-#   ./ci/run-ci.sh              # 默认套件：370 断言，实测 ~91s（开销全在只读守卫，见 README）
-#   CI_INCLUDE_AUDIT_STREAM=1 ./ci/run-ci.sh   # 追加 SSE 审计流：+30 断言，+~50s（真实 LLM）
+#   ./ci/run-ci.sh              # 默认套件：370 断言，实测 ~28s（开销分解见 README）
+#   CI_INCLUDE_AUDIT_STREAM=1 ./ci/run-ci.sh   # 追加 SSE 审计流：+30 断言，共 ~83s（真实 LLM）
 #   CASE_FILTER=quality ./ci/run-ci.sh         # 只跑文件名含 quality 的用例
 #
 # 铁律（这套用例存在的前提，不可破坏）：
