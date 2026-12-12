@@ -1136,10 +1136,17 @@ const (
 )
 
 // graphTemplateFamilies maps the graph-builder template library keys shipped
-// with this deployment to their family. The list is maintained here rather
-// than read from the templates themselves: the template JSON lives in the
-// external graph-builder service and carries no family field, and WeKnora is
-// the side that has to route the question, so it owns the routing table.
+// with this deployment to their family. It is the FALLBACK route: a graph KB
+// whose frozen template profile declares a family is routed by that declaration
+// instead (see GraphTemplateFamily), so this table only decides the answer for
+// rows with no profile snapshot — in practice the graphs created before the
+// profile column was populated.
+//
+// The template JSON does carry a family field (profile.domain), and it is the
+// better source: it travels with the template that built the graph, so a
+// template added to the library later works without anyone editing this file.
+// This table is kept because the existing rows predate that snapshot and have
+// no profile to read.
 //
 // A key absent from this map resolves to GraphTemplateFamilyGeneral, not to
 // the intent family — an unrecognised template has not been shown to carry
@@ -1174,11 +1181,13 @@ var graphTemplateFamilies = map[string]string{
 // GraphTemplateProfile is the "profile" section a graph-builder template JSON
 // declares about itself. The template is the single mounting point for domain
 // differences: it fixes the node/edge vocabulary and thereby what a question
-// against the graph even means, so it also declares who answers. WeKnora
-// routes purely on this profile and deliberately keeps no built-in
-// per-template tables — a hardcoded key→family map used to live here and
-// silently rotted the day the deployed template library diverged from it
-// (templates that were never added to the map lost their capabilities).
+// against the graph even means, so it also declares who answers. WeKnora routes
+// on this profile first — see GraphTemplateFamily, which prefers the frozen
+// profile's declared family and only consults the key→family table for rows
+// whose profile declares nothing usable. That table is the legacy path, kept
+// because the graph KBs already in the field predate profile snapshots; it is
+// not the primary route, and a template added to the library later does not
+// have to be registered in it to keep working.
 //
 // Deliberately absent: score thresholds. The intent engine's policy is the
 // single source of truth for those; a template that could move them would
@@ -1295,18 +1304,37 @@ func GraphTemplateFamilyFor(templateKey string) string {
 // extraction, so its nodes are entities and relations by construction and the
 // template key is left over from an earlier schema-mode life of the same row.
 //
-// Schema-mode graphs resolve through EffectiveGraphTemplateKey, which means an
-// empty stored key falls back to the default intent template and therefore to
-// the intent family. That fallback is load-bearing rather than incidental: the
-// graph KBs already in the field were created before the template picker
-// stored a key, and they are all intent graphs (LEAF function trees), so
-// resolving them to the intent family keeps them answering exactly as before.
+// Schema-mode graphs consult the frozen template profile first. The profile is
+// snapshotted at build time from the template that actually built the graph, so
+// it tracks the deployed template library; when it declares a family ("intent"
+// or "entity") that declaration wins. This is what keeps a template added to
+// the library after the key→family table below was written from silently losing
+// its capabilities: template.hr.v1 and template.risk.v1 both declare
+// domain=entity yet appear nowhere in that table, so reading the table alone
+// resolved them to general and the intent gate refused them (see
+// IsIntentFamilyGraph and the family gate in agent/tools/search_graph_intent.go).
+//
+// The table remains the fallback for rows with no profile snapshot. That is
+// load-bearing rather than incidental: the graph KBs already in the field were
+// created before profiles were frozen onto the row, an empty stored key falls
+// back to the default intent template through EffectiveGraphTemplateKey, and
+// those graphs are all intent graphs (LEAF function trees), so resolving them
+// through the table keeps them answering exactly as before. A profile that
+// declares no usable family also falls back rather than answering general, so a
+// snapshot carrying an empty or unrecognised domain never downgrades a row the
+// table can still route.
 func (kb *KnowledgeBase) GraphTemplateFamily() string {
 	if kb == nil || kb.Type != KnowledgeBaseTypeGraph {
 		return GraphTemplateFamilyGeneral
 	}
 	if kb.IsNativeGraphBuild() {
 		return GraphTemplateFamilyEntity
+	}
+	// Family is nil-safe and reports general for a missing, empty or
+	// unrecognised domain, which is exactly the "no usable declaration" signal
+	// that should fall through to the table below.
+	if family := kb.GraphTemplateProfile.Family(); family != GraphTemplateFamilyGeneral {
+		return family
 	}
 	return GraphTemplateFamilyFor(kb.EffectiveGraphTemplateKey())
 }
