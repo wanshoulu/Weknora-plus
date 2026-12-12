@@ -201,16 +201,31 @@ function buildCases(graphDoc, options) {
         // from the noun alone, and guessing would be the real defect.
         ? { resolution: 'clarify', reason: 'bare_topic', intent_shape: 'single_intent', expected_intents: [n.id] }
         // A direct leaf expects a match EVEN WHERE the engine currently clarifies
-        // instead. That gap is the point, not a bug to paper over. Measured on
-        // 223-graph (hybrid, production thresholds match=50/clarify=25): 22 of 57
-        // direct leaves score only 25 on their OWN exact title — a whole
-        // 转账/汇款/设置 family too alike for the literal path to separate, so
-        // they fall under matchThreshold and clarify with the right intent merely
-        // listed. Re-classing those as expected-clarify would launder a real
-        // graph defect (siblings need scope_out / sharper aliases to earn
-        // distance) into "correct behaviour" and hide it from the evolution loop
-        // — exactly the failure mode that made upstream RSI optimize nothing for
-        // 8 runs. The dataset exposes the shortfall; it does not accommodate it.
+        // instead. That gap is the point, not a bug to paper over.
+        //
+        // Measured root cause on 223-graph (hybrid, production thresholds
+        // match=50/clarify=25) — verified by mutation, not inferred: 22 of 57
+        // direct leaves score EXACTLY 25 on their own exact title. 25 is not a
+        // similarity, it is softCap == clarifyThreshold, i.e. the actionMismatch
+        // cap fired. "普通转账" scores localScore 50 / semanticScore 88 (triple
+        // exact hit) but the query infers DO while the graph labels the leaf
+        // intent_type=QUERY, so decide() caps it to 25 and it clarifies. Every
+        // one of the 77 leaves carries intent_type=QUERY — the V4.1 source
+        // collapsed the action class — so any DO/CANCEL/CHANGE-phrased title is
+        // capped. Proof: relabelling just that leaf DO lifted it 25 -> 100,
+        // clarify -> matched, evidence 动作不符 -> 动作一致.
+        //
+        // So the real defect is a GRAPH ANNOTATION gap (intent_type), NOT weak
+        // discrimination between siblings. That distinction is the whole reason
+        // the expectation stays `matched`: it must keep failing until the graph
+        // labels its action class, and re-classing these as expected-clarify
+        // would launder the defect into "correct behaviour" and hide it from the
+        // evolution loop — the failure mode that made upstream RSI optimize
+        // nothing for 8 runs. NOTE the attribution consequence: because the cap
+        // is actionMismatch, the fix is intent_type relabelling (graph mode) or
+        // an actionMismatch/threshold change (engine mode); adding aliases or
+        // scope_out would NOT move these 22, and a naive optimizer told only
+        // "22 direct leaves clarify" would waste its budget trying.
         : { resolution: 'intent', intentId: n.id, intent_shape: 'single_intent', expected_intents: [n.id] },
       derivation: { sourceNodeIds: [n.id], fields: ['utterance_view', 'scope_in'], preflight: { bareTopic: bare } },
     });
