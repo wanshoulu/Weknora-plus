@@ -959,8 +959,28 @@ async function runDraftIntentTrial(document, rawQuery, inputPolicy, dependencies
     max: stats.semantic.semanticMax,
     reordered: stats.semantic.rankChanges,
   } : null);
+  // Ties at this point are structural, not incidental. The actionMismatch and
+  // qualifierGap caps pin every capped candidate to exactly clarifyThreshold
+  // (deliberately: a cap may keep a candidate clarifyable but must never sink it
+  // below the clarify line), so a whole confusable family lands on one score and
+  // the verdict is then decided by the tiebreak alone. Ranking those ties by
+  // `id.localeCompare` lets the spelling of an opaque node id pick the shortlist:
+  // widening utterance coverage puts more siblings into the tie band, and the
+  // candidate the embeddings actually ranked highest can be truncated out of
+  // topK for no reason related to the query.
+  //
+  // semanticScore is the only evidence a cap does not touch -- it is the raw
+  // cosine similarity that motivated keeping the candidate alive -- so it is the
+  // right discriminator. It stays the tiebreak, never a score: capped candidates
+  // remain capped, so a wording mismatch still cannot out-rank a clean match.
+  // A rules-strategy run never enters semanticRecall, so semanticScore is null
+  // there and this collapses to the previous id ordering; the path with no
+  // embedding evidence to prefer keeps behaving exactly as before.
+  const shortlistOrder = (a, b) => b.score - a.score
+    || (Number(b.semanticScore) || 0) - (Number(a.semanticScore) || 0)
+    || a.id.localeCompare(b.id);
   const selected = perSegment.map((list, index) => list.filter((c) => c.score >= (!inferAction(shape.segments[index]) && !transfer ? 15 : 25))
-    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, policy.topK));
+    .sort(shortlistOrder).slice(0, policy.topK));
   let judgments = [];
   let usedModel = '';
   stats.shortlisted = selected.reduce((sum, list) => sum + list.length, 0);
