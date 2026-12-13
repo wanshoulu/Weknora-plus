@@ -1,0 +1,19 @@
+# Build context is intent-engine/ itself. The Dockerfile COPYs three explicit paths
+# (server.js, lib/, tools/), so only entries under those can reach an image; the rest
+# of this file is defence for a future "COPY . ./" and documentation of what is junk.
+
+# test/ has never shipped (the pre-#210 Dockerfile did not COPY it either). The suite
+# runs on the host against the repo tree, where it can see git history.
+test/
+
+# Untracked local leftovers, ignored by .gitignore (*.bak-*). They are not in
+# DEPENDENCIES, so they cannot move engineSha, and nothing requires them -- but an
+# image should carry the engine, not somebody's editor backups.
+lib/*.bak-*
+
+# One-off probes, never committed.
+probe*.js
+
+# Never needed inside the image.
+Dockerfile
+.dockerignore
