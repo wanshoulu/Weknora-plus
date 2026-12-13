@@ -93,6 +93,17 @@ type GraphBuilderProxyHandler struct {
 	writeLocks sync.Map
 	// buildTasks caches async build task state (taskID -> *gbBuildTask).
 	buildTasks sync.Map
+	// evolveRuns holds graph-evolution run state (taskID -> *gbEvolveRun),
+	// see graph_builder_evolution.go. The intent-engine sidecar keeps no run
+	// registry (zero volume mounts) and its /evolve stream IS the run
+	// lifetime, so the state that lets a refreshed page resume polling has to
+	// live here. P0 is deliberately in-memory: an app restart wipes it, and
+	// the endpoints say so (`persistence: "memory_only"`). Postgres is P1-a.
+	evolveRuns sync.Map
+	// intentAddr is the intent-engine sidecar base URL (evolution endpoints).
+	// Empty when GRAPH_INTENT_ENGINE_ADDR is unset, which makes those actions
+	// answer 503 with an actionable message instead of a dial error.
+	intentAddr string
 	// kbHandler + chunkRepo power the KB-level orchestration endpoints
 	// (build / graph / versions / publish). Both may be nil in tests that
 	// only exercise the transparent proxy.
@@ -119,10 +130,19 @@ func NewGraphBuilderProxyHandler(
 ) *GraphBuilderProxyHandler {
 	h := &GraphBuilderProxyHandler{
 		serviceToken: strings.TrimSpace(os.Getenv(graphBuilderTokenEnv)),
+		intentAddr:   strings.TrimSpace(os.Getenv(graphIntentEngineAddrEnv)),
 		autoApprove:  strings.EqualFold(strings.TrimSpace(os.Getenv(graphBuilderAutoApproveEnv)), "true"),
 		kbHandler:    kbHandler,
 		chunkRepo:    chunkRepo,
 		neo4jDriver:  neo4jDriver,
+	}
+	if h.intentAddr == "" {
+		// Warn once, same as GRAPH_BUILDER_ADDR below: the graph-evolution
+		// actions are inert without it, and the pipeline's GRAPH_INTENT stage
+		// already logs the same fact, so an operator sees one consistent story.
+		logger.Warnf(context.Background(),
+			"[GraphBuilderProxy] %s is not set, graph-evolution routes will respond 503",
+			graphIntentEngineAddrEnv)
 	}
 	addr := strings.TrimSpace(os.Getenv(graphBuilderAddrEnv))
 	if addr == "" {

@@ -185,6 +185,13 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.GetBuildTask(c, segs[1], segs[3])
 		return true
 	}
+	// /kbs/{id}/evolve-task/{taskId} — graph-evolution run poll. The task id
+	// is ours (a uuid), and the sidecar's content-addressed run id is accepted
+	// too because a caller who read it off a previous response will try it.
+	if len(segs) == 4 && segs[0] == "kbs" && segs[1] != "" && segs[2] == "evolve-task" && segs[3] != "" {
+		h.GetEvolveRun(c, segs[1], segs[3])
+		return true
+	}
 	// /kbs/{id}/diff/{from}?to=... — version strings are upstream tokens.
 	if len(segs) == 4 && segs[0] == "kbs" && segs[1] != "" && segs[2] == "diff" && segs[3] != "" {
 		h.GetVersionDiff(c, segs[1], segs[3])
@@ -251,6 +258,19 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.GetKBGraphNodeDetail(c, kbId)
 	case action == "deploy-preview" && c.Request.Method == http.MethodPost:
 		h.DeployPreviewKBGraph(c, kbId)
+	// Graph evolution (#212). Domains are proxied verbatim from the sidecar so
+	// the frontend renders the algorithm's own vocabulary instead of a copy
+	// that drifts; only evolve-start/evolve-stop mutate, hence Editor.
+	case action == "evolve-capabilities" && c.Request.Method == http.MethodGet:
+		h.GetEvolveCapabilities(c, kbId)
+	case action == "evolve-dataset" && c.Request.Method == http.MethodPost:
+		h.DeriveEvolveDataset(c, kbId)
+	case action == "evolve-start" && c.Request.Method == http.MethodPost:
+		h.StartEvolveRun(c, kbId)
+	case action == "evolve-runs" && c.Request.Method == http.MethodGet:
+		h.ListEvolveRuns(c, kbId)
+	case action == "evolve-stop" && c.Request.Method == http.MethodPost:
+		h.StopEvolveRun(c, kbId)
 	default:
 		return false
 	}
