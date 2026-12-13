@@ -501,10 +501,27 @@ function normalizeGold(gold) {
     const shape = g.expected.intent_shape
       || (category === 'MULTI_INTENT' ? 'multi_intent'
         : category === 'AMBIGUOUS_INTENT' ? 'ambiguous_intent' : 'single_intent');
-    const expectedIntents = g.expected.expected_intents
-      || (g.expected.candidateIntentIds || [])
-      || (g.expected.intentId ? [g.expected.intentId] : [])
-      || ((g.expected.steps || []).map((s) => s.intentId));
+    // First NON-EMPTY source wins -- a bare `||` chain is wrong here, because an empty
+    // array is truthy. The previous chain `(candidateIntentIds || [])` short-circuited to
+    // [] whenever candidateIntentIds was absent, silently discarding the intentId and steps
+    // fallbacks beneath it (both were dead code). That was not hypothetical: the #201
+    // deriver expresses a MULTI_INTENT gold ONLY through `steps` -- no expected_intents,
+    // no candidateIntentIds, no intentId -- so all 62 derived multi cases normalized to
+    // expectedIntents:[] and were then rejected by scoreCase's `!expectedIntents.length`
+    // guard as invalid_gold. On 223-graph that is 62 of 163 cases (38%) scoring a hard 0%
+    // on every vote, dragging the multi_intent shape to 0% and inflating unattributed
+    // failures. No fake scorer caught it: they all hand-write a top-level expectedIntents
+    // and never exercise the deriver -> normalizeGold path. Only the real scorer (#209) did.
+    const firstNonEmpty = (...arrs) => {
+      for (const a of arrs) if (Array.isArray(a) && a.length) return a;
+      return [];
+    };
+    const expectedIntents = firstNonEmpty(
+      g.expected.expected_intents,
+      g.expected.candidateIntentIds,
+      g.expected.intentId ? [g.expected.intentId] : null,
+      (g.expected.steps || []).map((s) => s.intentId),
+    );
     return {
       caseId, query, shape,
       expectedIntents: [...new Set(expectedIntents.filter(Boolean))],

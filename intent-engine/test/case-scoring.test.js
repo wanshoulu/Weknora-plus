@@ -519,6 +519,92 @@ test('normalizeGold accepts both the hand-labelled and derived formats', () => {
   assert.equal(dc.shape, 'ambiguous_intent');
 });
 
+// ------------------------------- 17b. derived multi_intent gold via steps (#209)
+// The #201 deriver writes a MULTI_INTENT gold using ONLY expected.steps (each {order,
+// intentId}) -- no expected_intents, no candidateIntentIds, no top-level intentId. This
+// is the exact shape deriveEvalDataset produces (probe over 223-graph). Before the fix
+// normalizeGold's `||` chain short-circuited on `(candidateIntentIds || [])` -> [],
+// so every such case became invalid_gold and scored a permanent 0%.
+function derivedMultiGold(query, steps) {
+  return {
+    caseId: 'multi:' + steps.join(':'), query, category: 'MULTI_INTENT', subcategory: 'sibling_pair',
+    expected: {
+      resolution: 'multi_intent_plan', intent_shape: 'multi_intent',
+      steps: steps.map((intentId, i) => ({ order: i + 1, intentId })),
+    },
+  };
+}
+
+test('normalizeGold reads expectedIntents from steps for a derived multi gold (#209)', () => {
+  const g = CS.normalizeGold(derivedMultiGold('查余额然后转账', ['余额查询', '普通转账']));
+  assert.equal(g.malformed, false, 'steps-only 的 derived multi 不是 malformed');
+  assert.equal(g.shape, 'multi_intent');
+  // The whole fix: steps must populate expectedIntents instead of being short-circuited.
+  assert.deepEqual(g.expectedIntents, ['余额查询', '普通转账']);
+  assert.deepEqual(g.steps, ['余额查询', '普通转账']);
+});
+
+test('a derived multi gold is scored, not rejected as invalid_gold (#209 end to end)', () => {
+  // The damage was invisible at normalizeGold alone: it surfaced as scoreCase returning
+  // invalid_gold (which carries no mode, so the loop counted it as unattributed_failure).
+  // Assert the consequence -- a correct multi response must now score 'correct'.
+  const gold = derivedMultiGold('查余额然后转账', ['余额查询', '普通转账']);
+  const multiResp = {
+    shape: 'multi_intent', status: 'matched',
+    segments: [
+      { text: '查余额', selectedId: '余额查询', status: 'matched', candidates: [] },
+      { text: '转账', selectedId: '普通转账', status: 'matched', candidates: [] },
+    ],
+  };
+  const row = CS.scoreCase(gold, multiResp);
+  assert.equal(row.resultType, 'correct', '修复前这里是 invalid_gold（expectedIntents 被短路成空）');
+  assert.equal(row.strict, true);
+  assert.equal(row.causeCode, null);
+  assert.equal(row.mode, 'none', 'correct 行必须 mode:none，不能是 undefined/unattributed');
+});
+
+test('firstNonEmpty preserves the documented source priority and other shapes (#209)', () => {
+  // expected_intents outranks steps when both are present (single_intent derivation).
+  const both = CS.normalizeGold({ query: 'q', category: 'SINGLE_INTENT',
+    expected: { intent_shape: 'single_intent', expected_intents: ['primary'], steps: [{ order: 1, intentId: 'secondary' }] } });
+  assert.deepEqual(both.expectedIntents, ['primary'], 'expected_intents 优先于 steps');
+
+  // candidateIntentIds still wins for ambiguous (unchanged behaviour).
+  const amb = CS.normalizeGold({ query: 'q', category: 'AMBIGUOUS_INTENT',
+    expected: { resolution: 'clarify', candidateIntentIds: ['a', 'b'], minCoverage: 2 } });
+  assert.deepEqual(amb.expectedIntents, ['a', 'b']);
+
+  // The previously-dead intentId branch now works for a single-intent derived gold that
+  // carries intentId but no expected_intents/candidateIntentIds.
+  const byId = CS.normalizeGold({ query: 'q', category: 'SINGLE_INTENT', expected: { intent_shape: 'single_intent', intentId: 'only' } });
+  assert.deepEqual(byId.expectedIntents, ['only']);
+
+  // Empty sources fall through to [] -- a genuinely intentless gold is still malformed-ish
+  // (expectedIntents empty), which scoreCase then reports, never silently scores.
+  const none = CS.normalizeGold({ query: 'q', category: 'SINGLE_INTENT', expected: { intent_shape: 'single_intent' } });
+  assert.deepEqual(none.expectedIntents, []);
+});
+
+test('firstNonEmpty skips an EMPTY array source -- the exact bug the || chain had (#209)', () => {
+  // The || chain's defect was that an empty array is truthy, so `(candidateIntentIds || [])`
+  // returned [] and short-circuited every fallback beneath it (intentId, steps -> dead code).
+  // firstNonEmpty fixes that by requiring a.length. Pin the distinction DIRECTLY, because
+  // the other tests only cover an absent (undefined) source, and undefined is falsy under
+  // both implementations -- so they cannot tell firstNonEmpty apart from `(a || [])`. Only
+  // an explicitly-empty array in front of a populated one does.
+  const g = CS.normalizeGold({
+    query: 'q', category: 'MULTI_INTENT',
+    expected: {
+      intent_shape: 'multi_intent',
+      expected_intents: [],       // explicitly empty -> must be SKIPPED, not returned
+      candidateIntentIds: [],     // explicitly empty -> must be SKIPPED, not returned
+      steps: [{ order: 1, intentId: 'a' }, { order: 2, intentId: 'b' }],
+    },
+  });
+  assert.deepEqual(g.expectedIntents, ['a', 'b'],
+    '两个显式空数组源必须被跳过、落到 steps；退回 (a || []) 会在此短路返回 []');
+});
+
 // ------------------------------------------- 18. malformed input
 test('malformed gold and unparseable responses are reported, never silently scored', () => {
   assert.equal(CS.scoreCase({ query: 'q', expected: '' }, resp({})).resultType, 'invalid_gold');

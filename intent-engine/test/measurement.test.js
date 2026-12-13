@@ -661,6 +661,50 @@ test('the default comparator really is #203 compareFingerprints', () => {
   assert.deepEqual(FP.compareFingerprints(base, fp({ engineMode: 'online' })).breaks.map((b) => b.axis), ['engineMode']);
 });
 
+// ------------------------------------- 7b. configuration-absent channels (#209)
+test('a skipped-channel vote produces ballots instead of "nothing was measured" (#209)', () => {
+  // The damage was invisible at the predicate level: five of six measured strategy x
+  // model pairs came back inadmissible, and majorityVote then refused with "no ballots
+  // found ... nothing was measured", so runEvolution could not measure ANY free variant
+  // and stopped at baseline_invalid. Assert the consequence, not just the predicate, so
+  // the two cannot drift apart again.
+  const free = FP.voteAdmissible({ stages: { local: 'ok', graph: 'ok', semantic: 'skipped', model: 'skipped' } });
+  assert.equal(free.admissible, true, 'rules/off 是免费通道，必须可采纳');
+
+  const v = runs([{ caseId: 'c1', yesOf: 2 }, { caseId: 'c2', yesOf: 3 }], 3);
+  v.forEach((run) => run.rows.forEach((r) => {
+    r.admissible = free.admissible;
+    if (!free.admissible) r.voidStage = (free.degraded[0] || {}).stage;
+  }));
+  const r = M.majorityVote(v, { mode: 'stable' });
+  assert.equal(r.ok, true, r.reason || '免费通道的三票必须投出结果，而不是 refuse');
+  assert.equal(r.admissibility.totalBallots, 6);
+  assert.equal(r.admissibility.admissibleBallots, 6, 'skipped 不是作废理由，一票都不该被丢');
+  assert.equal(r.admissibility.voidedBallots, 0);
+  assert.deepEqual(r.underVoted, [], '三票齐全，不应出现 underVoted');
+  // measurementMeta: mode !== 'screening' && completedVotes >= 3 && no underVoted case
+  // -> 'stable'. (completedVotes is the MINIMUM admissible ballot count across cases,
+  // not the number of runs launched.) Asserted against the real literal, not a synonym.
+  assert.equal(r.meta.confidence, 'stable');
+  assert.equal(r.meta.completedVotes, 3);
+  assert.equal(r.rows.length, 2);
+
+  // Control: a genuinely degraded ballot on the SAME free path still voids, so the
+  // assertion above is not passing because everything is now admissible.
+  const broken = FP.voteAdmissible({ stages: { local: 'ok', graph: 'ok', semantic: 'skipped', model: 'degraded: 模型请求超时' } });
+  assert.equal(broken.admissible, false);
+  const v2 = runs([{ caseId: 'c1', yesOf: 2 }], 3);
+  v2.forEach((run, i) => run.rows.forEach((row) => {
+    const j = i === 2 ? broken : free;
+    row.admissible = j.admissible;
+    if (!j.admissible) row.voidStage = (j.degraded[0] || {}).stage;
+  }));
+  const r2 = M.majorityVote(v2, { mode: 'stable' });
+  assert.equal(r2.admissibility.voidedByStage.model, 1);
+  assert.equal(r2.rows[0].vote.admissible, 2);
+  assert.deepEqual(r2.underVoted, ['c1']);
+});
+
 // ------------------------------------------------------ 8. module surface
 
 test('the exported surface is exactly what the loop consumes (no silent renames)', () => {

@@ -560,11 +560,57 @@ function compareFingerprints(a, b) {
 }
 
 /**
- * A single vote is only admissible as evidence when every stage ran. Measured on the
- * sweep: 6 of 120 rows carried a degraded model stage, and 4 of those 6 landed on
- * acceptance cases -- so an acceptance table read off those files was partly resting
- * on void evidence. This is the gate #204 will use to refuse such a vote rather than
- * average it in.
+ * Stage statuses that are a consequence of CONFIGURATION, not of a failure.
+ *
+ *   skipped      the strategy never entered that branch. Verified against the two
+ *                guards in intent-draft-trial.js, not inferred from the response:
+ *                  semantic -- "if (policy.strategy !== 'rules')"       (line 932)
+ *                  model    -- "strategy === 'hybrid' && model !== 'off'
+ *                               && selected.some((l) => l.length)"      (line 1034)
+ *                So model is skipped for rules/semantic strategy, for model:'off',
+ *                and when a query shortlisted no candidate at all.
+ *   unavailable  the adjudicator WAS requested but modelRoute() found no API key for
+ *                it -- the "else stages.model = 'unavailable'" branch (line 1066).
+ *
+ * Every one of those causes is a function of (strategy, model, shortlist, env keys).
+ * All four are already pinned by an era axis: strategy/model hash into policySha, the
+ * shortlist follows from the graph the variant carries, and key presence hashes into
+ * keyPresence. compareFingerprints refuses to average two runs differing on any of
+ * them, so a skipped channel can never be averaged against a present one. And within
+ * one case the shortlist is deterministic, so the SAME case gets the SAME skipped set
+ * in every ballot. A skipped channel is not a noisy channel -- it is the same channel,
+ * absent, reproducibly. The flaky thing this gate exists to catch is "degraded:": a
+ * cloud adjudicator that timed out or returned no structured verdict on one roll.
+ *
+ * WHY THIS WAS A BUG. Treating skipped as degraded voided every free measurement path.
+ * Measured on 223-graph (94 nodes / 163 derived cases, probe over the live /trial):
+ *
+ *   strategy  model   stages                                     admissible(before)
+ *   rules     off     semantic=skipped model=skipped             false
+ *   rules     auto    semantic=skipped model=skipped             false
+ *   semantic  off     model=skipped                              false
+ *   semantic  auto    model=skipped                              false
+ *   hybrid    off     model=skipped                              false
+ *   hybrid    auto    all ok                                     true   <-- the ONLY one
+ *
+ * majorityVote then refused with "no ballots found ... nothing was measured", so the
+ * loop could measure nothing at all except by paying for the cloud adjudicator -- and
+ * model:'off', the ONE move evolution-proposers.js authorizes without allowPaidModel
+ * (its stated purpose: "降本探索"), was unmeasurable by construction. A gate that only
+ * admits the paid path is not a safety gate, it is a paywall.
+ *
+ * Anything not listed stays inadmissible (fail-closed, same discipline as an empty
+ * stages map): a status string this module has never seen is not evidence of health.
+ */
+const STABLE_STAGE_STATUSES = Object.freeze(['ok', 'skipped', 'unavailable']);
+
+/**
+ * A single vote is admissible as evidence when every stage that RAN reported health.
+ * Measured on the sweep: 6 of 120 rows carried a degraded model stage, and 4 of those 6
+ * landed on acceptance cases -- so an acceptance table read off those files was partly
+ * resting on void evidence. This is the gate #204 uses to refuse such a vote rather than
+ * average it in. A channel the policy or the env deliberately did not run (see
+ * STABLE_STAGE_STATUSES) is not such a vote: it is reproducible, not flaky.
  */
 function voteAdmissible(response) {
   const res = (response && typeof response === 'object' && response.data && typeof response.data === 'object')
@@ -576,7 +622,9 @@ function voteAdmissible(response) {
   const degraded = [];
   for (const [name, value] of Object.entries(stages)) {
     const status = typeof value === 'string' ? value : String((value && value.status) || '');
-    if (status && status !== 'ok') degraded.push({ stage: name, status });
+    // Whitelist, not a 'degraded:' prefix check: an unrecognized status is a channel
+    // state this module cannot vouch for, and fail-closed is the only honest default.
+    if (status && !STABLE_STAGE_STATUSES.includes(status)) degraded.push({ stage: name, status });
   }
   if (degraded.length) {
     return {
@@ -609,11 +657,24 @@ function sha(text) {
  *
  * 1  initial contract: strict_pct over the derived dataset, two-layer attribution
  *    (resultType + causeCode) per tools/case-scoring.js, six-knob policy surface.
+ *
+ * 2  #209 normalizeGold short-circuit fix. A derived MULTI_INTENT gold expresses its
+ *    expected intents ONLY through expected.steps; the old `(candidateIntentIds || [])`
+ *    chain short-circuited to [] before reaching the steps fallback, so every such case
+ *    normalized to expectedIntents:[] and was rejected by scoreCase as invalid_gold --
+ *    a permanent strict:false with no mode. On 223-graph that was 62 of 163 cases (38%),
+ *    dragging the multi_intent shape to a flat 0%. The fix changes what strict_pct MEANS
+ *    for the same inputs: baseline measured 46.01% -> 60.74% (multi 0% -> 38.7%), verified
+ *    on two independent scoring paths. case-scoring.js is NOT in DEPENDENCIES (engineSha
+ *    only hashes the lib/ engine files), so no automatic axis catches this -- the manual
+ *    bump is what stops a pre-fix run from being judged comparable to a post-fix one and
+ *    promotes "we fixed the measurement bug" as if the engine itself gained 35pp.
  */
-const PROTO_REV = 1;
+const PROTO_REV = 2;
 
 module.exports = {
   DEPENDENCIES, ROUTE_FILE, PUBLIC_ENV, CLOUD_KEYS, ADJUDICATOR_KEYS, SCORING_ROUTES,
+  STABLE_STAGE_STATUSES,
   ROUTE_FIELDS, FORBIDDEN_ENV, LOCAL_EMBED_DEFAULTS, COMPARED_AXES, PROTO_REV,
   engineRevision, routingConfig, policyFingerprint, datasetFingerprint,
   measurementFingerprint, compareFingerprints, voteAdmissible, canonicalJson, readOptional,

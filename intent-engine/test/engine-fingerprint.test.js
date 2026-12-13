@@ -664,6 +664,81 @@ test('stage values may be objects with a status field, as some responses use', (
   assert.equal(FP.voteAdmissible({ stages: { model: { status: 'degraded: timeout' } } }).admissible, false);
 });
 
+// ------------------------------------- 10b. configuration-absent channels (#209)
+// These six rows are MEASURED, not invented: one live /trial call per strategy x model
+// pair against 223-graph (94 nodes / 77 leaves, 163 derived cases). Before the fix only
+// the paid hybrid+auto row was admissible, so majorityVote refused every free path with
+// "no ballots found ... nothing was measured" -- including model:'off', the single move
+// evolution-proposers.js authorizes without allowPaidModel (its stated purpose: 降本探索).
+// A gate that admits only the paid path is not a safety gate, it is a paywall.
+const MEASURED_STAGE_MATRIX = [
+  { label: 'rules/off', stages: { local: 'ok', graph: 'ok', semantic: 'skipped', model: 'skipped' } },
+  { label: 'rules/auto', stages: { local: 'ok', graph: 'ok', semantic: 'skipped', model: 'skipped' } },
+  { label: 'semantic/off', stages: { local: 'ok', graph: 'ok', semantic: 'ok', model: 'skipped' } },
+  { label: 'semantic/auto', stages: { local: 'ok', graph: 'ok', semantic: 'ok', model: 'skipped' } },
+  { label: 'hybrid/off', stages: { local: 'ok', graph: 'ok', semantic: 'ok', model: 'skipped' } },
+  { label: 'hybrid/auto', stages: { local: 'ok', graph: 'ok', semantic: 'ok', model: 'ok' } },
+];
+
+test('a channel the policy never ran is configuration, not degradation (#209)', () => {
+  for (const row of MEASURED_STAGE_MATRIX) {
+    const verdict = FP.voteAdmissible({ stages: row.stages });
+    // skipped is decided by two guards in intent-draft-trial.js, verified by reading
+    // them rather than inferred from the response: semantic needs strategy !== 'rules'
+    // (line 932); model needs strategy === 'hybrid' && model !== 'off' && a non-empty
+    // shortlist (line 1034). Deterministic in the inputs, so identical in every ballot.
+    assert.equal(verdict.admissible, true, row.label + ' 应可采纳：skipped 是策略守卫的确定性结果');
+    assert.deepEqual(verdict.degraded, [], row.label + ' 不应报告任何降级阶段');
+  }
+  // The point of the fix, stated as an invariant: admissibility must not correlate with
+  // whether the measurement paid for the cloud adjudicator.
+  const admissible = MEASURED_STAGE_MATRIX.filter((r) => FP.voteAdmissible({ stages: r.stages }).admissible);
+  assert.equal(admissible.length, MEASURED_STAGE_MATRIX.length,
+    '六个策略 x 模型组合必须全部可采纳，否则免费测量路径仍是付费墙');
+});
+
+test("model:'unavailable' -- adjudicator requested but no API key -- is likewise stable", () => {
+  // intent-draft-trial.js:1066, the else branch when modelRoute() finds no key. Decided
+  // by env, and env key presence is already an era axis (keyPresence), so two runs that
+  // differ here are refused by compareFingerprints before any averaging could happen.
+  const verdict = FP.voteAdmissible({ stages: { local: 'ok', graph: 'ok', semantic: 'ok', model: 'unavailable' } });
+  assert.equal(verdict.admissible, true);
+  assert.deepEqual(verdict.degraded, []);
+});
+
+test('the whitelist did NOT relax fail-closed: unknown statuses stay inadmissible', () => {
+  // The other half of the fix, and the half that makes the tests above meaningful. If
+  // voteAdmissible merely stopped rejecting anything, every assertion above would pass
+  // on a module that admits garbage. Unknown == cannot vouch for == inadmissible.
+  const unknown = FP.voteAdmissible({ stages: { local: 'ok', model: 'pending' } });
+  assert.equal(unknown.admissible, false);
+  assert.deepEqual(unknown.degraded, [{ stage: 'model', status: 'pending' }]);
+
+  // 'running' is a live-progress marker, never a completed health verdict.
+  assert.equal(FP.voteAdmissible({ stages: { local: 'ok', semantic: 'running' } }).admissible, false);
+
+  // The failures this gate was written for must still void the vote, prefix or not.
+  assert.equal(FP.voteAdmissible({ stages: { local: 'ok', model: 'degraded: 模型请求超时' } }).admissible, false);
+  assert.equal(FP.voteAdmissible({ stages: { local: 'ok', semantic: 'error: no embedding service' } }).admissible, false);
+  assert.equal(FP.voteAdmissible({ stages: { local: 'ok', model: 'timeout' } }).admissible, false);
+  // The pre-existing integration fixture in measurement.test.js uses 'fallback';
+  // it is not whitelisted either, so that test keeps its meaning.
+  assert.equal(FP.voteAdmissible({ stages: { judge: { status: 'fallback' } } }).admissible, false);
+
+  // Object-form status obeys the same whitelist through the .status branch.
+  assert.equal(FP.voteAdmissible({ stages: { model: { status: 'skipped' } } }).admissible, true);
+  assert.equal(FP.voteAdmissible({ stages: { model: { status: 'unavailable' } } }).admissible, true);
+  assert.equal(FP.voteAdmissible({ stages: { model: { status: 'nope' } } }).admissible, false);
+
+  // Empty string stays non-evidence via the pre-existing `if (status && ...)` guard,
+  // pinned so a refactor cannot silently flip it into a degraded report.
+  assert.equal(FP.voteAdmissible({ stages: { local: 'ok', model: '' } }).admissible, true);
+
+  // Exported so the scorer and this gate share ONE judgement instead of two that drift.
+  assert.deepEqual([...FP.STABLE_STAGE_STATUSES].sort(), ['ok', 'skipped', 'unavailable']);
+  assert.ok(Object.isFrozen(FP.STABLE_STAGE_STATUSES));
+});
+
 // ------------------------------------------------------- 11. canonical hashing
 test('canonicalJson is stable under key insertion order', () => {
   // Without this, two structurally identical policies could hash differently and
@@ -722,5 +797,10 @@ test('the declared scope matches the documented derivation', () => {
     assert.ok(['engineSha', 'protoRev', 'engineMode', 'keyPresence', 'semanticEndpoint', 'policySha'].includes(axis),
       `unexpected compared axis '${axis}' -- update this list deliberately`);
   }
-  assert.equal(FP.PROTO_REV, 1);
+  // Pinned so a bump is a deliberate, reviewed act. Bumped 1 -> 2 by #209: the
+  // normalizeGold short-circuit fix changed what strict_pct MEANS for derived multi
+  // golds (they were all invalid_gold before), and case-scoring.js is outside the
+  // engineSha scope, so this manual axis is the only thing that refuses to compare a
+  // pre-fix measurement with a post-fix one. See the PROTOREV REVISIONS block.
+  assert.equal(FP.PROTO_REV, 2);
 });
