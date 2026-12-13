@@ -53,15 +53,28 @@ test('the declared scope is EXACTLY the require-closure of the request path', ()
   // Bidirectional, so neither a newly-required file nor a stale declaration can slip
   // through. If server.js starts requiring a new lib, this goes red and forces a
   // deliberate in/out decision instead of silently scoring on an incomplete preimage.
+  //
+  // TWO layers since #210: POST /evolve made server.js require tools/evolve-http.js, which
+  // pulls the whole orchestration layer into the process closure. The engine layer is what
+  // engineSha hashes; the orchestration layer is excluded on purpose (see the
+  // ORCHESTRATION_EXCLUDED header in tools/engine-fingerprint.js). Both sets are asserted
+  // EXACTLY -- so a file can move between the layers only by editing a frozen constant, and
+  // an undeclared new file in EITHER layer turns this red.
   const closure = requireClosure('server.js');
-  const declared = [...FP.DEPENDENCIES, FP.ROUTE_FILE].sort();
-  assert.deepEqual(closure, declared,
-    'scope drift: the real require-closure and DEPENDENCIES+ROUTE_FILE disagree. '
-    + `closure=${JSON.stringify(closure)} declared=${JSON.stringify(declared)}`);
+  const engine = [...FP.DEPENDENCIES, FP.ROUTE_FILE].sort();
+  const orchestration = [...FP.ORCHESTRATION_EXCLUDED].sort();
+  assert.deepEqual(closure, [...engine, ...orchestration].sort(),
+    'scope drift: server.js closure != DEPENDENCIES + ROUTE_FILE + ORCHESTRATION_EXCLUDED. '
+    + `closure=${JSON.stringify(closure)} engine=${JSON.stringify(engine)} orchestration=${JSON.stringify(orchestration)}`);
+  // The two layers must stay disjoint, or a file would be both hashed and excluded.
+  assert.deepEqual(engine.filter((f) => orchestration.includes(f)), [],
+    'a file is in BOTH the engine scope and the orchestration exclusion');
   // The route file is reached but must be projection-only, never hashed whole.
   assert.ok(closure.includes(FP.ROUTE_FILE));
   assert.ok(!FP.DEPENDENCIES.includes(FP.ROUTE_FILE));
   for (const dep of FP.DEPENDENCIES) assert.ok(closure.includes(dep), `${dep} declared but not in closure`);
+  // And the exclusion list must not rot: every name in it is a file that is really required.
+  for (const f of orchestration) assert.ok(closure.includes(f), `${f} excluded but no longer in the closure -- stale entry`);
 });
 
 // ------------------------------------------- B. env reads are all classified
@@ -70,10 +83,18 @@ test('every process.env read by an in-scope file is explicitly classified', () =
   // bucket: PUBLIC_ENV (value tracked), FORBIDDEN_ENV (value never hashed), or the
   // EXPLAINED_UNTRACKED set below. An unclassified read is a fingerprint blind spot
   // waiting to happen -- a new env var someone added that nobody decided how to treat.
-  const inScope = [...FP.DEPENDENCIES, FP.ROUTE_FILE];
+  // The orchestration layer is outside engineSha but INSIDE this audit: it runs in the
+  // same process and reads the same environment, so an unclassified read there is the same
+  // blind spot. Measured (probe210f): the only orchestration reads are LOCAL_EMBED_* in
+  // tools/evolution-scorer.js and LOCAL_EMBED_HOST/QWEN_KEY in engine-fingerprint.js --
+  // all already classified, because the scorer deliberately mirrors the engine's embed
+  // configuration rather than inventing its own.
+  const inScope = [...FP.DEPENDENCIES, FP.ROUTE_FILE, ...FP.ORCHESTRATION_EXCLUDED];
   const reads = new Set();
   for (const f of inScope) {
-    for (const m of read(f).matchAll(/process\.env\.([A-Z_0-9]+)/g)) reads.add(m[1]);
+    // A backtick before process.env means it is inside a doc comment (e.g. the literal
+    // `process.env.X` in engine-fingerprint.js:312), not a real read.
+    for (const m of read(f).matchAll(/(?<!`)process\.env\.([A-Z_0-9]+)/g)) reads.add(m[1]);
   }
 
   // AI_HARBOR_INTERNAL_URL is read (lib/api-keys.js:148,163) but deliberately NOT
@@ -82,6 +103,20 @@ test('every process.env read by an in-scope file is explicitly classified', () =
   // is neither a value we want nor a secret we must forbid -- it is intentionally inert.
   // Listing it here makes that a decision on the record rather than an omission.
   const EXPLAINED_UNTRACKED = new Set(['AI_HARBOR_INTERNAL_URL']);
+
+  // NON-VACUITY: "no unclassified reads" is also what a guard that scanned nothing says.
+  // Pin the scan to something only the orchestration layer provides -- tools/evolution-
+  // scorer.js reads LOCAL_EMBED_TOKEN to talk to the local embedder -- so narrowing
+  // inScope back to the engine layer turns this red instead of silently passing.
+  const orchReads = new Set();
+  for (const f of FP.ORCHESTRATION_EXCLUDED) {
+    for (const m of read(f).matchAll(/(?<!`)process\.env\.([A-Z_0-9]+)/g)) orchReads.add(m[1]);
+  }
+  assert.ok(orchReads.has('LOCAL_EMBED_TOKEN'),
+    'tools/evolution-scorer.js no longer reads LOCAL_EMBED_TOKEN -- the orchestration arm of '
+    + 'this audit is vacuous (or the scorer stopped mirroring the engine embed config)');
+  assert.ok(inScope.length === FP.DEPENDENCIES.length + 1 + FP.ORCHESTRATION_EXCLUDED.length,
+    `inScope covers ${inScope.length} files, expected engine + route + orchestration`);
 
   const unclassified = [...reads].filter(
     (k) => !FP.PUBLIC_ENV.includes(k) && !FP.FORBIDDEN_ENV.includes(k) && !EXPLAINED_UNTRACKED.has(k),
@@ -181,6 +216,40 @@ test('the registry holds more routes than SCORING_ROUTES, so the narrowing exclu
   // anchored to a real route rather than a hypothetical one.
   assert.ok(routeIds.includes('text-embedding-v4'), 'text-embedding-v4 no longer registered; header argument is stale');
   assert.ok(!FP.SCORING_ROUTES.includes('text-embedding-v4'), 'text-embedding-v4 must stay out (displaced by localEmbedTexts)');
+});
+
+// ------------------------- H. the orchestration layer still reaches the whole engine
+test('the excluded orchestration layer covers every hashed lib/ engine file', () => {
+  // ORCHESTRATION_EXCLUDED keeps tools/ out of engineSha. That is only honest if the
+  // evolution path still EXECUTES the hashed engine -- otherwise a run could be stamped
+  // with an engineSha describing code it never ran, which is the exact silent-
+  // comparability failure #209 chose in-process require() to prevent.
+  //
+  // Measured (probe210e): closure(tools/evolve-http.js) contains all four lib/ engine
+  // files plus lib/api-keys.js, because tools/evolution-scorer.js requires
+  // intent-draft-trial, v41-bridge, graph-profile and local-embed directly.
+  const orchClosure = requireClosure('tools/evolve-http.js');
+  const engineLibs = FP.DEPENDENCIES.filter((f) => f !== 'server.js');
+  // NON-VACUITY: an emptied expectation makes every coverage check pass. All four lib/
+  // engine files must be on the list, and the closure must contain them for real -- count
+  // both directions so the assertion cannot degrade into "0 missing out of 0 expected".
+  assert.equal(engineLibs.length, FP.DEPENDENCIES.length - 1,
+    'the engine lib list changed shape; update this guard deliberately');
+  assert.ok(engineLibs.length >= 4, `expected at least 4 hashed engine libs, got ${engineLibs.length}`);
+  const missing = engineLibs.filter((f) => !orchClosure.includes(f));
+  assert.deepEqual(missing, [],
+    `the evolution path does not reach these hashed engine files: ${JSON.stringify(missing)}`);
+  assert.ok(orchClosure.includes('lib/intent-draft-trial.js'),
+    'the engine entry point itself must be reachable from /evolve');
+  // The engine entry point scores a query the same way whichever route serves it, so the
+  // closure from the engine must equal the engine part of the declaration (server.js and
+  // lib/api-keys.js are reached from server.js, not from inside the engine entry).
+  const fromEngine = requireClosure('lib/intent-draft-trial.js');
+  assert.ok(fromEngine.includes('lib/api-keys.js'), 'model routes resolve through api-keys');
+  assert.ok(!fromEngine.includes('server.js'), 'the HTTP shell is not part of the engine');
+  // Non-vacuity: the exclusion list must actually exclude something.
+  assert.ok(FP.ORCHESTRATION_EXCLUDED.length > 0, 'an empty exclusion list is not a decision');
+  assert.ok(!orchClosure.includes('server.js'), 'the orchestration layer must not require the HTTP shell back');
 });
 
 // ------------------------------------------- G. live smoke test on the real tree

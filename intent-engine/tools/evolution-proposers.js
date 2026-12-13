@@ -107,6 +107,26 @@ const DIRECTIONAL_PRIOR = Object.freeze({
  */
 const GRAPH_OP_CANON = Object.freeze({ relabel_intent_type: 'relabel' });
 
+/**
+ * The graph-op vocabulary, named once. Three distinct sets that a capabilities
+ * endpoint must not conflate:
+ *   GRAPH_ACTIONS (case-scoring.js, 8 ops)  the FULL annotated action space -- the
+ *                                           denominator of "2/8 proposable".
+ *   PROPOSABLE_GRAPH_OPS (2)                what defaultGraphProposer actually emits
+ *                                           WITHOUT a language model: a1 (batched
+ *                                           aliases) and scope_out (exclusion edges).
+ *                                           a2/a3/a4/a6/relabel/scope_in all need
+ *                                           invented language material, so the
+ *                                           deterministic proposer refuses them and
+ *                                           reports them as "unproposable".
+ *   MATERIALIZABLE_GRAPH_OPS (3)            what applyGraphProposal can WRITE. scope_in
+ *                                           is materializable but not proposable: an
+ *                                           injected proposeFn may supply qualifiers,
+ *                                           the default proposer will not invent them.
+ */
+const PROPOSABLE_GRAPH_OPS = Object.freeze(['a1', 'scope_out']);
+const MATERIALIZABLE_GRAPH_OPS = Object.freeze(['a1', 'scope_in', 'scope_out']);
+
 function canonGraphOp(token) {
   const t = String(token || '').toLowerCase();
   return GRAPH_OP_CANON[t] || t;
@@ -181,7 +201,7 @@ function applyGraphProposal(graph, proposal) {
   const target = String(p.target || '');
   const material = p.type === 'a1' ? p.addAliases : p.type === 'scope_in' ? p.addQualifiers : p.addExclusions;
   const adds = [...new Set((Array.isArray(material) ? material : []).map((x) => String(x || '').trim()).filter(Boolean))];
-  if (!['a1', 'scope_in', 'scope_out'].includes(op)) {
+  if (!MATERIALIZABLE_GRAPH_OPS.includes(op)) {
     return { ok: false, reason: `图谱提案算子 ${op || '(缺失)'} 不在确定性动作空间（a1/scope_in/scope_out）；其余动作需注入 proposeFn` };
   }
   if (!target) return { ok: false, reason: '图谱提案缺少 target 节点 id' };
@@ -453,6 +473,7 @@ function hasLeaf(graph, id) {
 
 module.exports = {
   MODES, PAID_MODELS, DIRECTIONAL_PRIOR, GRAPH_OP_CANON,
+  PROPOSABLE_GRAPH_OPS, MATERIALIZABLE_GRAPH_OPS,
   knobStep, clampKnob, canonGraphOp, parseActions, policyKey,
   applyEngineProposal, applyGraphProposal, validateExpectedGain,
   clusterByCause, orderClusters, defaultEngineProposer, defaultGraphProposer, defaultProposer, hasLeaf,

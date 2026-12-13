@@ -13,6 +13,21 @@
  *   stage lines and read only the last line get the single-shot contract.
  * GET  /health -> { ok:true }
  *
+ * #210 evolution endpoints (contracts live in tools/evolve-http.js, not here):
+ * GET  /evolve/capabilities -> the search-space domains, so the frontend renders knob
+ *   ranges / the 8 annotated graph actions / the 2 deterministically proposable ops /
+ *   stop-reason wording from the backend instead of hardcoding a copy that drifts.
+ * POST /evolve/dataset  body: { graph, graphProfile?, limits?, includeCases? }
+ *   -> { digest, caseCount, byCategory, bySubcategory, summary, dataset? }
+ *   The digest is echoed because it binds this question set to this graph version; the
+ *   fingerprint era axis depends on it, and losing it loses comparability.
+ * POST /evolve  body: { graph, mode, dataset, policy?, goal?, budget?, ... }
+ *   -> SSE stream (NOT NDJSON). Frame prefix is "data: " WITH a space, matching
+ *   audit-stream; the app's own SSE is "data:{" without one. Events: capabilities,
+ *   accepted, baseline, generation, candidate, stage_switch, unproposable, budget,
+ *   done, error, terminated. This sidecar holds no run registry (zero volume mounts),
+ *   so the connection IS the run lifetime: closing it stops the run cooperatively.
+ *
  * Query normalization: spoken prefixes ("我要还信用卡" -> "还信用卡") often
  * The engine normalize() already strips spoken prefixes so one call suffices.
  * (single-call contract aligned with the stock /trial consumer).
@@ -23,6 +38,7 @@ const { runDraftIntentTrial } = require('./lib/intent-draft-trial');
 const { localEmbedTexts } = require('./lib/local-embed');
 const { toIntentDocument } = require('./lib/v41-bridge');
 const { resolveGraphProfile } = require('./lib/graph-profile');
+const EVOLVE = require('./tools/evolve-http.js');
 
 const PORT = Number(process.env.PORT || 18091);
 
@@ -39,6 +55,26 @@ function readBody(req) {
   });
 }
 
+/**
+ * Open an SSE response. Chunked with Nagle off and buffering disabled at the proxy
+ * layer: without all three, the OS or an intermediary batches small frames into one
+ * packet and the caller sees every event at once -- the exact behaviour streaming
+ * exists to replace (same three headers /trial/stream already needs).
+ */
+function sendSSEHeaders(res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no',
+    'Connection': 'keep-alive',
+  });
+  if (typeof res.socket?.setNoDelay === 'function') res.socket.setNoDelay(true);
+  // A comment frame flushes headers immediately, so the caller's reader resolves before
+  // the first measurement lands (a run can take minutes; a hanging promise is indistinguishable
+  // from a dead endpoint).
+  res.write(': connected\n\n');
+}
+
 function send(res, code, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
@@ -50,6 +86,58 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (req.url === '/health' || req.url === '/')) {
       return send(res, 200, { ok: true, service: 'intent-engine', engine: 'draft_hybrid' });
     }
+    // ---- #210: evolution capabilities (pure, no state, no I/O)
+    if (req.method === 'GET' && (req.url === '/evolve/capabilities' || req.url.startsWith('/evolve/capabilities?'))) {
+      return send(res, 200, EVOLVE.capabilities());
+    }
+
+    // ---- #210: derive the eval dataset from a graph
+    if (req.method === 'POST' && req.url === '/evolve/dataset') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const out = EVOLVE.deriveDataset(body);
+      return send(res, out.status, out.ok ? out.body : { error: out.code, message: out.message });
+    }
+
+    // ---- #210: run an evolution, streaming progress
+    if (req.method === 'POST' && req.url === '/evolve') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      // Validate BEFORE opening the stream: a rejected request must come back as a real
+      // HTTP 4xx the Go proxy can surface, not as a 200 stream that opens and then dies.
+      const preflight = EVOLVE.validateEvolveRequest(body);
+      if (!preflight.ok) {
+        return send(res, preflight.status, { error: preflight.code, message: preflight.message });
+      }
+      console.error(`[intent-engine] EVOLVE   mode=${body.mode} allowPaidModel=${body.allowPaidModel === true}`);
+
+      sendSSEHeaders(res);
+      let closed = false;
+      req.on('close', () => { closed = true; });
+      const out = await EVOLVE.runEvolveStream(body, {
+        write: (frame) => { if (!closed) res.write(frame); },
+        // Client disconnect is the stop signal: the loop polls this before every vote, so
+        // a closed tab stops burning engine calls instead of running to completion for
+        // nobody. The run still terminates cleanly with stopReason 'user_stop'.
+        isClosed: () => closed,
+        end: () => { if (!closed) res.end(); },
+      });
+      if (!out.ok) {
+        // HEADERS ARE ALREADY SENT at this point (createScorer can still refuse after the
+        // pre-flight above, e.g. a dataset that derives but has no bridgeable leaf). An
+        // HTTP status cannot follow, so the failure rides the same channel as the
+        // successes and the consumer checks the frame rather than the status code -- the
+        // same shape /trial/stream already uses for its post-header failures.
+        if (!closed) {
+          res.write(`event: error\ndata: ${JSON.stringify({ type: 'error', code: out.code || 'EVOLVE_FAILED', message: out.message })}\n\n`);
+          res.end();
+        }
+        console.error(`[intent-engine] EVOLVE   refused after stream opened: ${out.code}`);
+        return;
+      }
+      if (!closed) res.end();
+      console.error(`[intent-engine] EVOLVE   done runId=${out.runId} status=${out.runStatus} stop=${out.stopReason}`);
+      return;
+    }
+
     if (req.method === 'POST' && (req.url === '/trial' || req.url === '/trial/stream')) {
       const streaming = req.url === '/trial/stream';
       const raw = await readBody(req);

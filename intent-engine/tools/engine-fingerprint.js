@@ -123,6 +123,43 @@ const DEPENDENCIES = Object.freeze([
 const ROUTE_FILE = 'lib/api-keys.js';
 
 /**
+ * The evolution/orchestration layer, deliberately OUTSIDE engineSha (#210 decision).
+ *
+ * server.js requires tools/evolve-http.js for POST /evolve, so these files are in the
+ * process's require-closure but not in the fingerprint's preimage. That asymmetry is a
+ * decision, not an oversight, and it is asserted two ways by
+ * test/engine-fingerprint.scope.test.js:
+ *   1. closure(server.js) == DEPENDENCIES + ROUTE_FILE + ORCHESTRATION_EXCLUDED, exactly,
+ *      both directions -- so a new file cannot join either set unnoticed;
+ *   2. closure(tools/evolve-http.js) still COVERS every lib/ entry of DEPENDENCIES, so
+ *      what is excluded is orchestration only and the scored engine stays fully hashed.
+ *
+ * Why out: engineSha answers "did the scored engine change". These files score, vote,
+ * propose, derive datasets and serve HTTP -- none of them decides what a query returns.
+ * Hashing them would move engineSha when the engine had not moved (adding a progress
+ * event to evolution-loop.js would open a new era and mark every prior run incomparable),
+ * which is precisely the false-signal failure this module exists to prevent. Changes here
+ * that alter the MEANING of a score are cut by PROTO_REV instead -- by hand, on the
+ * record, as #209 did for the normalizeGold fix.
+ *
+ * tools/evolution-scorer.js is the one to watch: it is the bridge that requires all four
+ * lib/ engine files in-process (#209). It stays listed here because it ADAPTS the engine
+ * to the loop rather than being the engine, but its env reads are classified like any
+ * in-scope file, and coverage assertion 2 is what proves the engine side is not lost.
+ */
+const ORCHESTRATION_EXCLUDED = Object.freeze([
+  'tools/case-scoring.js',
+  'tools/engine-fingerprint.js',
+  'tools/eval-dataset.js',
+  'tools/evolution-loop.js',
+  'tools/evolution-proposers.js',
+  'tools/evolution-scorer.js',
+  'tools/evolve-http.js',
+  'tools/goal-gate.js',
+  'tools/measurement.js',
+]);
+
+/**
  * Env names whose VALUE may enter the fingerprint because they name a route rather
  * than authenticate one. Anything not listed here is projected as null even when it
  * appears in the registry, so rotating a credential cannot move the fingerprint.
@@ -673,7 +710,8 @@ function sha(text) {
 const PROTO_REV = 2;
 
 module.exports = {
-  DEPENDENCIES, ROUTE_FILE, PUBLIC_ENV, CLOUD_KEYS, ADJUDICATOR_KEYS, SCORING_ROUTES,
+  DEPENDENCIES, ROUTE_FILE, ORCHESTRATION_EXCLUDED,
+  PUBLIC_ENV, CLOUD_KEYS, ADJUDICATOR_KEYS, SCORING_ROUTES,
   STABLE_STAGE_STATUSES,
   ROUTE_FIELDS, FORBIDDEN_ENV, LOCAL_EMBED_DEFAULTS, COMPARED_AXES, PROTO_REV,
   engineRevision, routingConfig, policyFingerprint, datasetFingerprint,
