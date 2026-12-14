@@ -1,6 +1,6 @@
 <template>
   <div class="graph-quality">
-    <!-- 面板页头：标题 + 规则集徽标 + 一句话能力说明；右侧主操作组（学 GraphEvolutionTab 房屋样式） -->
+    <!-- 页头：标题 + 规则集徽标 + 一句话说明；右侧只读标识与「设置与诊断」入口 -->
     <div class="graph-quality__head">
       <div class="graph-quality__head-main">
         <p class="graph-quality__title">
@@ -12,30 +12,46 @@
         <p class="graph-quality__subtitle">{{ t('knowledgeEditor.graphQuality.panelDesc') }}</p>
       </div>
       <div class="graph-quality__head-actions">
-        <t-button theme="primary" size="small" :loading="scanning" :disabled="!canEdit || !kbId" @click="runScan">
-          <template #icon><t-icon name="chart-bar" /></template>
-          {{ t('knowledgeEditor.graphQuality.runScan') }}
-        </t-button>
-        <t-button theme="default" size="small" :loading="deepAuditing" :disabled="!canEdit || !kbId" @click="startDeepAudit">
-          <template #icon><t-icon name="robot" /></template>
-          {{ t('knowledgeEditor.graphQuality.deepAudit') }}
-        </t-button>
-        <t-button theme="default" size="small" :loading="gateLoading" :disabled="!canEdit || !kbId" @click="runGateCheck">
-          <template #icon><t-icon name="secured" /></template>
-          {{ t('knowledgeEditor.graphQuality.gateCheck') }}
-        </t-button>
         <t-tag v-if="!canEdit" size="small" variant="light">{{ t('knowledgeEditor.graphQuality.readOnly') }}</t-tag>
+        <t-button variant="text" size="small" class="graph-quality__advanced-toggle" @click="showAdvanced = !showAdvanced">
+          {{ showAdvanced ? t('knowledgeEditor.graphQuality.advancedHide') : t('knowledgeEditor.graphQuality.advancedShow') }}
+          <t-icon :name="showAdvanced ? 'chevron-up' : 'chevron-down'" size="14px" />
+        </t-button>
       </div>
     </div>
 
-    <!-- 一句话结论：左严重度色轨 + 图标淡底，右侧真进度环（conic-gradient）+ 评级 -->
+    <!-- 三种检查是三个独立视图，切换后动作、结论、结果都换一套 -->
+    <div class="graph-quality__views">
+      <t-radio-group v-model="activeView" size="small">
+        <t-radio-button value="score">{{ t('knowledgeEditor.graphQuality.viewScore') }}</t-radio-button>
+        <t-radio-button value="audit">{{ t('knowledgeEditor.graphQuality.viewAudit') }}</t-radio-button>
+        <t-radio-button value="gate">{{ t('knowledgeEditor.graphQuality.viewGate') }}</t-radio-button>
+      </t-radio-group>
+      <span class="graph-quality__view-desc">{{ viewDesc }}</span>
+    </div>
+
+    <!-- 动作条：按钮只出现在自己的视图里，右边写清最近一次运行与只读性质 -->
+    <div class="graph-quality__action">
+      <t-button v-if="activeView === 'score'" theme="primary" size="small" :loading="scanning" :disabled="!canEdit || !kbId" @click="runScan">
+        <template #icon><t-icon name="chart-bar" /></template>{{ t('knowledgeEditor.graphQuality.runScan') }}
+      </t-button>
+      <t-button v-if="activeView === 'audit'" theme="primary" size="small" :loading="deepAuditing" :disabled="!canEdit || !kbId" @click="startDeepAudit">
+        <template #icon><t-icon name="robot" /></template>{{ t('knowledgeEditor.graphQuality.deepAudit') }}
+      </t-button>
+      <t-button v-if="activeView === 'gate'" theme="primary" size="small" :loading="gateLoading" :disabled="!canEdit || !kbId" @click="runGateCheck">
+        <template #icon><t-icon name="secured" /></template>{{ t('knowledgeEditor.graphQuality.gateCheck') }}
+      </t-button>
+      <span class="graph-quality__action-meta">{{ actionMeta }}</span>
+    </div>
+
+    <!-- 结论条：结论只属于当前视图，不再被上一次检查的结论覆盖 -->
     <div class="graph-quality__status" :class="statusTone">
       <span class="graph-quality__status-icon"><t-icon :name="statusIcon" size="16px" /></span>
       <div class="graph-quality__status-body">
         <p class="graph-quality__status-head">{{ statusHeadline }}</p>
         <p v-if="statusSubline" class="graph-quality__status-sub">{{ statusSubline }}</p>
       </div>
-      <div v-if="report?.score" class="graph-quality__status-score">
+      <div v-if="activeView === 'score' && report?.score" class="graph-quality__status-score">
         <span class="graph-quality__ring" :class="gradeClass" :style="scoreRingStyle">
           <b :class="gradeClass">{{ report.score.overall ?? '—' }}</b>
         </span>
@@ -44,8 +60,15 @@
       </div>
     </div>
 
-    <!-- 长任务只显示一行进度 -->
-    <div v-if="deepAuditing" class="graph-quality__progress">
+    <!-- 审核范围只属于内容审核 -->
+    <div v-if="activeView === 'audit'" class="graph-quality__bar">
+      <span class="graph-quality__hint">{{ t('knowledgeEditor.graphQuality.scopeLabel') }}</span>
+      <t-select v-model="auditScope" size="small" class="graph-quality__scope" :disabled="deepAuditing" :options="auditScopeOptions" />
+      <span class="graph-quality__hint"><t-icon name="info-circle" size="12px" /> {{ t('knowledgeEditor.graphQuality.scopeTip') }}</span>
+    </div>
+
+    <!-- 长任务进度 -->
+    <div v-if="activeView === 'audit' && deepAuditing" class="graph-quality__progress">
       <t-loading size="small" />
       <span>{{ deepAuditStep || t('knowledgeEditor.graphQuality.deepAuditWaiting') }}</span>
       <t-tag v-if="deepAuditBatches > 0" size="small" variant="light">
@@ -53,31 +76,32 @@
       </t-tag>
     </div>
 
-    <!-- 异常状态才出现 -->
-    <t-alert v-if="deepAuditWarnings.length" theme="warning"
-      :message="t('knowledgeEditor.graphQuality.deepAuditDegradedNote', { reason: deepAuditWarnings.join(' · ') })" />
-    <t-alert v-if="deepAuditFailed" theme="error" :message="t('knowledgeEditor.graphQuality.deepAuditFailed')" />
-    <t-alert v-if="gate && !gate.passed" theme="error"
-      :message="t('knowledgeEditor.graphQuality.gateBlocked') + (gate.blockers?.length ? '（' + t('knowledgeEditor.graphQuality.gateBlockerCount', { n: gate.blockers.length }) + '）' : '')" />
-    <t-alert v-if="gate && gate.passed" theme="success" :message="t('knowledgeEditor.graphQuality.gatePassed')" />
+    <!-- 异常状态只出现在对应视图 -->
+    <template v-if="activeView === 'audit'">
+      <t-alert v-if="deepAuditWarnings.length" theme="warning"
+        :message="t('knowledgeEditor.graphQuality.deepAuditDegradedNote', { reason: deepAuditWarnings.join(' · ') })" />
+      <t-alert v-if="deepAuditFailed" theme="error" :message="t('knowledgeEditor.graphQuality.deepAuditFailed')" />
+    </template>
+    <template v-if="activeView === 'gate'">
+      <t-alert v-if="gate && !gate.passed" theme="error"
+        :message="t('knowledgeEditor.graphQuality.gateBlocked') + (gate.blockers?.length ? '（' + t('knowledgeEditor.graphQuality.gateBlockerCount', { n: gate.blockers.length }) + '）' : '')" />
+      <t-alert v-if="gate && gate.passed" theme="success" :message="t('knowledgeEditor.graphQuality.gatePassed')" />
+    </template>
 
-    <!-- 唯一主列表：规则检查 + AI 审查的问题合并成一张表 -->
-    <div class="graph-quality__issues">
+    <!-- 问题清单：规则评分看评分发现，内容审核看审核发现，各自带归属与运行时间 -->
+    <div v-if="activeView === 'score' || activeView === 'audit'" class="graph-quality__issues">
       <div class="graph-quality__issues-head">
         <p class="graph-quality__section-title">
-          {{ t('knowledgeEditor.graphQuality.issuesTitle') }}
+          {{ activeView === 'score' ? t('knowledgeEditor.graphQuality.issuesScoreTitle') : t('knowledgeEditor.graphQuality.issuesTitle') }}
           <t-tag size="small" variant="light">{{ displayIssues.length }}</t-tag>
+          <span class="graph-quality__section-aside">{{ resultMeta }}</span>
         </p>
-        <div class="graph-quality__issues-tools">
+        <div v-if="activeView === 'audit'" class="graph-quality__issues-tools">
           <t-radio-group v-model="auditSourceFilter" size="small">
             <t-radio-button value="all">{{ t('knowledgeEditor.graphQuality.sourceAll') }}</t-radio-button>
             <t-radio-button value="deterministic">{{ t('knowledgeEditor.graphQuality.sourceRule') }}</t-radio-button>
             <t-radio-button value="semantic">{{ t('knowledgeEditor.graphQuality.sourceSemantic') }}</t-radio-button>
           </t-radio-group>
-          <t-button variant="text" size="small" class="graph-quality__advanced-toggle" @click="showAdvanced = !showAdvanced">
-            {{ showAdvanced ? t('knowledgeEditor.graphQuality.advancedHide') : t('knowledgeEditor.graphQuality.advancedShow') }}
-            <t-icon :name="showAdvanced ? 'chevron-up' : 'chevron-down'" size="14px" />
-          </t-button>
         </div>
       </div>
       <t-table
@@ -114,59 +138,18 @@
           </t-button>
         </template>
       </t-table>
+
       <div v-else class="graph-quality__empty-state">
         <span class="graph-quality__empty-icon">
-          <t-icon :name="!report && !deepAuditStarted ? 'chart-bar' : 'check-circle'" size="20px" />
+          <t-icon :name="emptyIcon" size="20px" />
         </span>
-        <p class="graph-quality__empty-title">
-          {{ !report && !deepAuditStarted ? t('knowledgeEditor.graphQuality.emptyNotRunTitle') : t('knowledgeEditor.graphQuality.noFindings') }}
-        </p>
-        <p class="graph-quality__empty-desc">
-          {{ !report && !deepAuditStarted ? t('knowledgeEditor.graphQuality.emptyNotRunDesc') : t('knowledgeEditor.graphQuality.emptyCleanDesc') }}
-        </p>
+        <p class="graph-quality__empty-title">{{ emptyTitle }}</p>
+        <p class="graph-quality__empty-desc">{{ emptyDesc }}</p>
       </div>
     </div>
 
-    <!-- 高级区：默认折叠，日常质检用不到 -->
-    <div v-if="showAdvanced" class="graph-quality__advanced">
-      <p class="graph-quality__advanced-tip">{{ t('knowledgeEditor.graphQuality.advancedTip') }}</p>
-
-      <!-- 审核范围（仅 AI 深度审核生效） -->
-      <div class="graph-quality__bar">
-        <span class="graph-quality__hint">{{ t('knowledgeEditor.graphQuality.scopeLabel') }}</span>
-        <t-select v-model="auditScope" size="small" class="graph-quality__scope" :disabled="deepAuditing" :options="auditScopeOptions" />
-        <span class="graph-quality__hint"><t-icon name="info-circle" size="12px" /> {{ t('knowledgeEditor.graphQuality.scopeTip') }}</span>
-      </div>
-
-      <!-- 检查明细：评分、四维、指标、层级原因、建议 -->
-      <p class="graph-quality__section-title">{{ t('knowledgeEditor.graphQuality.detailTitle') }}</p>
-      <div v-if="deepAuditSummaryText" class="graph-quality__hint">{{ deepAuditSummaryText }}</div>
-
-      <!-- 大模型语义检查执行状态：区分「查过且干净」与「根本没跑」 -->
-      <div v-if="semanticBlock" class="graph-quality__semantic">
-        <p class="graph-quality__section-title">
-          <t-icon name="robot" size="14px" class="graph-quality__semantic-icon" />
-          {{ t('knowledgeEditor.graphQuality.semanticTitle') }}
-          <t-tag size="small" :theme="semanticBlock.llmAvailable ? 'success' : 'warning'" variant="light">
-            {{ semanticBlock.llmAvailable ? t('knowledgeEditor.graphQuality.semanticModelOn') : t('knowledgeEditor.graphQuality.semanticModelOff') }}
-          </t-tag>
-          <t-tag v-if="semanticBlock.promptVersion" size="small" variant="light">
-            {{ t('knowledgeEditor.graphQuality.semanticPrompt') }} {{ semanticBlock.promptVersion }}
-          </t-tag>
-          <span class="graph-quality__section-aside">{{ t('knowledgeEditor.graphQuality.semanticHitTotal', { n: semanticHitTotal }) }}</span>
-        </p>
-        <div v-if="semanticBlock.rules?.length" class="graph-quality__semantic-rules">
-          <div v-for="(r, i) in semanticBlock.rules" :key="'sr-' + i"
-            class="graph-quality__semantic-rule" :class="{ 'is-failed': r.status === 'failed' }">
-            <span class="graph-quality__semantic-name">{{ semanticRuleTitle(r) }}</span>
-            <span v-if="r.error" class="graph-quality__semantic-error">{{ r.error }}</span>
-            <t-tag size="small" :theme="semanticStatusTheme(r.status)" variant="light">{{ semanticStatusLabel(r.status) }}</t-tag>
-            <span class="graph-quality__semantic-count">{{ r.count ?? 0 }}</span>
-          </div>
-        </div>
-        <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.semanticNoRules') }}</p>
-      </div>
-      <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.semanticNoRules') }}</p>
+    <!-- 评分明细（规则评分视图） -->
+    <template v-if="activeView === 'score'">
       <div v-if="report?.score" class="graph-quality__score-card">
         <div class="graph-quality__score-main">
           <div class="graph-quality__score-ring" :class="gradeClass" :style="scoreRingStyle">
@@ -224,8 +207,10 @@
           </div>
         </div>
       </div>
+    </template>
 
-      <!-- 门禁详情 -->
+    <!-- 门禁结论（发布检查视图） -->
+    <template v-if="activeView === 'gate'">
       <div v-if="gate" class="graph-quality__gate-card" :class="{ 'is-blocked': !gate.passed }">
         <div class="graph-quality__gate-head">
           <t-icon :name="gate.passed ? 'check-circle' : 'error-circle'" size="18px" />
@@ -238,7 +223,32 @@
           <li v-for="(w, i) in gate.warnings" :key="'w' + i" class="is-warning"><t-icon name="error-circle" size="14px" /><span>{{ w.title || w.message || w.ruleId || w.id }}</span></li>
         </ul>
       </div>
+      <p class="graph-quality__next">{{ t('knowledgeEditor.graphQuality.gateExplain') }}</p>
+    </template>
 
+    <!-- 发现问题之后的路径 -->
+    <p v-if="activeView === 'audit'" class="graph-quality__next">{{ t('knowledgeEditor.graphQuality.nextSteps') }}</p>
+
+    <!-- 名词解释：默认收起，不占首屏 -->
+    <div class="graph-quality__fold">
+      <button type="button" class="graph-quality__fold-head" @click="showGlossary = !showGlossary">
+        <t-icon :name="showGlossary ? 'chevron-up' : 'chevron-down'" size="14px" />
+        {{ t('knowledgeEditor.graphQuality.glossaryTitle') }}
+      </button>
+      <div v-if="showGlossary" class="graph-quality__fold-body">
+        <p class="graph-quality__glossary-body">{{ t('knowledgeEditor.graphQuality.glossaryBody') }}</p>
+      </div>
+    </div>
+
+    <!-- 更多设置与诊断：默认折叠，展开后仍是两个二级折叠，不出现半截堆料区 -->
+    <div v-if="showAdvanced" class="graph-quality__advanced">
+      <p class="graph-quality__advanced-tip">{{ t('knowledgeEditor.graphQuality.advancedTip') }}</p>
+      <div class="graph-quality__fold">
+        <button type="button" class="graph-quality__fold-head" @click="fold.tools = !fold.tools">
+          <t-icon :name="fold.tools ? 'chevron-up' : 'chevron-down'" size="14px" />
+          {{ t('knowledgeEditor.graphQuality.foldTools') }}
+        </button>
+        <div v-if="fold.tools" class="graph-quality__fold-body">
       <!-- AI 增强提议 -->
       <div class="graph-quality__enhance">
         <div class="graph-quality__enhance-bar">
@@ -286,7 +296,6 @@
           <p v-if="applyReport" class="graph-quality__apply-report">{{ t('knowledgeEditor.graphQuality.applyReport', { applied: applyReport.applied, failed: applyReport.failed, skipped: applyReport.skipped }) }}</p>
         </template>
       </div>
-
       <!-- 整图修复通道 -->
       <div class="graph-quality__passes">
         <div class="graph-quality__passes-bar">
@@ -346,7 +355,6 @@
           </ul>
         </div>
       </div>
-
       <!-- 豁免清单 -->
       <div v-if="ignoreEntries.length" class="graph-quality__ignores">
         <p class="graph-quality__section-title">{{ t('knowledgeEditor.graphQuality.ignoreListTitle') }} <t-tag size="small" variant="light">{{ ignoreEntries.length }}</t-tag></p>
@@ -356,6 +364,42 @@
           </template>
         </t-table>
       </div>
+        </div>
+      </div>
+      <div class="graph-quality__fold">
+        <button type="button" class="graph-quality__fold-head" @click="fold.diag = !fold.diag">
+          <t-icon :name="fold.diag ? 'chevron-up' : 'chevron-down'" size="14px" />
+          {{ t('knowledgeEditor.graphQuality.foldDiag') }}
+        </button>
+        <div v-if="fold.diag" class="graph-quality__fold-body">
+          <div v-if="deepAuditSummaryText" class="graph-quality__hint">{{ deepAuditSummaryText }}</div>
+      <!-- 大模型语义检查执行状态：区分「查过且干净」与「根本没跑」 -->
+      <div v-if="semanticBlock" class="graph-quality__semantic">
+        <p class="graph-quality__section-title">
+          <t-icon name="robot" size="14px" class="graph-quality__semantic-icon" />
+          {{ t('knowledgeEditor.graphQuality.semanticTitle') }}
+          <t-tag size="small" :theme="semanticBlock.llmAvailable ? 'success' : 'warning'" variant="light">
+            {{ semanticBlock.llmAvailable ? t('knowledgeEditor.graphQuality.semanticModelOn') : t('knowledgeEditor.graphQuality.semanticModelOff') }}
+          </t-tag>
+          <t-tag v-if="semanticBlock.promptVersion" size="small" variant="light">
+            {{ t('knowledgeEditor.graphQuality.semanticPrompt') }} {{ semanticBlock.promptVersion }}
+          </t-tag>
+          <span class="graph-quality__section-aside">{{ t('knowledgeEditor.graphQuality.semanticHitTotal', { n: semanticHitTotal }) }}</span>
+        </p>
+        <div v-if="semanticBlock.rules?.length" class="graph-quality__semantic-rules">
+          <div v-for="(r, i) in semanticBlock.rules" :key="'sr-' + i"
+            class="graph-quality__semantic-rule" :class="{ 'is-failed': r.status === 'failed' }">
+            <span class="graph-quality__semantic-name">{{ semanticRuleTitle(r) }}</span>
+            <span v-if="r.error" class="graph-quality__semantic-error">{{ r.error }}</span>
+            <t-tag size="small" :theme="semanticStatusTheme(r.status)" variant="light">{{ semanticStatusLabel(r.status) }}</t-tag>
+            <span class="graph-quality__semantic-count">{{ r.count ?? 0 }}</span>
+          </div>
+        </div>
+        <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.semanticNoRules') }}</p>
+      </div>
+      <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.semanticNoRules') }}</p>
+        </div>
+      </div>
     </div>
 
     <!-- 错误占位 -->
@@ -364,7 +408,6 @@
       <span>{{ error }}</span>
       <t-button size="small" variant="text" @click="runScan">{{ t('knowledgeEditor.graphQuality.retry') }}</t-button>
     </div>
-
     <!-- 忽略原因弹窗 -->
     <t-dialog v-model:visible="ignoreDialogVisible" :header="t('knowledgeEditor.graphQuality.ignoreDialogTitle')" width="420px"
       :confirm-btn="{ content: t('knowledgeEditor.graphQuality.ignoreConfirm'), loading: ignoreSubmitting }" @confirm="confirmIgnore">
@@ -373,7 +416,6 @@
     </t-dialog>
   </div>
 </template>
-
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -633,6 +675,7 @@ const runScan = async () => {
     );
     if (res?.data) {
       report.value = res.data;
+      lastScanAt.value = nowLabel();
       MessagePlugin.success(t('knowledgeEditor.graphQuality.scanDone'));
     } else {
       throw new Error('invalid scan report payload');
@@ -656,6 +699,7 @@ const runGateCheck = async () => {
     );
     if (res?.data) {
       gate.value = res.data;
+      lastGateAt.value = nowLabel();
       MessagePlugin.info(res.data.passed
         ? t('knowledgeEditor.graphQuality.gatePassed')
         : t('knowledgeEditor.graphQuality.gateBlocked'));
@@ -919,6 +963,7 @@ const startDeepAudit = async () => {
     deepAuditing.value = false;
     deepAuditStep.value = '';
     deepAuditAbort = null;
+    if (!deepAuditFailed.value) lastAuditAt.value = nowLabel();
   }
 };
 
@@ -1008,10 +1053,12 @@ const allIssues = computed<IssueRow[]>(() => [
     nodeId: d.nodeId,
   })),
 ]);
-const displayIssues = computed<IssueRow[]>(() =>
-  auditSourceFilter.value === 'all'
-    ? allIssues.value
-    : allIssues.value.filter(i => i.source === auditSourceFilter.value));
+const displayIssues = computed<IssueRow[]>(() => {
+  const base = activeView.value === 'score' ? scoreIssues.value : auditIssues.value;
+  return auditSourceFilter.value === 'all'
+    ? base
+    : base.filter(i => i.source === auditSourceFilter.value);
+});
 const issueColumns = computed(() => [
   { colKey: 'title', title: t('knowledgeEditor.graphQuality.colProblem'), ellipsis: true },
   { colKey: 'detail', title: t('knowledgeEditor.graphQuality.colDetail'), ellipsis: true },
@@ -1020,46 +1067,106 @@ const issueColumns = computed(() => [
   { colKey: 'operator', title: t('knowledgeEditor.graphQuality.colAction'), width: 130 },
 ]);
 const statusHeadline = computed(() => {
+  if (activeView.value === 'score') {
+    if (scanning.value) return t('knowledgeEditor.graphQuality.statusScanRunning');
+    if (!report.value) return t('knowledgeEditor.graphQuality.statusScoreIdle');
+    return t('knowledgeEditor.graphQuality.statusScoreDone', {
+      score: report.value.score?.overall ?? '—', grade: report.value.score?.grade || '—',
+    });
+  }
+  if (activeView.value === 'gate') {
+    if (gateLoading.value) return t('knowledgeEditor.graphQuality.statusGateRunning');
+    if (!gate.value) return t('knowledgeEditor.graphQuality.statusGateIdle');
+    return gate.value.passed
+      ? t('knowledgeEditor.graphQuality.statusGateOk')
+      : t('knowledgeEditor.graphQuality.statusGateBlocked', { n: gate.value.blockers?.length ?? 0 });
+  }
   if (deepAuditing.value) return t('knowledgeEditor.graphQuality.statusAiRunning');
-  if (!report.value && !deepAuditStarted.value && !gate.value) return t('knowledgeEditor.graphQuality.statusIdle');
-  const n = allIssues.value.length;
-  // 降级 / 失败不能沿用「没发现问题」的结论，否则状态条与告警自相矛盾
   if (deepAuditFailed.value) return t('knowledgeEditor.graphQuality.statusAuditFailed');
+  if (!deepAuditStarted.value) return t('knowledgeEditor.graphQuality.statusAuditIdle');
+  const n = auditIssues.value.length;
   if (deepAuditWarnings.value.length) {
     return n > 0
       ? t('knowledgeEditor.graphQuality.statusAiDegradedFound', { n })
       : t('knowledgeEditor.graphQuality.statusAiDegraded');
   }
-  if (gate.value && !gate.value.passed) return t('knowledgeEditor.graphQuality.statusGateBlocked', { n: gate.value.blockers?.length ?? 0 });
-  if (deepAuditStarted.value && !deepAuditing.value && !deepAuditFailed.value) {
-    if (n > 0) return t('knowledgeEditor.graphQuality.statusAiDone', {
-      n,
-      rule: allIssues.value.filter(i => i.source === 'deterministic').length,
-      ai: allIssues.value.filter(i => i.source === 'semantic').length,
-    });
-    return t('knowledgeEditor.graphQuality.statusAiClean');
-  }
-  if (gate.value?.passed) return t('knowledgeEditor.graphQuality.statusGateOk');
-  if (n > 0) return t('knowledgeEditor.graphQuality.statusRuleFound', { n });
-  return t('knowledgeEditor.graphQuality.statusRuleClean');
+  if (n > 0) return t('knowledgeEditor.graphQuality.statusAiDone', {
+    n,
+    rule: auditIssues.value.filter(i => i.source === 'deterministic').length,
+    ai: auditIssues.value.filter(i => i.source === 'semantic').length,
+  });
+  return t('knowledgeEditor.graphQuality.statusAiClean');
 });
 const statusSubline = computed(() => {
-  if (!report.value && !deepAuditStarted.value) return t('knowledgeEditor.graphQuality.statusIdleSub');
+  if (activeView.value === 'score') {
+    if (!report.value) return t('knowledgeEditor.graphQuality.statusScoreIdleSub');
+    if (hasSkippedDims.value) return t('knowledgeEditor.graphQuality.statusNeedAi', { n: skippedDims.value.length, names: skippedDimNames.value });
+    return t('knowledgeEditor.graphQuality.scoreScopeNote');
+  }
+  if (activeView.value === 'gate') {
+    return gate.value ? t('knowledgeEditor.graphQuality.gateScopeNote') : t('knowledgeEditor.graphQuality.statusGateIdleSub');
+  }
   if (deepAuditFailed.value) return t('knowledgeEditor.graphQuality.statusAuditFailedSub');
   if (deepAuditWarnings.value.length) return t('knowledgeEditor.graphQuality.statusAiDegradedSub');
-  if (hasSkippedDims.value) return t('knowledgeEditor.graphQuality.statusNeedAi', { n: skippedDims.value.length, names: skippedDimNames.value });
-  return '';
+  return t('knowledgeEditor.graphQuality.auditScopeSub');
 });
 const statusTone = computed(() => {
-  if (deepAuditFailed.value || (gate.value && !gate.value.passed)) return 'is-error';
-  if (deepAuditWarnings.value.length) return 'is-warn';
-  if (allIssues.value.some(i => i.severity === 'error') || hasSkippedDims.value) return 'is-warn';
-  if (allIssues.value.length > 0) return 'is-warn';
-  return 'is-ok';
+  if (activeView.value === 'score') return hasSkippedDims.value ? 'is-warn' : 'is-ok';
+  if (activeView.value === 'gate') return gate.value && !gate.value.passed ? 'is-error' : 'is-ok';
+  if (deepAuditFailed.value || deepAuditWarnings.value.length) return 'is-error';
+  if (auditIssues.value.some(i => i.severity === 'error')) return 'is-error';
+  return auditIssues.value.length > 0 ? 'is-warn' : 'is-ok';
 });
 const statusIcon = computed(() => statusTone.value === 'is-error' ? 'error-circle'
   : statusTone.value === 'is-warn' ? 'error-circle'
   : deepAuditing.value ? 'time' : 'check-circle');
+
+/* ---------- v31：三种检查各占一个视图，结果不再互相覆盖 ---------- */
+type QualityView = 'score' | 'audit' | 'gate';
+const activeView = ref<QualityView>('score');
+const showGlossary = ref(false);
+const fold = ref({ tools: false, diag: false });
+const lastScanAt = ref('');
+const lastAuditAt = ref('');
+const lastGateAt = ref('');
+const nowLabel = () => new Date().toLocaleTimeString();
+const auditIssues = computed<IssueRow[]>(() => allIssues.value.filter(i => i.key.startsWith('ai-')));
+const scoreIssues = computed<IssueRow[]>(() => allIssues.value.filter(i => i.key.startsWith('scan-')));
+const viewDesc = computed(() => ({
+  score: t('knowledgeEditor.graphQuality.viewDescScore'),
+  audit: t('knowledgeEditor.graphQuality.viewDescAudit'),
+  gate: t('knowledgeEditor.graphQuality.viewDescGate'),
+}[activeView.value]));
+const actionMeta = computed(() => {
+  const at = activeView.value === 'score' ? lastScanAt.value
+    : activeView.value === 'audit' ? lastAuditAt.value : lastGateAt.value;
+  return (at ? t('knowledgeEditor.graphQuality.lastRunAt', { time: at }) : t('knowledgeEditor.graphQuality.notRunYet'))
+    + ' · ' + t('knowledgeEditor.graphQuality.readOnlyNote');
+});
+const resultMeta = computed(() => {
+  if (activeView.value === 'score') return t('knowledgeEditor.graphQuality.resultMetaScore', {
+    from: t('knowledgeEditor.graphQuality.resultFromScore'), time: lastScanAt.value || '—',
+  });
+  return t('knowledgeEditor.graphQuality.resultMeta', {
+    from: t('knowledgeEditor.graphQuality.resultFromAudit'), time: lastAuditAt.value || '—', scope: auditScopeLabel.value,
+  });
+});
+const auditScopeLabel = computed(() => auditScope.value
+  ? (auditScopeOptions.value.find(o => o.value === auditScope.value)?.label || auditScope.value)
+  : t('knowledgeEditor.graphQuality.scopeAll'));
+const emptyIcon = computed(() => activeView.value === 'score'
+  ? (report.value ? 'check-circle' : 'chart-bar')
+  : (deepAuditStarted.value ? 'check-circle' : 'robot'));
+const emptyTitle = computed(() => {
+  if (activeView.value === 'audit' && !deepAuditStarted.value) return t('knowledgeEditor.graphQuality.emptyAuditNotRunTitle');
+  if (activeView.value === 'score' && !report.value) return t('knowledgeEditor.graphQuality.emptyScoreNotRunTitle');
+  return t('knowledgeEditor.graphQuality.noFindings');
+});
+const emptyDesc = computed(() => {
+  if (activeView.value === 'audit' && !deepAuditStarted.value) return t('knowledgeEditor.graphQuality.emptyAuditNotRunDesc');
+  if (activeView.value === 'score' && !report.value) return t('knowledgeEditor.graphQuality.emptyScoreNotRunDesc');
+  return t('knowledgeEditor.graphQuality.emptyCleanDesc');
+});
 
 const fillGapsLoading = ref(false);
 const resolveLoading = ref(false);
@@ -1462,6 +1569,90 @@ loadIgnores();
 </script>
 
 <style lang="less" scoped>
+
+/* ---------- v31：视图切换 / 动作条 / 折叠 / 名词解释 ---------- */
+.graph-quality__views {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  flex-wrap: wrap;
+  padding-bottom: var(--app-space-1);
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+.graph-quality__view-desc {
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  line-height: 1.6;
+}
+.graph-quality__action {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  flex-wrap: wrap;
+}
+.graph-quality__action-meta {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__result-meta,
+.graph-quality__next {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  line-height: 1.6;
+}
+.graph-quality__next {
+  margin: 0;
+  padding: var(--app-space-2) var(--app-space-3);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-secondarycontainer);
+}
+.graph-quality__fold {
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+}
+.graph-quality__fold-head {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  width: 100%;
+  padding: var(--app-space-2) var(--app-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.graph-quality__fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+  padding: var(--app-space-3);
+  border-top: 1px solid var(--td-component-stroke);
+}
+.graph-quality__glossary-body {
+  margin: 0;
+  white-space: pre-line;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  line-height: 1.8;
+}
+/* 指标名等 10px 灰字提到辅助正文可读档 */
+.graph-quality__metric-label,
+.graph-quality__dim-weight,
+.graph-quality__dim-issues,
+.graph-quality__layer-reason,
+.graph-quality__score-meta,
+.graph-quality__status-caption,
+.graph-quality__section-aside {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+}
+
 /* ============================================================
  * 图谱质检面板样式
  * 设计口径（与 GraphEvolutionTab / AiReviewCard 同一套房屋样式）：
