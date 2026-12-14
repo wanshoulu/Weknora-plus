@@ -1075,6 +1075,26 @@ func (r *gbEvolveRun) muStopRequested() bool {
 	return r.stopRequested
 }
 
+// gbJSONString decodes a JSON string value verbatim, returning "" for any
+// non-string JSON (object, number, null) or an absent field. The sidecar sends
+// the same `stopExplain` key with two shapes -- a STRING in the terminated
+// frame and an OBJECT (the whole STOP_EXPLAIN map) in the capabilities frame.
+// A single `StopExplain string` field made json.Unmarshal reject the
+// capabilities frame wholesale: it was dropped, logged as unparseable, and
+// never reached its EventsSeen++. json.RawMessage accepts both shapes; this
+// helper recovers the string the terminated case needs and stays silent on the
+// object form.
+func gbJSONString(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return ""
+	}
+	return s
+}
+
 // gbApplyEvolveFrame folds one SSE data payload into the run record.
 //
 // Storage policy: the sidecar's own `terminated` frame is kept VERBATIM as the
@@ -1101,7 +1121,7 @@ func gbApplyEvolveFrame(
 		Message     string          `json:"message"`
 		Status      string          `json:"status"`
 		StopReason  string          `json:"stopReason"`
-		StopExplain string          `json:"stopExplain"`
+		StopExplain json.RawMessage `json:"stopExplain"`
 		Run         json.RawMessage `json:"run"`
 	}
 	if err := json.Unmarshal([]byte(data), &frame); err != nil {
@@ -1166,7 +1186,12 @@ func gbApplyEvolveFrame(
 	case "terminated":
 		run.Evidence = raw
 		run.StopRea = frame.StopReason
-		run.StopExpl = frame.StopExplain
+		// `stopExplain` is a STRING in the terminated frame (explainStop) but an
+		// OBJECT in the capabilities frame (the STOP_EXPLAIN map). The field is
+		// json.RawMessage so both shapes parse; gbJSONString recovers the string
+		// here and yields "" for the object, which this case never receives.
+		stopExplStr := gbJSONString(frame.StopExplain)
+		run.StopExpl = stopExplStr
 		if len(frame.Run) > 0 {
 			// Keep the sidecar's run id if `accepted` never arrived (a run can
 			// fail before it, e.g. baseline_invalid).
@@ -1191,10 +1216,10 @@ func gbApplyEvolveFrame(
 			run.Message = "运行完成"
 		case "stopped":
 			run.Status = "stopped"
-			run.Message = "运行已停止：" + firstNonEmpty(frame.StopExplain, frame.StopReason)
+			run.Message = "运行已停止：" + firstNonEmpty(stopExplStr, frame.StopReason)
 		case "error":
 			run.Status = "failed"
-			run.Message = "运行以错误结束：" + firstNonEmpty(frame.StopExplain, frame.StopReason)
+			run.Message = "运行以错误结束：" + firstNonEmpty(stopExplStr, frame.StopReason)
 		default:
 			run.Status = "done"
 			run.Message = "运行结束（上游状态 " + firstNonEmpty(frame.Status, "unknown") + "）"

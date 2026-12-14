@@ -77,7 +77,7 @@ func TestGbApplyEvolveFrameFoldsEveryKnownEventType(t *testing.T) {
 		typeName string
 		payload  string
 	}{
-		{"capabilities", `{"type":"capabilities","knobs":{"topK":{"min":1,"max":10}}}`},
+		{"capabilities", `{"type":"capabilities","knobs":{"topK":{"min":1,"max":10}},"stopExplain":{"goal_reached":"已达到目标精度，停止消耗预算。","max_generations":"达到代数上限。"}}`},
 		{"accepted", `{"type":"accepted","runId":"evo-abc123","mode":"engine","split":{"train":9,"heldout":4}}`},
 		{"baseline", `{"type":"baseline","strictPct":33.33,"goalProgress":{"met":false}}`},
 		{"generation", `{"type":"generation","gen":1,"stage":"engine_knobs","proposed":4}`},
@@ -122,6 +122,42 @@ func TestGbApplyEvolveFrameFoldsEveryKnownEventType(t *testing.T) {
 	require.Empty(t, run.Evidence, "evidence is only the terminated frame")
 	require.Empty(t, run.Issues, "known event types must not be filed as issues")
 	require.Nil(t, run.EndedAt, "only terminated may end a run")
+}
+
+// The sidecar sends `stopExplain` with TWO shapes: an OBJECT in the capabilities
+// frame (the whole STOP_EXPLAIN map, evolve-http.js:61) and a STRING in the
+// terminated frame (explainStop(), :285). A single `StopExplain string` field
+// made the capabilities frame fail json.Unmarshal and get dropped wholesale --
+// logged "cannot unmarshal object into Go struct field .stopExplain of type
+// string" on every run, and the frame never reached its EventsSeen++. This is
+// the regression guard: the object-shaped capabilities frame must be folded
+// (counted, stored as nothing) and the string-shaped terminated frame must still
+// keep its wording verbatim.
+func TestGbApplyEvolveFrameAcceptsObjectShapedStopExplain(t *testing.T) {
+	run := newTestEvolveRun()
+
+	// capabilities frame exactly as the sidecar emits it: stopExplain is the
+	// STOP_EXPLAIN map (an object), not a string.
+	caps := `{"type":"capabilities","knobs":{"topK":{"min":1,"max":10}},"stopExplain":{"goal_reached":"已达到目标精度，停止消耗预算。","max_generations":"达到代数上限。","user_stop":"用户请求停止。"}}`
+	applyFrame(t, run, caps)
+
+	run.mu.Lock()
+	require.Equal(t, 1, run.EventsSeen, "object-shaped capabilities frame must be folded, not dropped")
+	require.Equal(t, "capabilities", run.LastEventType)
+	require.Empty(t, run.Evidence, "capabilities stores nothing")
+	require.Nil(t, run.EndedAt, "capabilities must not end the run")
+	run.mu.Unlock()
+
+	// terminated frame: stopExplain is a string and must survive verbatim.
+	term := `{"type":"terminated","status":"stopped","stopReason":"user_stop","stopExplain":"用户请求停止。","adoption":null,"run":{"id":"evo-stopex"}}`
+	applyFrame(t, run, term)
+
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	require.Equal(t, 2, run.EventsSeen)
+	require.Equal(t, "用户请求停止。", run.StopExpl, "string-shaped stopExplain stored verbatim")
+	require.Equal(t, "stopped", run.Status)
+	require.Equal(t, "user_stop", run.StopRea)
 }
 
 // The whole point of storing frames unparsed: the poller must be able to hand
