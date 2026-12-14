@@ -39,6 +39,12 @@ const { localEmbedTexts } = require('./lib/local-embed');
 const { toIntentDocument } = require('./lib/v41-bridge');
 const { resolveGraphProfile } = require('./lib/graph-profile');
 const EVOLVE = require('./tools/evolve-http.js');
+// The disconnect tracker lives in its own module so the HTTP-layer wiring is covered
+// by a real-socket test. Inlined, it is untestable by construction -- which is exactly
+// how the req.on('close') P0 shipped: every test injected an isClosed() mock, so the
+// suite proved the loop honours shouldStop and never proved server.js could produce a
+// truthful one.
+const { trackClientDisconnect } = require('./lib/stream-lifecycle.js');
 
 const PORT = Number(process.env.PORT || 18091);
 
@@ -110,15 +116,19 @@ const server = http.createServer(async (req, res) => {
       console.error(`[intent-engine] EVOLVE   mode=${body.mode} allowPaidModel=${body.allowPaidModel === true}`);
 
       sendSSEHeaders(res);
-      let closed = false;
-      req.on('close', () => { closed = true; });
+      // P0: arm on `res`, not `req`. readBody() above already consumed the request, and on
+      // node 20 a fully-read IncomingMessage does not emit 'close' when the peer goes away,
+      // so the loop never saw evolve-stop and ran to max_generations instead. Measured on
+      // this runtime, not assumed: the host's node 24 does fire req 'close', which is why
+      // the bug survived development.
+      const isClosed = trackClientDisconnect(req, res);
       const out = await EVOLVE.runEvolveStream(body, {
-        write: (frame) => { if (!closed) res.write(frame); },
+        write: (frame) => { if (!isClosed()) res.write(frame); },
         // Client disconnect is the stop signal: the loop polls this before every vote, so
         // a closed tab stops burning engine calls instead of running to completion for
         // nobody. The run still terminates cleanly with stopReason 'user_stop'.
-        isClosed: () => closed,
-        end: () => { if (!closed) res.end(); },
+        isClosed,
+        end: () => { if (!isClosed()) res.end(); },
       });
       if (!out.ok) {
         // HEADERS ARE ALREADY SENT at this point (createScorer can still refuse after the
@@ -126,14 +136,14 @@ const server = http.createServer(async (req, res) => {
         // HTTP status cannot follow, so the failure rides the same channel as the
         // successes and the consumer checks the frame rather than the status code -- the
         // same shape /trial/stream already uses for its post-header failures.
-        if (!closed) {
+        if (!isClosed()) {
           res.write(`event: error\ndata: ${JSON.stringify({ type: 'error', code: out.code || 'EVOLVE_FAILED', message: out.message })}\n\n`);
           res.end();
         }
         console.error(`[intent-engine] EVOLVE   refused after stream opened: ${out.code}`);
         return;
       }
-      if (!closed) res.end();
+      if (!isClosed()) res.end();
       console.error(`[intent-engine] EVOLVE   done runId=${out.runId} status=${out.runStatus} stop=${out.stopReason}`);
       return;
     }
@@ -185,10 +195,10 @@ const server = http.createServer(async (req, res) => {
         'Connection': 'keep-alive',
       });
       if (typeof res.socket?.setNoDelay === 'function') res.socket.setNoDelay(true);
-      let closed = false;
-      req.on('close', () => { closed = true; });
+      // Same P0 as /evolve: req-side 'close' does not fire on node 20 after the body is read.
+      const isClosed = trackClientDisconnect(req, res);
       const emitLine = (obj) => {
-        if (closed) return;
+        if (isClosed()) return;
         res.write(JSON.stringify(obj) + '\n');
       };
       try {
@@ -204,7 +214,7 @@ const server = http.createServer(async (req, res) => {
         // `success` rather than the HTTP status.
         emitLine({ type: 'result', success: false, error: 'INTERNAL', message: String(error && error.message || error) });
       }
-      if (!closed) res.end();
+      if (!isClosed()) res.end();
       return;
     }
     return send(res, 404, { error: 'NOT_FOUND' });

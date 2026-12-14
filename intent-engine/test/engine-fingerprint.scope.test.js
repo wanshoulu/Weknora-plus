@@ -63,12 +63,26 @@ test('the declared scope is EXACTLY the require-closure of the request path', ()
   const closure = requireClosure('server.js');
   const engine = [...FP.DEPENDENCIES, FP.ROUTE_FILE].sort();
   const orchestration = [...FP.ORCHESTRATION_EXCLUDED].sort();
-  assert.deepEqual(closure, [...engine, ...orchestration].sort(),
-    'scope drift: server.js closure != DEPENDENCIES + ROUTE_FILE + ORCHESTRATION_EXCLUDED. '
-    + `closure=${JSON.stringify(closure)} engine=${JSON.stringify(engine)} orchestration=${JSON.stringify(orchestration)}`);
-  // The two layers must stay disjoint, or a file would be both hashed and excluded.
+  // Third layer since #224: the transport helper server.js requires for the stop signal.
+  const transport = [...FP.TRANSPORT_EXCLUDED].sort();
+  assert.deepEqual(closure, [...engine, ...orchestration, ...transport].sort(),
+    'scope drift: server.js closure != DEPENDENCIES + ROUTE_FILE + ORCHESTRATION_EXCLUDED '
+    + `+ TRANSPORT_EXCLUDED. closure=${JSON.stringify(closure)} engine=${JSON.stringify(engine)} `
+    + `orchestration=${JSON.stringify(orchestration)} transport=${JSON.stringify(transport)}`);
+  // The three layers must stay mutually disjoint, or a file would be both hashed and
+  // excluded -- which would make engineSha claim to cover something it does not.
   assert.deepEqual(engine.filter((f) => orchestration.includes(f)), [],
     'a file is in BOTH the engine scope and the orchestration exclusion');
+  assert.deepEqual(engine.filter((f) => transport.includes(f)), [],
+    'a file is in BOTH the engine scope and the transport exclusion');
+  assert.deepEqual(orchestration.filter((f) => transport.includes(f)), [],
+    'a file is in BOTH the orchestration and the transport exclusion');
+  // The decision is pinned, so it can neither be silently promoted into the hash nor
+  // silently dropped from the record. Non-vacuity: the layer must contain the real file.
+  assert.ok(transport.includes('lib/stream-lifecycle.js'),
+    'lib/stream-lifecycle.js left TRANSPORT_EXCLUDED -- redo the in/out decision deliberately');
+  assert.ok(!FP.DEPENDENCIES.includes('lib/stream-lifecycle.js'),
+    'lib/stream-lifecycle.js was promoted into engineSha: it cannot change a score');
   // The route file is reached but must be projection-only, never hashed whole.
   assert.ok(closure.includes(FP.ROUTE_FILE));
   assert.ok(!FP.DEPENDENCIES.includes(FP.ROUTE_FILE));
@@ -89,7 +103,8 @@ test('every process.env read by an in-scope file is explicitly classified', () =
   // tools/evolution-scorer.js and LOCAL_EMBED_HOST/QWEN_KEY in engine-fingerprint.js --
   // all already classified, because the scorer deliberately mirrors the engine's embed
   // configuration rather than inventing its own.
-  const inScope = [...FP.DEPENDENCIES, FP.ROUTE_FILE, ...FP.ORCHESTRATION_EXCLUDED];
+  const inScope = [...FP.DEPENDENCIES, FP.ROUTE_FILE, ...FP.ORCHESTRATION_EXCLUDED,
+    ...FP.TRANSPORT_EXCLUDED];
   const reads = new Set();
   for (const f of inScope) {
     // A backtick before process.env means it is inside a doc comment (e.g. the literal
@@ -115,8 +130,9 @@ test('every process.env read by an in-scope file is explicitly classified', () =
   assert.ok(orchReads.has('LOCAL_EMBED_TOKEN'),
     'tools/evolution-scorer.js no longer reads LOCAL_EMBED_TOKEN -- the orchestration arm of '
     + 'this audit is vacuous (or the scorer stopped mirroring the engine embed config)');
-  assert.ok(inScope.length === FP.DEPENDENCIES.length + 1 + FP.ORCHESTRATION_EXCLUDED.length,
-    `inScope covers ${inScope.length} files, expected engine + route + orchestration`);
+  assert.ok(inScope.length === FP.DEPENDENCIES.length + 1 + FP.ORCHESTRATION_EXCLUDED.length
+    + FP.TRANSPORT_EXCLUDED.length,
+    `inScope covers ${inScope.length} files, expected engine + route + orchestration + transport`);
 
   const unclassified = [...reads].filter(
     (k) => !FP.PUBLIC_ENV.includes(k) && !FP.FORBIDDEN_ENV.includes(k) && !EXPLAINED_UNTRACKED.has(k),

@@ -54,6 +54,10 @@
  *   IN   lib/v41-bridge.js          graph shape normalisation
  *   IN   server.js                  parses policy and wires the call
  *
+ *   OUT  lib/stream-lifecycle.js    decides whether the CLIENT is still there,
+ *                                   never what a query returns. Third layer, not
+ *                                   orchestration; see TRANSPORT_EXCLUDED.
+ *
  *   PROJECTION ONLY  lib/api-keys.js
  *        Lines 22-179 are the API_ROUTES registry (scoring-relevant), but 180-205
  *        are getAvailableModels / getMissingKeys / DEFAULT_CHAT_MODEL, none of
@@ -157,6 +161,35 @@ const ORCHESTRATION_EXCLUDED = Object.freeze([
   'tools/evolve-http.js',
   'tools/goal-gate.js',
   'tools/measurement.js',
+]);
+
+/**
+ * The transport layer, deliberately OUTSIDE engineSha (#224 decision, 2026-12-14).
+ *
+ * A third layer, distinct from both above. server.js requires
+ * lib/stream-lifecycle.js so /evolve and /trial/stream can notice the client going
+ * away -- the P0 stop-signal fix. It is in the process's require-closure, so guard A
+ * forces a decision about it, and the decision is OUT.
+ *
+ * Why out, by the question engineSha actually asks ("did the SCORED engine change"):
+ *   engine layer        decides what a query returns
+ *   orchestration layer decides how the loop scores, votes, proposes, derives
+ *   transport layer     decides whether anyone is still listening  <- this file
+ * It cannot alter a single score: the same query, scored before and after, yields the
+ * same verdict. What it changes is whether the loop KEEPS issuing votes after the peer
+ * is gone -- and that outcome is already recorded where it belongs, in the run's
+ * stopReason/runStatus, not in the engine's identity.
+ *
+ * Not folded into ORCHESTRATION_EXCLUDED on purpose: that list is defined as the
+ * evolution layer and guard H proves it still reaches every hashed engine lib. Mixing
+ * an HTTP-transport helper into it would make both the name and that argument untrue.
+ *
+ * engineSha still moves for this fix, because server.js is hashed whole and the fix
+ * edited it -- correctly, since the deployed engine did change. No PROTO_REV bump:
+ * the MEANING of a score is untouched.
+ */
+const TRANSPORT_EXCLUDED = Object.freeze([
+  'lib/stream-lifecycle.js',
 ]);
 
 /**
@@ -710,7 +743,7 @@ function sha(text) {
 const PROTO_REV = 2;
 
 module.exports = {
-  DEPENDENCIES, ROUTE_FILE, ORCHESTRATION_EXCLUDED,
+  DEPENDENCIES, ROUTE_FILE, ORCHESTRATION_EXCLUDED, TRANSPORT_EXCLUDED,
   PUBLIC_ENV, CLOUD_KEYS, ADJUDICATOR_KEYS, SCORING_ROUTES,
   STABLE_STAGE_STATUSES,
   ROUTE_FIELDS, FORBIDDEN_ENV, LOCAL_EMBED_DEFAULTS, COMPARED_AXES, PROTO_REV,
