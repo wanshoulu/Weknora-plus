@@ -60,6 +60,7 @@ import GraphExplorer from './graph/GraphExplorer.vue';
 import GraphVersionsTab from './graph/GraphVersionsTab.vue';
 import EntityGraphTab from './graph/EntityGraphTab.vue';
 import GraphQualityTab from './graph/GraphQualityTab.vue';
+import GraphEvolutionTab from './graph/GraphEvolutionTab.vue';
 
 /* 图谱数据被改写（保存草稿 / 回滚）：刷新仍挂载的一侧；
    另一侧（页签互斥挂载）切回来时由 onMounted 自动重拉 */
@@ -122,7 +123,7 @@ const isWiki = computed(() => !!kbInfo.value?.indexing_strategy?.wiki_enabled);
 const isGraphKB = computed(() => (kbInfo.value?.type || '') === 'graph');
 // native 模式图谱库：LLM 通用自动建图，图谱 tab 渲染原生实体图，无画布/版本
 const isNativeGraphKB = computed(() => isGraphKB.value && kbInfo.value?.graph_build_mode === 'native');
-const validTabs = ['documents', 'wiki', 'graph', 'versions', 'quality', 'gallery'] as const
+const validTabs = ['documents', 'wiki', 'graph', 'versions', 'quality', 'evolve', 'gallery'] as const
 type KbTab = typeof validTabs[number]
 const initTab = validTabs.includes(route.query.tab as any) ? (route.query.tab as KbTab) : 'documents'
 const activeKbTab = ref<KbTab>(initTab);
@@ -159,6 +160,7 @@ const kbViewTabs = computed(() => {
         { key: 'graph', icon: 'link', label: t(`${g}.tabGraph`), tip: t(`${g}.tabGraphTip`) },
         { key: 'versions', icon: 'history', label: t(`${g}.tabVersions`), tip: t(`${g}.tabVersionsTip`) },
         { key: 'quality', icon: 'chart-bar', label: t(`${g}.tabQuality`), tip: t(`${g}.tabQualityTip`) },
+        { key: 'evolve', icon: 'chart-line', label: t(`${g}.tabEvolve`), tip: t(`${g}.tabEvolveTip`) },
       )
     }
     return tabs
@@ -2584,7 +2586,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
       </div>
 
       <!-- 知识图谱库：图谱 / 版本（native 模式实体图无画布与版本） -->
-      <div v-if="isGraphKB && (activeKbTab === 'graph' || activeKbTab === 'versions' || activeKbTab === 'quality')" class="wiki-main-area">
+      <div v-if="isGraphKB && (activeKbTab === 'graph' || activeKbTab === 'versions' || activeKbTab === 'quality' || activeKbTab === 'evolve')" class="wiki-main-area">
         <EntityGraphTab
           v-if="isNativeGraphKB && activeKbTab === 'graph' && kbId"
           :key="'entity-' + kbId"
@@ -2610,6 +2612,12 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           :knowledge-base-id="kbId"
           @locate="onQualityLocate"
           @graph-mutated="onGraphMutated"
+        />
+        <GraphEvolutionTab
+          v-else-if="!isNativeGraphKB && activeKbTab === 'evolve' && kbId"
+          :key="'evolve-' + kbId"
+          :knowledge-base-id="kbId"
+          :can-edit="canEdit"
         />
       </div>
 
