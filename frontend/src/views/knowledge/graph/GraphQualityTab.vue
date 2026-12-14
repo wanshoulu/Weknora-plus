@@ -1,36 +1,46 @@
 <template>
   <div class="graph-quality">
-    <!-- 主操作区：按用户操作顺序排列，不铺说明书 -->
-    <div class="graph-quality__bar">
-      <t-button theme="primary" size="small" :loading="scanning" :disabled="!canEdit || !kbId" @click="runScan">
-        <template #icon><t-icon name="chart-bar" /></template>
-        {{ t('knowledgeEditor.graphQuality.runScan') }}
-      </t-button>
-      <t-button theme="default" size="small" :loading="deepAuditing" :disabled="!canEdit || !kbId" @click="startDeepAudit">
-        <template #icon><t-icon name="robot" /></template>
-        {{ t('knowledgeEditor.graphQuality.deepAudit') }}
-      </t-button>
-      <t-button theme="default" size="small" :loading="gateLoading" :disabled="!canEdit || !kbId" @click="runGateCheck">
-        <template #icon><t-icon name="secured" /></template>
-        {{ t('knowledgeEditor.graphQuality.gateCheck') }}
-      </t-button>
-      <t-tag v-if="!canEdit" size="small" variant="light">{{ t('knowledgeEditor.graphQuality.readOnly') }}</t-tag>
-      <span class="graph-quality__bar-spacer" />
-      <t-button variant="text" size="small" @click="showAdvanced = !showAdvanced">
-        {{ showAdvanced ? t('knowledgeEditor.graphQuality.advancedHide') : t('knowledgeEditor.graphQuality.advancedShow') }}
-      </t-button>
+    <!-- 面板页头：标题 + 规则集徽标 + 一句话能力说明；右侧主操作组（学 GraphEvolutionTab 房屋样式） -->
+    <div class="graph-quality__head">
+      <div class="graph-quality__head-main">
+        <p class="graph-quality__title">
+          {{ t('knowledgeEditor.graphQuality.panelTitle') }}
+          <span v-if="report?.score?.rulesVersion" class="graph-quality__title-chip">
+            {{ t('knowledgeEditor.graphQuality.rulesVersionLabel', { version: report.score.rulesVersion }) }}
+          </span>
+        </p>
+        <p class="graph-quality__subtitle">{{ t('knowledgeEditor.graphQuality.panelDesc') }}</p>
+      </div>
+      <div class="graph-quality__head-actions">
+        <t-button theme="primary" size="small" :loading="scanning" :disabled="!canEdit || !kbId" @click="runScan">
+          <template #icon><t-icon name="chart-bar" /></template>
+          {{ t('knowledgeEditor.graphQuality.runScan') }}
+        </t-button>
+        <t-button theme="default" size="small" :loading="deepAuditing" :disabled="!canEdit || !kbId" @click="startDeepAudit">
+          <template #icon><t-icon name="robot" /></template>
+          {{ t('knowledgeEditor.graphQuality.deepAudit') }}
+        </t-button>
+        <t-button theme="default" size="small" :loading="gateLoading" :disabled="!canEdit || !kbId" @click="runGateCheck">
+          <template #icon><t-icon name="secured" /></template>
+          {{ t('knowledgeEditor.graphQuality.gateCheck') }}
+        </t-button>
+        <t-tag v-if="!canEdit" size="small" variant="light">{{ t('knowledgeEditor.graphQuality.readOnly') }}</t-tag>
+      </div>
     </div>
 
-    <!-- 一句话结论：现在是什么状态、下一步做什么 -->
+    <!-- 一句话结论：左严重度色轨 + 图标淡底，右侧真进度环（conic-gradient）+ 评级 -->
     <div class="graph-quality__status" :class="statusTone">
-      <t-icon :name="statusIcon" size="18px" />
+      <span class="graph-quality__status-icon"><t-icon :name="statusIcon" size="16px" /></span>
       <div class="graph-quality__status-body">
         <p class="graph-quality__status-head">{{ statusHeadline }}</p>
         <p v-if="statusSubline" class="graph-quality__status-sub">{{ statusSubline }}</p>
       </div>
       <div v-if="report?.score" class="graph-quality__status-score">
-        <b :class="gradeClass">{{ report.score.overall ?? '—' }}</b>
-        <span>{{ t('knowledgeEditor.graphQuality.scoreCaption') }}</span>
+        <span class="graph-quality__ring" :class="gradeClass" :style="scoreRingStyle">
+          <b :class="gradeClass">{{ report.score.overall ?? '—' }}</b>
+        </span>
+        <span class="graph-quality__status-grade" :class="gradeClass">{{ report.score.grade || '—' }}</span>
+        <span class="graph-quality__status-caption">{{ t('knowledgeEditor.graphQuality.scoreCaption') }}</span>
       </div>
     </div>
 
@@ -58,11 +68,17 @@
           {{ t('knowledgeEditor.graphQuality.issuesTitle') }}
           <t-tag size="small" variant="light">{{ displayIssues.length }}</t-tag>
         </p>
-        <t-radio-group v-model="auditSourceFilter" size="small">
-          <t-radio-button value="all">{{ t('knowledgeEditor.graphQuality.sourceAll') }}</t-radio-button>
-          <t-radio-button value="deterministic">{{ t('knowledgeEditor.graphQuality.sourceRule') }}</t-radio-button>
-          <t-radio-button value="semantic">{{ t('knowledgeEditor.graphQuality.sourceSemantic') }}</t-radio-button>
-        </t-radio-group>
+        <div class="graph-quality__issues-tools">
+          <t-radio-group v-model="auditSourceFilter" size="small">
+            <t-radio-button value="all">{{ t('knowledgeEditor.graphQuality.sourceAll') }}</t-radio-button>
+            <t-radio-button value="deterministic">{{ t('knowledgeEditor.graphQuality.sourceRule') }}</t-radio-button>
+            <t-radio-button value="semantic">{{ t('knowledgeEditor.graphQuality.sourceSemantic') }}</t-radio-button>
+          </t-radio-group>
+          <t-button variant="text" size="small" class="graph-quality__advanced-toggle" @click="showAdvanced = !showAdvanced">
+            {{ showAdvanced ? t('knowledgeEditor.graphQuality.advancedHide') : t('knowledgeEditor.graphQuality.advancedShow') }}
+            <t-icon :name="showAdvanced ? 'chevron-up' : 'chevron-down'" size="14px" />
+          </t-button>
+        </div>
       </div>
       <t-table
         v-if="displayIssues.length"
@@ -79,7 +95,9 @@
           </t-tag>
         </template>
         <template #severityLabel="{ row }">
-          <span :class="'graph-quality__level is-' + row.severity">{{ row.severityLabel }}</span>
+          <span :class="'graph-quality__level is-' + row.severity">
+            <i class="graph-quality__level-dot" />{{ row.severityLabel }}
+          </span>
         </template>
         <template #operator="{ row }">
           <t-button v-if="row.nodeId" size="small" variant="text" theme="primary" @click="emit('locate', row.nodeId)">
@@ -96,9 +114,17 @@
           </t-button>
         </template>
       </t-table>
-      <p v-else class="graph-quality__empty">
-        {{ !report && !deepAuditStarted ? t('knowledgeEditor.graphQuality.issuesEmpty') : t('knowledgeEditor.graphQuality.noFindings') }}
-      </p>
+      <div v-else class="graph-quality__empty-state">
+        <span class="graph-quality__empty-icon">
+          <t-icon :name="!report && !deepAuditStarted ? 'chart-bar' : 'check-circle'" size="20px" />
+        </span>
+        <p class="graph-quality__empty-title">
+          {{ !report && !deepAuditStarted ? t('knowledgeEditor.graphQuality.emptyNotRunTitle') : t('knowledgeEditor.graphQuality.noFindings') }}
+        </p>
+        <p class="graph-quality__empty-desc">
+          {{ !report && !deepAuditStarted ? t('knowledgeEditor.graphQuality.emptyNotRunDesc') : t('knowledgeEditor.graphQuality.emptyCleanDesc') }}
+        </p>
+      </div>
     </div>
 
     <!-- 高级区：默认折叠，日常质检用不到 -->
@@ -119,6 +145,7 @@
       <!-- 大模型语义检查执行状态：区分「查过且干净」与「根本没跑」 -->
       <div v-if="semanticBlock" class="graph-quality__semantic">
         <p class="graph-quality__section-title">
+          <t-icon name="robot" size="14px" class="graph-quality__semantic-icon" />
           {{ t('knowledgeEditor.graphQuality.semanticTitle') }}
           <t-tag size="small" :theme="semanticBlock.llmAvailable ? 'success' : 'warning'" variant="light">
             {{ semanticBlock.llmAvailable ? t('knowledgeEditor.graphQuality.semanticModelOn') : t('knowledgeEditor.graphQuality.semanticModelOff') }}
@@ -126,14 +153,15 @@
           <t-tag v-if="semanticBlock.promptVersion" size="small" variant="light">
             {{ t('knowledgeEditor.graphQuality.semanticPrompt') }} {{ semanticBlock.promptVersion }}
           </t-tag>
-          <t-tag size="small" variant="light">{{ t('knowledgeEditor.graphQuality.semanticHitTotal', { n: semanticHitTotal }) }}</t-tag>
+          <span class="graph-quality__section-aside">{{ t('knowledgeEditor.graphQuality.semanticHitTotal', { n: semanticHitTotal }) }}</span>
         </p>
         <div v-if="semanticBlock.rules?.length" class="graph-quality__semantic-rules">
-          <div v-for="(r, i) in semanticBlock.rules" :key="'sr-' + i" class="graph-quality__semantic-rule">
+          <div v-for="(r, i) in semanticBlock.rules" :key="'sr-' + i"
+            class="graph-quality__semantic-rule" :class="{ 'is-failed': r.status === 'failed' }">
             <span class="graph-quality__semantic-name">{{ semanticRuleTitle(r) }}</span>
-            <t-tag size="small" :theme="semanticStatusTheme(r.status)" variant="light">{{ semanticStatusLabel(r.status) }}</t-tag>
-            <span class="graph-quality__hint">{{ r.count ?? 0 }}</span>
             <span v-if="r.error" class="graph-quality__semantic-error">{{ r.error }}</span>
+            <t-tag size="small" :theme="semanticStatusTheme(r.status)" variant="light">{{ semanticStatusLabel(r.status) }}</t-tag>
+            <span class="graph-quality__semantic-count">{{ r.count ?? 0 }}</span>
           </div>
         </div>
         <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.semanticNoRules') }}</p>
@@ -141,7 +169,9 @@
       <p v-else class="graph-quality__empty">{{ t('knowledgeEditor.graphQuality.semanticNoRules') }}</p>
       <div v-if="report?.score" class="graph-quality__score-card">
         <div class="graph-quality__score-main">
-          <div class="graph-quality__score-ring" :class="gradeClass">{{ report.score.overall ?? '—' }}</div>
+          <div class="graph-quality__score-ring" :class="gradeClass" :style="scoreRingStyle">
+            <span class="graph-quality__score-ring-inner" :class="gradeClass">{{ report.score.overall ?? '—' }}</span>
+          </div>
           <div class="graph-quality__score-head">
             <p class="graph-quality__score-title">
               {{ t('knowledgeEditor.graphQuality.scoreTitle') }}
@@ -150,7 +180,7 @@
               <t-tag v-if="report.score.skipped?.includes('source')" size="small" variant="light">{{ t('knowledgeEditor.graphQuality.sourceSkipped') }}</t-tag>
               <t-tag v-if="modelSourceLabel" size="small" variant="light">{{ modelSourceLabel }}</t-tag>
             </p>
-            <p class="graph-quality__score-meta">{{ t('knowledgeEditor.graphQuality.rulesVersion') }}: {{ report.score.rulesVersion || '-' }}</p>
+            <p class="graph-quality__score-meta">{{ t('knowledgeEditor.graphQuality.rulesVersionLabel', { version: report.score.rulesVersion || '-' }) }}</p>
           </div>
         </div>
         <p v-if="report.modelDerived" class="graph-quality__skipped-note">
@@ -229,10 +259,15 @@
                 <span class="graph-quality__proposal-target">{{ proposalTarget(p) }}</span>
                 <span class="graph-quality__proposal-field">{{ p.field || '-' }}</span>
               </div>
-              <div class="graph-quality__proposal-values">
-                <span class="graph-quality__proposal-old">{{ formatProposalValue(p.currentValue) }}</span>
-                <t-icon name="arrow-right" size="14px" class="graph-quality__endpoint-arrow" />
-                <span class="graph-quality__proposal-new">{{ formatProposalValue(p.value) }}</span>
+              <div class="graph-quality__proposal-diff">
+                <div class="graph-quality__proposal-diff-col is-old">
+                  <span class="graph-quality__proposal-diff-tag">{{ t('knowledgeEditor.graphQuality.proposalCurrent') }}</span>
+                  <span class="graph-quality__proposal-diff-text">{{ formatProposalValue(p.currentValue) }}</span>
+                </div>
+                <div class="graph-quality__proposal-diff-col is-new">
+                  <span class="graph-quality__proposal-diff-tag">{{ t('knowledgeEditor.graphQuality.proposalProposed') }}</span>
+                  <span class="graph-quality__proposal-diff-text">{{ formatProposalValue(p.value) }}</span>
+                </div>
               </div>
               <p v-if="p.reason || p.note" class="graph-quality__proposal-reason">{{ p.reason || p.note }}</p>
               <div v-if="proposalDecision(p) === null" class="graph-quality__proposal-actions">
@@ -447,6 +482,18 @@ const gradeClass = computed(() => {
   if (g === 'A' || g === 'B') return 'is-good';
   if (g === 'C') return 'is-mid';
   return g ? 'is-bad' : '';
+});
+
+// 真进度环：conic-gradient 按 overall 百分比扫过一圈，轨道用次级容器色。
+// 环色不写死在这里——由 .graph-quality__ring 上的 is-good/is-mid/is-bad
+// 通过 --gq-ring-color 变量提供，深浅色模式自动跟随。旧实现只是一个描边圆圈，
+// 满分 100 看起来和 0 分一样是「空圈」，读不出「有多满」。
+const scoreRingStyle = computed(() => {
+  const v = report.value?.score?.overall;
+  const pct = typeof v === 'number' ? Math.min(100, Math.max(0, Math.round(v))) : 0;
+  return {
+    background: `conic-gradient(var(--gq-ring-color) ${pct}%, var(--td-bg-color-secondarycontainer) ${pct}%)`,
+  };
 });
 
 // 被跳过的评分维度（score=null，不计入加权）。llm:false 时 recall+semantic 两维
@@ -1415,49 +1462,399 @@ loadIgnores();
 </script>
 
 <style lang="less" scoped>
+/* ============================================================
+ * 图谱质检面板样式
+ * 设计口径（与 GraphEvolutionTab / AiReviewCard 同一套房屋样式）：
+ * - 间距一律走 --app-space-*（4px 网格），圆角 --app-radius-*，字号 --app-text-*
+ * - 卡片只有一种基础形态：1px stroke + radius-md + container 底；
+ *   层级靠「页头 → 结论条 → 主列表 → 高级区」的纵向节奏和卡内 head/body 分隔表达
+ * - 严重度用左侧色轨 + 图标淡底表达（学 AiReviewCard），不整块染色
+ * - 半透明着色一律 color-mix，深色模式自动跟随
+ * ============================================================ */
+
+/* ---------- 根容器 ---------- */
 .graph-quality {
-  padding: 16px;
+  padding: var(--app-space-4);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--app-space-3);
+  font-variant-numeric: tabular-nums;
 }
+
+/* ---------- 页头 ---------- */
+.graph-quality__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--app-space-3);
+  flex-wrap: wrap;
+}
+.graph-quality__head-main {
+  min-width: 0;
+  flex: 1;
+}
+.graph-quality__title {
+  margin: 0;
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+}
+.graph-quality__title-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--app-space-2);
+  border-radius: var(--app-radius-pill);
+  border: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-secondarycontainer);
+  font-size: var(--app-text-2xs);
+  font-weight: 400;
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__subtitle {
+  margin: var(--app-space-1) 0 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  line-height: 1.5;
+}
+.graph-quality__head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+}
+
+/* ---------- 通用工具 ---------- */
 .graph-quality__bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
+}
+.graph-quality__bar > .graph-quality__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-1);
 }
 .graph-quality__hint {
   font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 }
-.graph-quality__score-card,
-.graph-quality__gate-card {
+.graph-quality__scope {
+  flex: 0 0 168px;
+  width: 168px;
+}
+.graph-quality__section-title {
+  margin: 0;
+  font-size: var(--app-text-md);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+}
+.graph-quality__section-aside {
+  margin-left: auto;
+  font-size: var(--app-text-xs);
+  font-weight: 400;
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__empty {
+  margin: 0;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+  padding: var(--app-space-3) 0;
+}
+.graph-quality__error {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-3);
+  border: 1px solid var(--td-error-color-3);
+  border-radius: var(--app-radius-md);
+  background: var(--td-error-color-1);
+  color: var(--td-error-color);
+  font-size: var(--app-text-sm);
+}
+
+/* ---------- 结论条：色轨 + 图标淡底 + 真进度环 ---------- */
+.graph-quality__status {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  padding: var(--app-space-3) var(--app-space-4);
+  border: 1px solid var(--td-component-stroke);
+  border-left: 3px solid var(--td-component-border);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+
+  &.is-ok { border-left-color: var(--td-success-color); }
+  &.is-warn { border-left-color: var(--td-warning-color); }
+  &.is-error { border-left-color: var(--td-error-color); }
+}
+.graph-quality__status-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+
+  .is-ok & { background: var(--td-success-color-1); color: var(--td-success-color); }
+  .is-warn & { background: var(--td-warning-color-1); color: var(--td-warning-color); }
+  .is-error & { background: var(--td-error-color-1); color: var(--td-error-color); }
+}
+.graph-quality__status-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.graph-quality__status-head {
+  margin: 0;
+  font-size: var(--app-text-lg);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.graph-quality__status-sub {
+  margin: var(--app-space-1) 0 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  line-height: 1.5;
+}
+.graph-quality__status-score {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-shrink: 0;
+  padding-left: var(--app-space-4);
+  border-left: 1px solid var(--td-component-stroke);
+}
+
+/* 真进度环：conic-gradient 由 scoreRingStyle 内联注入，
+   --gq-ring-color 按评级切色，内圆用容器底挖空 */
+.graph-quality__ring,
+.graph-quality__score-ring {
+  --gq-ring-color: var(--td-text-color-placeholder);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  flex-shrink: 0;
+
+  &.is-good { --gq-ring-color: var(--td-success-color); }
+  &.is-mid { --gq-ring-color: var(--td-warning-color); }
+  &.is-bad { --gq-ring-color: var(--td-error-color); }
+}
+.graph-quality__ring b,
+.graph-quality__score-ring-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--td-bg-color-container);
+  font-size: var(--app-text-xl);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--td-text-color-primary);
+
+  &.is-good { color: var(--td-success-color); }
+  &.is-mid { color: var(--td-warning-color); }
+  &.is-bad { color: var(--td-error-color); }
+}
+.graph-quality__status-grade {
+  font-size: var(--app-text-xl);
+  font-weight: 600;
+  color: var(--td-text-color-secondary);
+  &.is-good { color: var(--td-success-color); }
+  &.is-mid { color: var(--td-warning-color); }
+  &.is-bad { color: var(--td-error-color); }
+}
+.graph-quality__status-caption {
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+}
+
+/* ---------- 长任务进度 ---------- */
+.graph-quality__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-3);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-secondarycontainer);
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+}
+
+/* ---------- 问题清单 ---------- */
+.graph-quality__issues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+.graph-quality__issues-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-3);
+  flex-wrap: wrap;
+}
+.graph-quality__issues-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+.graph-quality__advanced-toggle {
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__level {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  font-size: var(--app-text-sm);
+
+  .graph-quality__level-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+  }
+  &.is-error { color: var(--td-error-color); }
+  &.is-warning { color: var(--td-warning-color); }
+  &.is-info { color: var(--td-text-color-secondary); }
+}
+
+/* 空状态：图标 + 主副文案，替代单行灰字 */
+.graph-quality__empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--app-space-1);
+  padding: var(--app-space-8) var(--app-space-4);
+  border: 1px dashed var(--td-component-border);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+  text-align: center;
+}
+.graph-quality__empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-placeholder);
+  margin-bottom: var(--app-space-1);
+}
+.graph-quality__empty-title {
+  margin: 0;
+  font-size: var(--app-text-md);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+}
+.graph-quality__empty-desc {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  max-width: 420px;
+  line-height: 1.6;
+}
+
+/* ---------- 高级区：page 底与主区拉开一层 ---------- */
+.graph-quality__advanced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+  padding: var(--app-space-4);
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-md);
-  padding: 14px;
+  background: var(--td-bg-color-page);
+}
+.graph-quality__advanced-tip {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+}
+
+/* ---------- 大模型语义检查 ---------- */
+.graph-quality__semantic {
+  padding: var(--app-space-3);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+}
+.graph-quality__semantic-icon {
+  color: var(--td-brand-color);
+  flex-shrink: 0;
+}
+.graph-quality__semantic-rules {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--app-space-2);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  overflow: hidden;
+}
+.graph-quality__semantic-rule {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-3);
+  font-size: var(--app-text-sm);
+  border-bottom: 1px solid var(--td-component-stroke);
+  transition: background-color var(--app-motion-fast);
+
+  &:last-child { border-bottom: none; }
+  &:hover { background: var(--td-bg-color-secondarycontainer); }
+  &.is-failed { background: var(--td-error-color-1); }
+}
+.graph-quality__semantic-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--td-text-color-primary);
+  overflow-wrap: anywhere;
+}
+.graph-quality__semantic-error {
+  font-size: var(--app-text-xs);
+  font-family: var(--td-font-family-mono);
+  color: var(--td-error-color);
+}
+.graph-quality__semantic-count {
+  flex-shrink: 0;
+  min-width: 20px;
+  text-align: right;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+/* ---------- 评分卡 ---------- */
+.graph-quality__score-card,
+.graph-quality__gate-card,
+.graph-quality__pass-card,
+.graph-quality__proposal {
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: var(--app-space-3) var(--app-space-4);
   background: var(--td-bg-color-container);
 }
 .graph-quality__score-main {
   display: flex;
   align-items: center;
-  gap: 14px;
-}
-.graph-quality__score-ring {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--app-text-3xl);
-  font-weight: 700;
-  border: 2px solid var(--td-text-color-placeholder);
-  color: var(--td-text-color-placeholder);
-  flex-shrink: 0;
-  &.is-good { border-color: var(--td-success-color); color: var(--td-success-color); background: var(--td-success-color-1); }
-  &.is-mid { border-color: var(--td-warning-color); color: var(--td-warning-color); background: var(--td-warning-color-1); }
-  &.is-bad { border-color: var(--td-error-color); color: var(--td-error-color); background: var(--td-error-color-1); }
+  gap: var(--app-space-4);
 }
 .graph-quality__score-head {
   min-width: 0;
@@ -1469,7 +1866,7 @@ loadIgnores();
   color: var(--td-text-color-primary);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
 }
 .graph-quality__score-grade {
@@ -1480,35 +1877,38 @@ loadIgnores();
   &.is-bad { color: var(--td-error-color); }
 }
 .graph-quality__score-meta {
-  margin: 2px 0 0;
+  margin: var(--app-space-1) 0 0;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
 }
 .graph-quality__skipped-note {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  margin: 10px 0 0;
-  padding: 8px 10px;
+  gap: var(--app-space-2);
+  margin: var(--app-space-3) 0 0;
+  padding: var(--app-space-2) var(--app-space-3);
   border-radius: var(--app-radius-sm);
   background: var(--td-warning-color-1);
   border: 1px solid var(--td-warning-color-3);
   color: var(--td-warning-color);
   font-size: var(--app-text-xs);
   line-height: 1.5;
+
+  .t-icon {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
 }
-.graph-quality__skipped-note .t-icon {
-  flex-shrink: 0;
-  margin-top: 1px;
-}
+
+/* 四维得分 */
 .graph-quality__dims {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 12px;
+  gap: var(--app-space-3);
+  margin-top: var(--app-space-4);
 }
 .graph-quality__dim-head {
-  margin: 0 0 4px;
+  margin: 0 0 var(--app-space-1);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1528,35 +1928,37 @@ loadIgnores();
 }
 .graph-quality__dim-bar {
   height: 6px;
-  border-radius: var(--td-radius-default);
+  border-radius: var(--app-radius-pill);
   background: var(--td-bg-color-secondarycontainer);
   overflow: hidden;
 }
 .graph-quality__dim-fill {
   height: 100%;
-  border-radius: var(--td-radius-default);
+  border-radius: var(--app-radius-pill);
   transition: width var(--app-motion-slow);
   &.is-good { background: var(--td-success-color); }
   &.is-mid { background: var(--td-warning-color); }
   &.is-bad { background: var(--td-error-color); }
 }
 .graph-quality__dim-issues {
-  margin: 3px 0 0;
+  margin: var(--app-space-1) 0 0;
   font-size: var(--app-text-2xs);
   color: var(--td-text-color-secondary);
 }
+
+/* 指标格 */
 .graph-quality__metrics {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--app-space-2);
+  margin-top: var(--app-space-3);
 }
 .graph-quality__metric {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
-  padding: 6px 2px;
+  gap: 2px;
+  padding: var(--app-space-2) var(--app-space-1);
   border-radius: var(--app-radius-sm);
   background: var(--td-bg-color-secondarycontainer);
 }
@@ -1569,11 +1971,26 @@ loadIgnores();
   font-size: var(--app-text-2xs);
   color: var(--td-text-color-secondary);
 }
+
+/* 层级覆盖 tags */
+.graph-quality__layers {
+  margin-top: var(--app-space-3);
+  display: flex;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+}
+.graph-quality__layer-reason {
+  color: var(--td-text-color-placeholder);
+}
+
+/* 建议行 */
 .graph-quality__advice {
-  margin-top: 10px;
+  margin-top: var(--app-space-3);
+  padding-top: var(--app-space-3);
+  border-top: 1px solid var(--td-component-stroke);
 }
 .graph-quality__advice-title {
-  margin: 0 0 6px;
+  margin: 0 0 var(--app-space-2);
   font-size: var(--app-text-xs);
   font-weight: 500;
   color: var(--td-text-color-primary);
@@ -1581,11 +1998,16 @@ loadIgnores();
 .graph-quality__advice-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 0;
+  gap: var(--app-space-2);
+  padding: var(--app-space-1) var(--app-space-2);
+  margin: 0 calc(var(--app-space-2) * -1);
+  border-radius: var(--app-radius-sm);
   font-size: var(--app-text-xs);
+  transition: background-color var(--app-motion-fast);
+
   &.is-clickable {
     cursor: pointer;
+    &:hover { background: var(--td-bg-color-secondarycontainer); }
     &:hover .graph-quality__advice-label { color: var(--td-brand-color); }
   }
 }
@@ -1593,136 +2015,80 @@ loadIgnores();
   color: var(--td-text-color-primary);
 }
 .graph-quality__advice-count {
+  margin-left: auto;
   color: var(--td-text-color-secondary);
 }
-.graph-quality__layers {
-  margin-top: 10px;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
+
+/* ---------- 门禁卡 ---------- */
 .graph-quality__gate-card {
   &.is-blocked {
-    border-color: var(--td-error-color);
+    border-color: var(--td-error-color-3);
+    border-left: 3px solid var(--td-error-color);
   }
 }
 .graph-quality__gate-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--td-text-color-primary);
-  font-weight: 500;
+  gap: var(--app-space-2);
+  color: var(--td-success-color);
+  font-weight: 600;
   .is-blocked & { color: var(--td-error-color); }
 }
 .graph-quality__gate-title {
   font-size: var(--app-text-md);
 }
 .graph-quality__gate-list {
-  margin: 8px 0 0;
-  padding-left: 18px;
+  margin: var(--app-space-2) 0 0;
+  padding: 0;
   list-style: none;
+
   li {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
+    gap: var(--app-space-2);
     font-size: var(--app-text-sm);
-    margin-bottom: 4px;
+    padding: var(--app-space-1) 0;
     color: var(--td-text-color-primary);
+
+    .t-icon { flex-shrink: 0; margin-top: 2px; }
     &.is-blocker { color: var(--td-error-color); }
     &.is-warning { color: var(--td-warning-color); }
   }
 }
-.graph-quality__section-title {
-  margin: 0;
-  font-size: var(--app-text-md);
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.graph-quality__empty {
-  margin: 0;
-  color: var(--td-text-color-secondary);
-  font-size: var(--app-text-sm);
-  padding: 12px 0;
-}
-.graph-quality__error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--td-error-color);
-  font-size: var(--app-text-sm);
-}
-.graph-quality__deep-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 420px;
-  overflow: auto;
-}
-.graph-quality__deep-item {
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  padding: 10px 12px;
-  background: var(--td-bg-color-container);
-}
-.graph-quality__deep-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.graph-quality__deep-target {
-  font-weight: 500;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
-}
-.graph-quality__deep-message {
-  margin: 6px 0 0;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
-}
-.graph-quality__deep-suggestion {
-  margin: 4px 0 0;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
-}
-.graph-quality__deep-actions {
-  display: flex;
-  justify-content: flex-end;
-}
+
+/* ---------- AI 增强提议 ---------- */
 .graph-quality__enhance {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--app-space-3);
 }
 .graph-quality__enhance-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--app-space-2);
+}
+.graph-quality__enhance-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 .graph-quality__proposal-stats {
   font-size: var(--app-text-sm);
+  font-weight: 400;
   color: var(--td-text-color-secondary);
-  margin-left: 8px;
+  margin-left: var(--app-space-2);
 }
 .graph-quality__proposal-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--app-space-2);
   max-height: 480px;
   overflow: auto;
-  padding-right: 4px;
-}
-.graph-quality__proposal {
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  padding: 10px 12px;
-  background: var(--td-bg-color-container);
+  padding-right: var(--app-space-1);
 }
 .graph-quality__proposal-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
 }
 .graph-quality__proposal-target {
@@ -1733,13 +2099,113 @@ loadIgnores();
 .graph-quality__proposal-field {
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
+  font-family: var(--td-font-family-mono);
 }
-.graph-quality__proposal-values {
+
+/* diff 双列：当前值 / 建议值 各占一格，语义底色 + 小标签 */
+.graph-quality__proposal-diff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--app-space-2);
+  margin-top: var(--app-space-2);
+}
+.graph-quality__proposal-diff-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--app-space-2);
+  border-radius: var(--app-radius-sm);
+
+  &.is-old { background: var(--td-bg-color-secondarycontainer); }
+  &.is-new { background: color-mix(in srgb, var(--td-success-color) 6%, transparent); }
+}
+.graph-quality__proposal-diff-tag {
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+  .is-new & { color: var(--td-success-color); }
+}
+.graph-quality__proposal-diff-text {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+
+  .is-old & {
+    color: var(--td-text-color-secondary);
+    text-decoration: line-through;
+  }
+}
+.graph-quality__proposal-reason {
+  margin: var(--app-space-2) 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  line-height: 1.6;
+}
+.graph-quality__proposal-actions {
+  display: flex;
+  gap: var(--app-space-2);
+  justify-content: flex-end;
+  margin-top: var(--app-space-2);
+}
+.graph-quality__proposal-decided {
+  margin: var(--app-space-2) 0 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+}
+.graph-quality__apply-report {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+}
+
+/* ---------- 整图修复通道 ---------- */
+.graph-quality__passes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+}
+.graph-quality__passes-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
   flex-wrap: wrap;
+  gap: var(--app-space-2);
+}
+.graph-quality__pass-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  max-height: 360px;
+  overflow: auto;
+  margin-top: var(--app-space-2);
+}
+.graph-quality__pass-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-3);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+  font-size: var(--app-text-sm);
+}
+.graph-quality__pass-target {
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+  word-break: break-all;
+}
+.graph-quality__pass-field {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  font-family: var(--td-font-family-mono);
+}
+.graph-quality__pass-values {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 160px;
 }
 .graph-quality__proposal-old {
   font-size: var(--app-text-sm);
@@ -1753,295 +2219,35 @@ loadIgnores();
   font-weight: 500;
   word-break: break-all;
 }
-.graph-quality__proposal-reason {
-  margin: 6px 0 0;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
-}
-.graph-quality__proposal-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-.graph-quality__proposal-decided {
-  margin: 8px 0 0;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
-}
-.graph-quality__enhance-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-.graph-quality__apply-report {
-  margin: 0;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
-}
-.graph-quality__ignore-tip {
-  margin: 0 0 10px;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
-}
-
-/* ---------- 整图修复通道（任务181） ---------- */
-.graph-quality__passes {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.graph-quality__passes-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.graph-quality__pass-card {
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  padding: 12px;
-  background: var(--td-bg-color-container);
-}
-.graph-quality__pass-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 360px;
-  overflow: auto;
-  margin-top: 6px;
-}
-.graph-quality__pass-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-secondarycontainer);
-  font-size: var(--app-text-sm);
-}
-.graph-quality__pass-target {
-  font-weight: 500;
-  color: var(--td-text-color-primary);
-  word-break: break-all;
-}
-.graph-quality__pass-field {
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
-  font-family: var(--td-font-family-code, monospace);
-}
-.graph-quality__pass-values {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  flex: 1;
-  min-width: 160px;
+.graph-quality__endpoint-arrow {
+  color: var(--td-text-color-placeholder);
+  flex-shrink: 0;
 }
 .graph-quality__pass-evidence {
   width: 100%;
-  margin: 4px 0 0;
+  margin: var(--app-space-1) 0 0;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-placeholder);
   line-height: 1.6;
 }
 
-/* ---------- 检查集覆盖说明 ---------- */
-.graph-quality__scope {
-  flex: 0 0 168px;
-  width: 168px;
-}
-.graph-quality__bar > .graph-quality__hint {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--app-space-1);
-}
-.graph-quality__start-hint {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  margin: 0;
-  padding: var(--app-space-2) var(--app-space-3);
-  border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-secondarycontainer);
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
-}
-
-.graph-quality__coverage {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--app-space-3);
-}
-.graph-quality__coverage-item {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--app-space-2);
-  padding: var(--app-space-3);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-container);
-  color: var(--td-brand-color);
-}
-.graph-quality__coverage-item > .t-icon {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-.graph-quality__coverage-body {
-  min-width: 0;
-  color: var(--td-text-color-primary);
-}
-.graph-quality__coverage-title {
-  margin: 0;
-  font-size: var(--app-text-sm);
-  font-weight: 600;
-}
-.graph-quality__coverage-desc {
-  margin: 3px 0 0;
-  font-size: var(--app-text-xs);
-  line-height: 1.5;
-  color: var(--td-text-color-secondary);
-}
-.graph-quality__layer-reason {
-  color: var(--td-text-color-placeholder);
-}
-.graph-quality__empty-note {
-  display: block;
-  margin-top: 3px;
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
-}
-
-/* ---------- AI 深度审核工作台 ---------- */
-.graph-quality__audit {
+/* ---------- 豁免清单 ---------- */
+.graph-quality__ignores {
   display: flex;
   flex-direction: column;
-  gap: var(--app-space-3);
-  padding: var(--app-space-4);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-container);
-}
-.graph-quality__audit-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-3);
-  flex-wrap: wrap;
-}
-.graph-quality__audit-progress {
-  display: flex;
-  align-items: center;
   gap: var(--app-space-2);
-  padding: var(--app-space-2) var(--app-space-3);
-  border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-secondarycontainer);
+}
+.graph-quality__ignore-tip {
+  margin: 0 0 var(--app-space-2);
   font-size: var(--app-text-sm);
   color: var(--td-text-color-primary);
 }
-.graph-quality__audit-alert {
-  margin: 0;
-}
-.graph-quality__audit-filter {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-3);
-  flex-wrap: wrap;
-}
 
+/* ---------- 窄屏 ---------- */
 @media (max-width: 900px) {
-  .graph-quality__coverage { grid-template-columns: minmax(0, 1fr); }
+  .graph-quality__dims { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .graph-quality__metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .graph-quality__proposal-diff { grid-template-columns: minmax(0, 1fr); }
+  .graph-quality__status-score { display: none; }
 }
-
-/* ---------- 简化后的主区：一条状态 + 一张表 ---------- */
-.graph-quality__bar-spacer { flex: 1 1 auto; }
-.graph-quality__status {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-3);
-  padding: var(--app-space-3) var(--app-space-4);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-container);
-  color: var(--td-text-color-primary);
-}
-.graph-quality__status.is-error { background: var(--td-error-color-1); }
-.graph-quality__status.is-warn { background: var(--td-warning-color-1); }
-.graph-quality__status-body { flex: 1 1 auto; min-width: 0; }
-.graph-quality__status-head {
-  margin: 0;
-  font-size: var(--app-text-lg);
-  font-weight: 600;
-  line-height: 1.5;
-}
-.graph-quality__status-sub {
-  margin: var(--app-space-1) 0 0;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
-}
-.graph-quality__status-score {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--app-space-1);
-  flex-shrink: 0;
-  padding-left: var(--app-space-4);
-  border-left: 1px solid var(--td-component-stroke);
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-secondary);
-}
-.graph-quality__status-score b { font-size: var(--app-text-3xl); line-height: 1; color: inherit; }
-.graph-quality__status-score b.is-good { color: var(--td-success-color); }
-.graph-quality__status-score b.is-mid { color: var(--td-warning-color); }
-.graph-quality__status-score b.is-bad { color: var(--td-error-color); }
-.graph-quality__progress {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
-}
-.graph-quality__issues-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-space-3);
-}
-.graph-quality__level.is-error { color: var(--td-error-color); }
-.graph-quality__level.is-warning { color: var(--td-warning-color); }
-.graph-quality__advanced {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-4);
-  padding: var(--app-space-4);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-page);
-}
-.graph-quality__advanced-tip {
-  margin: 0;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
-}
-
-/* ---------- 检查明细：语义规则执行状态 ---------- */
-.graph-quality__semantic {
-  padding: var(--app-space-3);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-md);
-  background: var(--td-bg-color-container);
-}
-.graph-quality__semantic-rules {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-space-2);
-  margin-top: var(--app-space-2);
-}
-.graph-quality__semantic-rule {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  font-size: var(--app-text-sm);
-}
-.graph-quality__semantic-name { flex: 1 1 auto; min-width: 0; }
-.graph-quality__semantic-error { color: var(--td-error-color); }
 </style>
