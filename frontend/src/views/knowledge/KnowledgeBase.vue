@@ -2610,6 +2610,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           v-else-if="!isNativeGraphKB && activeKbTab === 'quality' && kbId"
           :key="'quality-' + kbId"
           :knowledge-base-id="kbId"
+          :can-edit="canEdit"
           @locate="onQualityLocate"
           @graph-mutated="onGraphMutated"
         />
