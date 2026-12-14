@@ -392,13 +392,13 @@ export async function rollbackGraphVersion(
 export interface IntentTrialSegment {
   text: string;
   inferredAction: string;
-  status: matched | clarify | no_match;
+  status: "matched" | "clarify" | "no_match";
   candidates: Array<{ id: string; name: string; score: number; intentType?: string; fulfillmentKind?: string }>;
   reason?: string;
 }
 
 export interface IntentTrialResult {
-  status: matched | clarify | no_match;
+  status: "matched" | "clarify" | "no_match";
   intentCount: number;
   source_node_count?: number;
   intent_node_count?: number;

@@ -6678,7 +6678,7 @@ aside :deep(.t-select) {
   background: var(--td-bg-color-secondarycontainer);
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.15s;
+  transition: border-color var(--app-motion-fast);
 }
 .graph-explorer__content-row:hover { border-color: var(--td-brand-color); }
 .graph-explorer__content-row.is-active { border-color: var(--td-brand-color); background: var(--td-brand-color-light); }
