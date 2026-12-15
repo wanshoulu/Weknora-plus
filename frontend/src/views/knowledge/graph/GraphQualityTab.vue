@@ -53,9 +53,9 @@
       </div>
       <div v-if="activeView === 'score' && report?.score" class="graph-quality__status-score">
         <span class="graph-quality__ring" :class="gradeClass" :style="scoreRingStyle">
-          <b :class="gradeClass">{{ report.score.overall ?? '—' }}</b>
+          <b :class="gradeClass">{{ displayScore }}</b>
         </span>
-        <span class="graph-quality__status-grade" :class="gradeClass">{{ report.score.grade || '—' }}</span>
+        <span class="graph-quality__status-grade" :class="gradeClass">{{ displayGrade }}</span>
         <span class="graph-quality__status-caption">{{ t('knowledgeEditor.graphQuality.scoreCaption') }}</span>
       </div>
     </div>
@@ -163,12 +163,13 @@
       <div v-if="report?.score" class="graph-quality__score-card">
         <div class="graph-quality__score-main">
           <div class="graph-quality__score-ring" :class="gradeClass" :style="scoreRingStyle">
-            <span class="graph-quality__score-ring-inner" :class="gradeClass">{{ report.score.overall ?? '—' }}</span>
+            <span class="graph-quality__score-ring-inner" :class="gradeClass">{{ displayScore }}</span>
           </div>
           <div class="graph-quality__score-head">
             <p class="graph-quality__score-title">
               {{ t('knowledgeEditor.graphQuality.scoreTitle') }}
-              <span class="graph-quality__score-grade" :class="gradeClass">{{ report.score.grade || 'F' }}</span>
+              <span class="graph-quality__score-grade" :class="gradeClass">{{ displayGrade }}</span>
+              <t-tag v-if="hasSkippedDims" size="small" theme="warning" variant="light">{{ t('knowledgeEditor.graphQuality.partialScoreTag') }}</t-tag>
               <t-tag v-if="report.score.blocking" size="small" theme="danger" variant="light">{{ t('knowledgeEditor.graphQuality.hasBlockers') }}</t-tag>
               <t-tag v-if="report.score.skipped?.includes('source')" size="small" variant="light">{{ t('knowledgeEditor.graphQuality.sourceSkipped') }}</t-tag>
               <t-tag v-if="modelSourceLabel" size="small" variant="light">{{ modelSourceLabel }}</t-tag>
@@ -520,11 +521,33 @@ const ignoreSubmitting = ref(false);
 const ignoreTarget = ref<QualityFinding | null>(null);
 
 const kbId = computed(() => props.knowledgeBaseId);
+// 展示用总分/等级：有维度未评估时，用「未评估按 0 分计」的全权重口径取代上游的
+// 「剩余维度归一化」口径——上游会把 40% 维度 skipped 的图算成 100/A，那是把
+// 缺口藏起来的假满分。宁可分数难看，不可误导"图谱没问题"。
+const displayScore = computed<number | string>(() => {
+  const dims = report.value?.score?.dimensions || [];
+  if (!dims.length) return report.value?.score?.overall ?? '—';
+  const totalWeight = dims.reduce((s, d) => s + (d.weight ?? 0), 0);
+  if (hasSkippedDims.value && totalWeight > 0) {
+    const weighted = dims.reduce((s, d) => s + (d.skipped || d.score == null ? 0 : (d.score ?? 0)) * (d.weight ?? 0), 0);
+    return Math.round(weighted / totalWeight);
+  }
+  return report.value?.score?.overall ?? '—';
+});
+const displayGrade = computed(() => {
+  if (!hasSkippedDims.value) return report.value?.score?.grade || '—';
+  const v = displayScore.value;
+  if (typeof v !== 'number') return '—';
+  if (v >= 90) return 'A';
+  if (v >= 75) return 'B';
+  if (v >= 60) return 'C';
+  return 'D';
+});
 const gradeClass = computed(() => {
-  const g = report.value?.score?.grade;
+  const g = displayGrade.value;
   if (g === 'A' || g === 'B') return 'is-good';
   if (g === 'C') return 'is-mid';
-  return g ? 'is-bad' : '';
+  return g && g !== '—' ? 'is-bad' : '';
 });
 
 // 真进度环：conic-gradient 按 overall 百分比扫过一圈，轨道用次级容器色。
@@ -532,7 +555,7 @@ const gradeClass = computed(() => {
 // 通过 --gq-ring-color 变量提供，深浅色模式自动跟随。旧实现只是一个描边圆圈，
 // 满分 100 看起来和 0 分一样是「空圈」，读不出「有多满」。
 const scoreRingStyle = computed(() => {
-  const v = report.value?.score?.overall;
+  const v = displayScore.value;
   const pct = typeof v === 'number' ? Math.min(100, Math.max(0, Math.round(v))) : 0;
   return {
     background: `conic-gradient(var(--gq-ring-color) ${pct}%, var(--td-bg-color-secondarycontainer) ${pct}%)`,
@@ -1074,7 +1097,7 @@ const statusHeadline = computed(() => {
     if (scanning.value) return t('knowledgeEditor.graphQuality.statusScanRunning');
     if (!report.value) return t('knowledgeEditor.graphQuality.statusScoreIdle');
     return t('knowledgeEditor.graphQuality.statusScoreDone', {
-      score: report.value.score?.overall ?? '—', grade: report.value.score?.grade || '—',
+      score: displayScore.value, grade: displayGrade.value,
     });
   }
   if (activeView.value === 'gate') {
