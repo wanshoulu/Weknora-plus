@@ -148,6 +148,16 @@
       </div>
     </div>
 
+    <!-- 豁免清单：紧邻问题表展示，用户豁免后立刻能看到已豁免项与撤销入口，不再藏进高级区折叠 -->
+    <div v-if="(activeView === 'score' || activeView === 'audit') && ignoreEntries.length" class="graph-quality__ignores">
+      <p class="graph-quality__section-title">{{ t('knowledgeEditor.graphQuality.ignoreListTitle') }} <t-tag size="small" variant="light">{{ ignoreEntries.length }}</t-tag></p>
+      <t-table row-key="key" size="small" :data="ignoreEntries" :columns="ignoreColumns" :hover="true">
+        <template #ignoreOp="{ row }">
+          <t-button size="small" variant="text" theme="danger" :disabled="!canEdit" @click="removeIgnore(row)">{{ t('knowledgeEditor.graphQuality.unignore') }}</t-button>
+        </template>
+      </t-table>
+    </div>
+
     <!-- 评分明细（规则评分视图） -->
     <template v-if="activeView === 'score'">
       <div v-if="report?.score" class="graph-quality__score-card">
@@ -354,15 +364,6 @@
             <li v-for="(w, i) in resolveResult.warnings" :key="'rw-' + i" class="is-warning"><t-icon name="error-circle" size="14px" /><span>{{ w }}</span></li>
           </ul>
         </div>
-      </div>
-      <!-- 豁免清单 -->
-      <div v-if="ignoreEntries.length" class="graph-quality__ignores">
-        <p class="graph-quality__section-title">{{ t('knowledgeEditor.graphQuality.ignoreListTitle') }} <t-tag size="small" variant="light">{{ ignoreEntries.length }}</t-tag></p>
-        <t-table row-key="key" size="small" :data="ignoreEntries" :columns="ignoreColumns" :hover="true">
-          <template #ignoreOp="{ row }">
-            <t-button size="small" variant="text" theme="danger" :disabled="!canEdit" @click="removeIgnore(row)">{{ t('knowledgeEditor.graphQuality.unignore') }}</t-button>
-          </template>
-        </t-table>
       </div>
         </div>
       </div>
@@ -1055,6 +1056,8 @@ const allIssues = computed<IssueRow[]>(() => [
 ]);
 const displayIssues = computed<IssueRow[]>(() => {
   const base = activeView.value === 'score' ? scoreIssues.value : auditIssues.value;
+  // 评分视图的问题全部来自规则扫描，来源筛选只在审核视图生效
+  if (activeView.value === 'score') return base;
   return auditSourceFilter.value === 'all'
     ? base
     : base.filter(i => i.source === auditSourceFilter.value);
