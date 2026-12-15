@@ -260,6 +260,46 @@ export function shapeGenerationFlow(
 }
 
 /* ==========================================================================
+ * 收敛轨迹（#240）：把代次流里后端已给的 championStrictPct 排成逐代序列
+ *
+ * 只做两件事：① 挑出有有效数值的 generation 帧（running 中的代没有 selected 帧，
+ * championStrictPct 为 null，如实跳过而不是补 0——补 0 会画出一条假的暴跌线）；
+ * ② 算相邻两点的百分点差。
+ *
+ * 铁律边界：deltaVsPrev 只是「相邻两代的算术差」，不含任何阈值判断；它的符号
+ * 交给 deltaClass 归类颜色，达标与否一律看后端 verdict。本函数不产出文案。
+ * ========================================================================== */
+
+export interface ConvergencePoint {
+  gen: number;
+  /** 该代结束时的 champion 严格准确率（后端逐字给值，0–100）。 */
+  pct: number;
+  /** 与上一个有效点的百分点差；首个点为 null（没有「上一代」可比）。 */
+  deltaVsPrev: number | null;
+}
+
+/**
+ * 代次流 → 收敛轨迹。入参须是 shapeGenerationFlow 的输出（已按 gen 升序）；
+ * 本函数不再排序，只做筛选与相邻差，保持「整形不重排」的单一职责。
+ */
+export function shapeConvergence(flow: FlowItem[] | null | undefined): ConvergencePoint[] {
+  const pts: ConvergencePoint[] = [];
+  for (const it of flow ?? []) {
+    if (!it || it.kind !== 'generation') continue;
+    const pct = it.championStrictPct;
+    // null / 非有限 = 该代没有可信 champion 值，跳过（不猜、不补 0）
+    if (typeof pct !== 'number' || !Number.isFinite(pct)) continue;
+    const prev = pts.length ? pts[pts.length - 1].pct : null;
+    pts.push({
+      gen: it.gen,
+      pct,
+      deltaVsPrev: prev == null ? null : Number((pct - prev).toFixed(2)),
+    });
+  }
+  return pts;
+}
+
+/* ==========================================================================
  * 候选表整形：被拒候选保留并显示后端原因，不做"只看通过"过滤
  * ========================================================================== */
 
@@ -320,6 +360,45 @@ export function shapeCandidateRows(
     rows.sort((a, b) => a.gen - b.gen || a.branchId.localeCompare(b.branchId));
   }
   return rows;
+}
+
+/* ==========================================================================
+ * 候选表信息密度（#241）：量级条宽度 + 同原因续行判定
+ *
+ * 两者都是纯几何/纯比较，不含任何阈值判断：
+ *  - magnitudePct 只把「值占本轮最大量级的比例」换算成 0–100 的条宽，
+ *    正负号交给 deltaClass 决定颜色，本函数不看符号含义；
+ *  - reasonContinuity 只比较「与上一行是否同一个后端 reason 串」，
+ *    相同 = 视觉续行（省略分隔、缩进对齐），不同 = 分组起点。
+ *    reason 逐字来自后端，本函数不翻译、不归类、不合并。
+ * ========================================================================== */
+
+/**
+ * 量级条宽度百分比。max<=0 或非有限 → 0（没有可比量级时不画条，不猜）。
+ * value 非有限 → 0。结果夹在 [0,100]，保留两位小数由 CSS 无差别渲染。
+ */
+export function magnitudePct(value: number | null | undefined, max: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  if (typeof max !== 'number' || !Number.isFinite(max) || max <= 0) return 0;
+  const pct = (Math.abs(value) / max) * 100;
+  if (!Number.isFinite(pct)) return 0;
+  return Math.min(100, Math.max(0, pct));
+}
+
+/**
+ * 逐行「与上一行同 reason」标记（供表格做视觉分组：同组续行不画分隔）。
+ * 只在 reason 非空时才算同组——两条都为 null 的候选不是「同一原因」，
+ * 把它们连成一组会制造不存在的关联。顺序即入参数组顺序（已由 sortBy 决定）。
+ */
+export function reasonContinuity(rows: Array<{ reason: string | null }> | null | undefined): boolean[] {
+  const out: boolean[] = [];
+  const list = rows ?? [];
+  for (let i = 0; i < list.length; i += 1) {
+    const cur = list[i]?.reason ?? null;
+    const prev = i > 0 ? (list[i - 1]?.reason ?? null) : null;
+    out.push(i > 0 && cur != null && cur === prev);
+  }
+  return out;
 }
 
 /* ==========================================================================

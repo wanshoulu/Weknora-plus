@@ -10,6 +10,9 @@ import {
   runStatusTone,
   shapeGenerationFlow,
   shapeCandidateRows,
+  shapeConvergence,
+  magnitudePct,
+  reasonContinuity,
   resolveCeiling,
   adoptionChainState,
   groupUnproposable,
@@ -373,6 +376,108 @@ test('evidenceSummary 缺 summary 时给空 headline/details 而不是 undefined
   assert.equal(s?.headline, '');
   assert.deepEqual(s?.details, []);
   assert.equal(s?.stopReason, 'baseline_invalid');
+});
+
+/* ---------------- #240 收敛轨迹 ---------------- */
+
+test('shapeConvergence：逐代 championStrictPct 排成序列，相邻差 deltaVsPrev（首点 null）', () => {
+  const flow = shapeGenerationFlow(
+    [
+      { type: 'generation', gen: 1, phase: 'selected', championStrictPct: 60.5 },
+      { type: 'generation', gen: 2, phase: 'selected', championStrictPct: 66.7 },
+      { type: 'generation', gen: 3, phase: 'selected', championStrictPct: 64.2 },
+    ],
+    [],
+  );
+  const pts = shapeConvergence(flow);
+  assert.equal(pts.length, 3);
+  assert.deepEqual(pts.map((p) => p.gen), [1, 2, 3]);
+  assert.deepEqual(pts.map((p) => p.pct), [60.5, 66.7, 64.2]);
+  // 首点没有「上一代」→ null，不是 0（0 会被画成持平，是假信息）
+  assert.equal(pts[0].deltaVsPrev, null);
+  // 66.7 - 60.5 = 6.2；64.2 - 66.7 = -2.5（负号必须保留，柱色据此判跌）
+  assert.equal(pts[1].deltaVsPrev, 6.2);
+  assert.equal(pts[2].deltaVsPrev, -2.5);
+});
+
+test('shapeConvergence：running 中代（无 championStrictPct）如实跳过，不补 0（补 0 会画成暴跌假线）', () => {
+  const flow = shapeGenerationFlow(
+    [
+      { type: 'generation', gen: 1, phase: 'selected', championStrictPct: 70 },
+      // gen 2 只有 start 帧 → running，championStrictPct 缺失
+      { type: 'generation', gen: 2, phase: 'start' },
+      { type: 'generation', gen: 3, phase: 'selected', championStrictPct: 75 },
+    ],
+    [],
+  );
+  const pts = shapeConvergence(flow);
+  assert.deepEqual(pts.map((p) => p.gen), [1, 3]);
+  // 关键：gen3 的 deltaVsPrev 是相对 gen1（上一个**有效**点），不是相对被跳过的 gen2
+  assert.equal(pts[1].deltaVsPrev, 5);
+});
+
+test('shapeConvergence：stage_switch 帧与非有限值不进轨迹', () => {
+  const flow = shapeGenerationFlow(
+    [
+      { type: 'generation', gen: 1, phase: 'selected', championStrictPct: 50 },
+      { type: 'generation', gen: 2, phase: 'selected', championStrictPct: Number.NaN },
+    ],
+    [{ type: 'stage_switch', gen: 2, trigger: 'x', from: 'a', to: 'b', detail: 'a → b' }],
+  );
+  const pts = shapeConvergence(flow);
+  assert.deepEqual(pts.map((p) => p.gen), [1]); // NaN 代与 stage_switch 都不画柱
+});
+
+test('shapeConvergence：空/单点 → 空或单元素（组件靠 length>1 决定是否渲染，不会画孤立柱）', () => {
+  assert.deepEqual(shapeConvergence([]), []);
+  assert.deepEqual(shapeConvergence(null), []);
+  const one = shapeConvergence(shapeGenerationFlow(
+    [{ type: 'generation', gen: 1, phase: 'selected', championStrictPct: 42 }], [],
+  ));
+  assert.equal(one.length, 1);
+  assert.equal(one[0].deltaVsPrev, null);
+});
+
+/* ---------------- #241 量级条宽度 ---------------- */
+
+test('magnitudePct：|value|/max 归一到 0–100，负值取绝对值（条宽只看量级，方向由颜色表达）', () => {
+  assert.equal(magnitudePct(5, 10), 50);
+  assert.equal(magnitudePct(-5, 10), 50);
+  assert.equal(magnitudePct(10, 10), 100);
+  assert.equal(magnitudePct(0, 10), 0);
+  // 超量级夹到 100（脏数据不画穿）
+  assert.equal(magnitudePct(999, 10), 100);
+});
+
+test('magnitudePct：max<=0 或非有限 → 0（没有可比量级就不画条，不除以 0 得 Infinity）', () => {
+  assert.equal(magnitudePct(5, 0), 0);
+  assert.equal(magnitudePct(5, -3), 0);
+  assert.equal(magnitudePct(5, null), 0);
+  assert.equal(magnitudePct(null, 10), 0);
+  assert.equal(magnitudePct(Number.NaN, 10), 0);
+});
+
+/* ---------------- #241 同 reason 续行分组 ---------------- */
+
+test('reasonContinuity：相邻同 reason 且非空 → true（续行）；首行恒 false', () => {
+  const flags = reasonContinuity([
+    { reason: 'duplicate' },
+    { reason: 'duplicate' },
+    { reason: 'no_effect' },
+    { reason: 'no_effect' },
+    { reason: 'no_effect' },
+  ]);
+  assert.deepEqual(flags, [false, true, false, true, true]);
+});
+
+test('reasonContinuity：两条 reason 都为 null 不算同组（null==null 会制造不存在的关联）', () => {
+  const flags = reasonContinuity([{ reason: null }, { reason: null }, { reason: 'x' }]);
+  assert.deepEqual(flags, [false, false, false]);
+});
+
+test('reasonContinuity：空数组 → 空（组件不渲染分组，不越界）', () => {
+  assert.deepEqual(reasonContinuity([]), []);
+  assert.deepEqual(reasonContinuity(null), []);
 });
 
 /* ---------------- 格式化 ---------------- */

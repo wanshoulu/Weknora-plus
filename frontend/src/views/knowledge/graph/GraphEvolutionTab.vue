@@ -270,6 +270,42 @@
         </div>
         <p v-else class="graph-evolution__empty">{{ t('knowledgeEditor.graphEvolution.flowEmpty') }}</p>
 
+        <!-- #240 收敛轨迹：柱高 = 后端逐代 championStrictPct 的绝对刻度（0–100%，
+             不做区间拉伸，拉伸会把小波动画成大跳变）；虚线 = 后端 baseline。
+             柱色只编码「相对上一代的方向」，达标与否看后端 verdict，不在此判阈值。
+             柱是 area 的直接子元素（不用 t-tooltip 包裹：包裹层会打断百分比高度解析），
+             悬浮说明走原生 title；柱行与代次行同参 flex 配置，逐列对齐。 -->
+        <div v-if="convergence.length > 1" class="graph-evolution__trend">
+          <p class="graph-evolution__trend-head">
+            <span class="graph-evolution__trend-title">{{ t('knowledgeEditor.graphEvolution.convergenceTitle') }}</span>
+            <span v-if="trendBaselineStyle" class="graph-evolution__trend-baseline">
+              <i class="graph-evolution__trend-dash" aria-hidden="true" />
+              {{ t('knowledgeEditor.graphEvolution.convergenceBaseline') }} {{ formatPct(baselinePct) }}
+            </span>
+          </p>
+          <div class="graph-evolution__trend-area">
+            <div
+              v-if="trendBaselineStyle"
+              class="graph-evolution__trend-line"
+              :style="trendBaselineStyle"
+              aria-hidden="true"
+            />
+            <div
+              v-for="p in convergence"
+              :key="'tr' + p.gen"
+              class="graph-evolution__trend-bar"
+              :class="trendBarClass(p.deltaVsPrev)"
+              :style="{ height: trendBarHeight(p.pct) }"
+              :title="trendTip(p)"
+              :aria-label="trendTip(p)"
+            />
+          </div>
+          <div class="graph-evolution__trend-gens">
+            <span v-for="p in convergence" :key="'tg' + p.gen" class="graph-evolution__trend-gen">{{ p.gen }}</span>
+          </div>
+          <p class="graph-evolution__trend-note">{{ t('knowledgeEditor.graphEvolution.convergenceHint') }}</p>
+        </div>
+
         <p v-if="run.truncated" class="graph-evolution__note is-warning">
           <t-icon name="error-circle" size="14px" />
           <span>{{ t('knowledgeEditor.graphEvolution.truncatedNote') }}</span>
@@ -293,6 +329,7 @@
         size="small"
         :data="candidateRows"
         :columns="candidateColumns"
+        :row-class-name="candidateRowClass"
         :pagination="{ defaultCurrent: 1, defaultPageSize: 20, total: candidateRows.length }"
         :hover="true"
       >
@@ -300,11 +337,26 @@
           <t-tag size="small" :theme="verdictTone(row.verdict)" variant="light">{{ row.verdict || '—' }}</t-tag>
         </template>
         <template #deltaVsBaseline="{ row }">
-          <span :class="deltaClass(row.deltaVsBaseline)">{{ formatDelta(row.deltaVsBaseline) }}</span>
+          <!-- #241 量级条：宽度 = |Δ| 占本轮最大 |Δ| 的比例，颜色 = 符号（deltaClass）。
+               条只表达「相对其他候选的大小」，不表达「够不够好」——后者是后端 verdict。 -->
+          <span class="graph-evolution__cand-delta" :class="deltaClass(row.deltaVsBaseline)">
+            <span class="graph-evolution__cand-delta-num">{{ formatDelta(row.deltaVsBaseline) }}</span>
+            <span v-if="maxAbsDelta" class="graph-evolution__cand-bar" aria-hidden="true">
+              <i class="graph-evolution__cand-bar-fill" :style="{ width: magWidth(row.deltaVsBaseline, maxAbsDelta) }" />
+            </span>
+          </span>
         </template>
         <template #strictPct="{ row }">{{ formatPct(row.strictPct) }}</template>
         <template #fixedBroken="{ row }">
           {{ row.fixed ?? '—' }} / {{ row.broken ?? '—' }}
+        </template>
+        <template #votes="{ row }">
+          <span class="graph-evolution__cand-votes">
+            <span class="graph-evolution__cand-votes-num">{{ row.votes ?? '—' }}</span>
+            <span v-if="maxVotes" class="graph-evolution__cand-bar" aria-hidden="true">
+              <i class="graph-evolution__cand-bar-fill is-neutral" :style="{ width: magWidth(row.votes, maxVotes) }" />
+            </span>
+          </span>
         </template>
       </t-table>
       <p v-else class="graph-evolution__empty">{{ t('knowledgeEditor.graphEvolution.candidatesEmpty') }}</p>
@@ -446,13 +498,18 @@ import {
   formatPct,
   graphActionCoverage,
   groupUnproposable,
+  magnitudePct,
+  reasonContinuity,
   resolveCeiling,
   runStatusTone,
   shapeCandidateRows,
+  shapeConvergence,
   shapeGenerationFlow,
   stopReasonTone,
   verdictTone,
+  type CandidateRow,
   type ChainState,
+  type ConvergencePoint,
   type NextStatus,
 } from './evolution/evolutionModel';
 
@@ -519,6 +576,88 @@ const goalTargetDisplay = computed(() => {
   const fromRun = (run.value?.options as { goal?: { target?: number } } | undefined)?.goal?.target;
   return typeof fromRun === 'number' ? fromRun : form.value.goalTarget;
 });
+
+/* ------------------------------------------------- #240 收敛轨迹（代次流可视化）
+ * 柱高 = 后端逐代 championStrictPct 的绝对刻度（0–100%），不做区间拉伸——
+ * 拉伸会把 25%→27% 画成"翻倍"，是可视化说谎。虚线 = 后端 baseline。
+ * 柱色只编码「相对上一代的方向」（deltaClass 按符号），不判达标、不判阈值。 */
+const convergence = computed(() => shapeConvergence(flow.value));
+const baselinePct = computed(() => {
+  const v = run.value?.baseline?.strictPct ?? run.value?.evidence?.run?.baseline?.strictPct ?? null;
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+});
+const clampPct = (v: number) => Math.min(100, Math.max(0, v));
+const trendBarHeight = (pct: number) => `${clampPct(pct)}%`;
+const trendBaselineStyle = computed(() =>
+  baselinePct.value == null ? null : { bottom: `${clampPct(baselinePct.value)}%` },
+);
+/** 轨迹条的 tooltip：代次用既有 genNo 键，数值用 formatPct/formatDelta（locale 中立）。 */
+const trendTip = (p: ConvergencePoint) => {
+  const d = p.deltaVsPrev == null ? '' : ` (${formatDelta(p.deltaVsPrev)})`;
+  return `${t('knowledgeEditor.graphEvolution.genNo', { n: p.gen })} · ${formatPct(p.pct)}${d}`;
+};
+/**
+ * 轨迹柱色 = 相对「上一代」的方向。与 deltaClass 同一纪律：只看算术差的符号，
+ * 不看幅度、不与目标比较、不判达标（达标与否是后端 verdict 的事）。
+ * 首代没有上一代 → is-flat（中性），不假装它涨或跌。
+ */
+const trendBarClass = (deltaVsPrev: number | null) => {
+  if (deltaVsPrev == null) return 'is-flat';
+  if (deltaVsPrev > 0) return 'is-up';
+  if (deltaVsPrev < 0) return 'is-down';
+  return 'is-flat';
+};
+
+/* --------------------------------------------- #241 候选表量级条与同原因续行 */
+/** 归一化基准：本轮 |Δ| / 票数的最大值。全 0 或缺失 → null，条整列不渲染（不画假条）。 */
+const maxAbsDelta = computed(() => {
+  let m = 0;
+  for (const r of candidateRows.value) {
+    const v = r.deltaVsBaseline;
+    if (typeof v === 'number' && Number.isFinite(v)) m = Math.max(m, Math.abs(v));
+  }
+  return m > 0 ? m : null;
+});
+const maxVotes = computed(() => {
+  let m = 0;
+  for (const r of candidateRows.value) {
+    const v = r.votes;
+    if (typeof v === 'number' && Number.isFinite(v)) m = Math.max(m, v);
+  }
+  return m > 0 ? m : null;
+});
+const magWidth = (v: number | null, max: number | null) => `${magnitudePct(v, max).toFixed(1)}%`;
+
+/**
+ * 续行标记按 branchId 建索引而不是按 rowIndex 取用：表格带分页，rowIndex 每页
+ * 从 0 重数，按序号取会把第 2 页首行误判成第 1 页末行的续行。branchId 是 row-key，
+ * 天然唯一且与排序/分页无关。
+ *
+ * 同时给出 is-reason-lead（本行的下一行与本行同 reason）：CSS 无法选中「前一个
+ * 兄弟」，所以组内分隔线要画在**前一行**上（lead 行的 border-bottom 透明），
+ * 而不是画在续行上。按 delta 排序时同 reason 不再相邻，分组自然断开——这是
+ * 期望行为：分组只对「当前呈现顺序里确实相邻的同因候选」成立。
+ */
+const rowGroupClass = computed(() => {
+  const rows = candidateRows.value;
+  const cont = reasonContinuity(rows);
+  const map = new Map<string, string>();
+  rows.forEach((r, i) => {
+    const cls: string[] = [];
+    if (cont[i]) cls.push('is-reason-cont');
+    if (cont[i + 1]) cls.push('is-reason-lead');
+    map.set(r.branchId, cls.join(' '));
+  });
+  return map;
+});
+/** 行类名：verdict 色轨（左 3px，只归类颜色不改判定）+ 同 reason 分组。 */
+const candidateRowClass = ({ row }: { row: CandidateRow }) => {
+  const tone = verdictTone(row.verdict);
+  const rail = tone === 'success' ? 'is-adoptable' : tone === 'danger' ? 'is-regressed' : '';
+  return ['graph-evolution__cand-row', rail, rowGroupClass.value.get(row.branchId) ?? '']
+    .filter(Boolean)
+    .join(' ');
+};
 
 /** 基线是否仍对应当前草稿图谱：digest 是绑定，变了就不可比（须重测）。 */
 const baselineCurrent = computed(() => {
@@ -1013,10 +1152,10 @@ onUnmounted(stopPolling);
 
 <style lang="less" scoped>
 .graph-evolution {
-  padding: 16px;
+  padding: var(--app-space-4);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--app-space-3);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1025,7 +1164,7 @@ onUnmounted(stopPolling);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--app-space-3);
   flex-wrap: wrap;
 }
 .graph-evolution__head-main {
@@ -1039,14 +1178,14 @@ onUnmounted(stopPolling);
   color: var(--td-text-color-primary);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
 }
 .graph-evolution__next {
-  margin: 4px 0 0;
+  margin: var(--app-space-1) 0 0;
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--app-space-2);
   font-size: var(--app-text-sm);
   color: var(--td-text-color-primary);
   em {
@@ -1062,7 +1201,7 @@ onUnmounted(stopPolling);
 .graph-evolution__head-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
 }
 .graph-evolution__history {
@@ -1073,11 +1212,11 @@ onUnmounted(stopPolling);
 .graph-evolution__card {
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-md);
-  padding: 14px;
+  padding: var(--app-space-3);
   background: var(--td-bg-color-container);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--app-space-3);
 }
 .graph-evolution__section-title {
   margin: 0;
@@ -1086,7 +1225,7 @@ onUnmounted(stopPolling);
   color: var(--td-text-color-primary);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__section-aside {
   margin-left: auto;
@@ -1097,9 +1236,9 @@ onUnmounted(stopPolling);
 .graph-evolution__note {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--app-space-2);
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--app-space-2) var(--app-space-3);
   border-radius: var(--app-radius-sm);
   font-size: var(--app-text-xs);
   line-height: 1.5;
@@ -1122,17 +1261,17 @@ onUnmounted(stopPolling);
   margin: 0;
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-sm);
-  padding: 12px 0;
+  padding: var(--app-space-3) 0;
 }
 .graph-evolution__error {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--app-space-2);
   color: var(--td-error-color);
   font-size: var(--app-text-sm);
 }
 .graph-evolution__why {
-  margin: 4px 0 0;
+  margin: var(--app-space-1) 0 0;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
   line-height: 1.6;
@@ -1142,7 +1281,7 @@ onUnmounted(stopPolling);
 .graph-evolution__field {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--app-space-2);
   min-width: 0;
   &.is-inline {
     flex-wrap: wrap;
@@ -1160,7 +1299,7 @@ onUnmounted(stopPolling);
 .graph-evolution__row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
 }
 .graph-evolution__select {
@@ -1188,7 +1327,7 @@ onUnmounted(stopPolling);
 .graph-evolution__coverage {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__coverage-head {
   display: flex;
@@ -1202,19 +1341,19 @@ onUnmounted(stopPolling);
 }
 .graph-evolution__dim-bar {
   height: 6px;
-  border-radius: var(--td-radius-default);
+  border-radius: var(--app-radius-pill);
   background: var(--td-bg-color-secondarycontainer);
   overflow: hidden;
 }
 .graph-evolution__dim-fill {
   height: 100%;
-  border-radius: var(--td-radius-default);
+  border-radius: var(--app-radius-pill);
   background: var(--td-brand-color);
   transition: width var(--app-motion-slow);
 }
 .graph-evolution__ops {
   display: flex;
-  gap: 6px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
 }
 .graph-evolution__coverage-note {
@@ -1227,11 +1366,11 @@ onUnmounted(stopPolling);
 .graph-evolution__cost {
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-md);
-  padding: 10px 12px;
+  padding: var(--app-space-2) var(--app-space-3);
   background: var(--td-bg-color-container);
 }
 .graph-evolution__cost-title {
-  margin: 0 0 6px;
+  margin: 0 0 var(--app-space-2);
   font-size: var(--app-text-xs);
   font-weight: 500;
   color: var(--td-text-color-primary);
@@ -1240,10 +1379,10 @@ onUnmounted(stopPolling);
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--app-space-1);
   > div {
     display: flex;
-    gap: 8px;
+    gap: var(--app-space-2);
     font-size: var(--app-text-xs);
     line-height: 1.6;
   }
@@ -1262,7 +1401,7 @@ onUnmounted(stopPolling);
   }
 }
 .graph-evolution__cost-note {
-  margin: 6px 0 0;
+  margin: var(--app-space-2) 0 0;
   font-size: var(--app-text-2xs);
   color: var(--td-text-color-placeholder);
   line-height: 1.6;
@@ -1271,18 +1410,18 @@ onUnmounted(stopPolling);
 .graph-evolution__dataset {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__dataset-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
 }
 .graph-evolution__dataset-readout {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--app-space-2);
   font-size: var(--app-text-xs);
   color: var(--td-text-color-primary);
   code {
@@ -1293,12 +1432,12 @@ onUnmounted(stopPolling);
 .graph-evolution__dist {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__dist-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
 }
 .graph-evolution__dist-label {
@@ -1310,14 +1449,14 @@ onUnmounted(stopPolling);
 .graph-evolution__metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__metric {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
-  padding: 6px 4px;
+  gap: 2px;
+  padding: var(--app-space-2) var(--app-space-1);
   border-radius: var(--app-radius-sm);
   background: var(--td-bg-color-secondarycontainer);
   text-align: center;
@@ -1339,17 +1478,17 @@ onUnmounted(stopPolling);
 .graph-evolution__flow {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--app-space-2);
   max-height: 420px;
   overflow: auto;
 }
 .graph-evolution__gen {
   border: 1px dashed var(--td-component-stroke);
   border-radius: var(--app-radius-md);
-  padding: 10px 12px;
+  padding: var(--app-space-2) var(--app-space-3);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--app-space-2);
   flex-wrap: wrap;
   font-size: var(--app-text-sm);
   &.is-running {
@@ -1375,8 +1514,8 @@ onUnmounted(stopPolling);
 .graph-evolution__bridge {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-3);
   border-radius: var(--app-radius-sm);
   border-left: 2px solid var(--td-component-border);
   background: var(--td-bg-color-secondarycontainer);
@@ -1387,6 +1526,93 @@ onUnmounted(stopPolling);
     flex-shrink: 0;
     margin-top: 1px;
   }
+}
+
+/* ---------- 区2 收敛轨迹（#240） ----------
+ * area 必须是 position:relative + 固定高度：柱的 height:% 与基线虚线的 bottom:%
+ * 都要解析到同一个盒子上，否则百分比高度失效（柱会塌成 0）。
+ * 柱与代次标签共用 flex:1 + space-1 间隔，两行逐列对齐。 */
+.graph-evolution__trend {
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  padding: var(--app-space-2) var(--app-space-3);
+  background: var(--td-bg-color-container);
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+.graph-evolution__trend-head {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+}
+.graph-evolution__trend-title {
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+}
+.graph-evolution__trend-baseline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-1);
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-secondary);
+}
+.graph-evolution__trend-dash {
+  display: inline-block;
+  width: 12px;
+  border-top: 1px dashed var(--td-text-color-placeholder);
+}
+.graph-evolution__trend-area {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--app-space-1);
+  height: 72px;
+  padding-bottom: 1px;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+.graph-evolution__trend-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--td-text-color-placeholder);
+  pointer-events: none;
+}
+.graph-evolution__trend-bar {
+  flex: 1 1 0;
+  min-width: 4px;
+  max-width: 40px;
+  min-height: 2px;
+  border-radius: var(--app-radius-xs) var(--app-radius-xs) 0 0;
+  background: var(--td-bg-color-component);
+  transition: background-color var(--app-motion-fast);
+  /* 柱色只编码方向（涨/跌/持平），沿用 is-good/is-bad 同源的语义色 */
+  &.is-up { background: var(--td-success-color); }
+  &.is-down { background: var(--td-error-color); }
+  &.is-flat { background: var(--td-bg-color-component); }
+  &:hover { opacity: 0.8; }
+}
+.graph-evolution__trend-gens {
+  display: flex;
+  gap: var(--app-space-1);
+}
+.graph-evolution__trend-gen {
+  flex: 1 1 0;
+  min-width: 4px;
+  max-width: 40px;
+  text-align: center;
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+}
+.graph-evolution__trend-note {
+  margin: 0;
+  font-size: var(--app-text-2xs);
+  color: var(--td-text-color-placeholder);
+  line-height: 1.6;
 }
 
 /* ---------- 区3 候选表 ---------- */
@@ -1401,6 +1627,60 @@ onUnmounted(stopPolling);
   color: var(--td-error-color);
   font-weight: 500;
 }
+
+/* #241 verdict 色轨 + 同 reason 分组。行是子组件 DOM（scoped 打不到），须 :deep。
+ * 色轨只借左边框表达 verdict 归类色（success/danger/无），与 AiReviewCard 同源；
+ * 不改判定、不翻译文案。分组靠 lead 行抹掉组内分隔线（CSS 选不中前兄弟）。 */
+:deep(.graph-evolution__cand-row.is-adoptable > td:first-child) {
+  box-shadow: inset 3px 0 0 0 var(--td-success-color);
+}
+:deep(.graph-evolution__cand-row.is-regressed > td:first-child) {
+  box-shadow: inset 3px 0 0 0 var(--td-error-color);
+}
+:deep(.graph-evolution__cand-row.is-reason-lead > td) {
+  border-bottom-color: transparent;
+}
+:deep(.graph-evolution__cand-row.is-reason-cont > td) {
+  background: var(--td-bg-color-secondarycontainer);
+}
+:deep(.graph-evolution__cand-row.is-reason-cont:hover > td) {
+  background: var(--td-bg-color-secondarycontainer-hover);
+}
+
+/* #241 量级条：Δ / 票数格里的迷你横条，宽度由 magnitudePct 归一化。
+ * 条只表达「相对本轮最大量级的大小」，不表达「够不够好」——颜色仍由 deltaClass
+ * （Δ）或中性色（票数）决定，不引入任何阈值。 */
+.graph-evolution__cand-delta,
+.graph-evolution__cand-votes {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  vertical-align: middle;
+}
+.graph-evolution__cand-delta-num,
+.graph-evolution__cand-votes-num {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.graph-evolution__cand-bar {
+  display: block;
+  width: 100%;
+  max-width: 64px;
+  height: 3px;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-secondarycontainer);
+  overflow: hidden;
+}
+.graph-evolution__cand-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--app-radius-pill);
+  background: currentColor;
+  &.is-neutral {
+    background: var(--td-text-color-placeholder);
+  }
+}
 .graph-evolution__vote-note {
   margin: 0;
   font-size: var(--app-text-2xs);
@@ -1412,7 +1692,7 @@ onUnmounted(stopPolling);
 .graph-evolution__summary {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__headline {
   margin: 0;
@@ -1425,17 +1705,17 @@ onUnmounted(stopPolling);
   margin: 0;
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--app-space-2);
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
   line-height: 1.6;
 }
 .graph-evolution__details {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--app-space-4);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--app-space-1);
   li {
     font-size: var(--app-text-xs);
     color: var(--td-text-color-primary);
@@ -1445,13 +1725,13 @@ onUnmounted(stopPolling);
 .graph-evolution__two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--app-space-3);
 }
 .graph-evolution__col {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__col-title {
   margin: 0;
@@ -1460,13 +1740,13 @@ onUnmounted(stopPolling);
   color: var(--td-text-color-primary);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__ceiling {
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__ceiling-pct {
   font-size: var(--app-text-lg);
@@ -1479,11 +1759,11 @@ onUnmounted(stopPolling);
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--app-space-1);
   li {
     display: flex;
     align-items: baseline;
-    gap: 6px;
+    gap: var(--app-space-2);
     flex-wrap: wrap;
     font-size: var(--app-text-xs);
   }
@@ -1501,10 +1781,10 @@ onUnmounted(stopPolling);
 
 .graph-evolution__chain {
   border-top: 1px solid var(--td-component-stroke);
-  padding-top: 10px;
+  padding-top: var(--app-space-3);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--app-space-2);
 }
 .graph-evolution__chain-list {
   margin: 0;
@@ -1512,11 +1792,11 @@ onUnmounted(stopPolling);
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--app-space-1);
   li {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--app-space-2);
     font-size: var(--app-text-xs);
     color: var(--td-text-color-primary);
     &.is-passed .t-icon { color: var(--td-success-color); }
