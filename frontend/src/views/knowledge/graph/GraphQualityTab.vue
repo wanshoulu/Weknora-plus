@@ -240,17 +240,6 @@
     <!-- 发现问题之后的路径 -->
     <p v-if="activeView === 'audit'" class="graph-quality__next">{{ t('knowledgeEditor.graphQuality.nextSteps') }}</p>
 
-    <!-- 名词解释：默认收起，不占首屏 -->
-    <div class="graph-quality__fold">
-      <button type="button" class="graph-quality__fold-head" @click="showGlossary = !showGlossary">
-        <t-icon :name="showGlossary ? 'chevron-up' : 'chevron-down'" size="14px" />
-        {{ t('knowledgeEditor.graphQuality.glossaryTitle') }}
-      </button>
-      <div v-if="showGlossary" class="graph-quality__fold-body">
-        <p class="graph-quality__glossary-body">{{ t('knowledgeEditor.graphQuality.glossaryBody') }}</p>
-      </div>
-    </div>
-
     <!-- 更多设置与诊断：默认折叠，展开后仍是两个二级折叠，不出现半截堆料区 -->
     <div v-if="showAdvanced" class="graph-quality__advanced">
       <p class="graph-quality__advanced-tip">{{ t('knowledgeEditor.graphQuality.advancedTip') }}</p>
@@ -1150,7 +1139,6 @@ const statusIcon = computed(() => statusTone.value === 'is-error' ? 'error-circl
 /* ---------- v31：三种检查各占一个视图，结果不再互相覆盖 ---------- */
 type QualityView = 'score' | 'audit' | 'gate';
 const activeView = ref<QualityView>('score');
-const showGlossary = ref(false);
 const fold = ref({ tools: false, diag: false });
 const lastScanAt = ref('');
 const lastAuditAt = ref('');
@@ -1660,13 +1648,6 @@ loadIgnores();
   padding: var(--app-space-3);
   border-top: 1px solid var(--td-component-stroke);
 }
-.graph-quality__glossary-body {
-  margin: 0;
-  white-space: pre-line;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-secondary);
-  line-height: 1.8;
-}
 /* 指标名等 10px 灰字提到辅助正文可读档 */
 .graph-quality__metric-label,
 .graph-quality__dim-weight,
@@ -1818,16 +1799,18 @@ loadIgnores();
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-secondary);
+  /* 图标圆底加一圈同色 8% 描边，光底上不再「贴纸感」 */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 8%, transparent);
 
-  .is-ok & { background: var(--td-success-color-1); color: var(--td-success-color); }
-  .is-warn & { background: var(--td-warning-color-1); color: var(--td-warning-color); }
-  .is-error & { background: var(--td-error-color-1); color: var(--td-error-color); }
+  .is-ok & { background: var(--td-success-color-1); color: var(--td-success-color); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-success-color) 14%, transparent); }
+  .is-warn & { background: var(--td-warning-color-1); color: var(--td-warning-color); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-warning-color) 14%, transparent); }
+  .is-error & { background: var(--td-error-color-1); color: var(--td-error-color); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-error-color) 14%, transparent); }
 }
 .graph-quality__status-body {
   flex: 1 1 auto;
@@ -1855,7 +1838,9 @@ loadIgnores();
 }
 
 /* 真进度环：conic-gradient 由 scoreRingStyle 内联注入，
-   --gq-ring-color 按评级切色，内圆用容器底挖空 */
+   --gq-ring-color 按评级切色，内圆用容器底挖空。
+   评分卡内的大环（84px）是全页视觉锚点：粗环 + 立体微影 + 内高光；
+   状态条里的小环（46px）只做辅助，不与主角抢焦点 */
 .graph-quality__ring,
 .graph-quality__score-ring {
   --gq-ring-color: var(--td-text-color-placeholder);
@@ -1871,9 +1856,22 @@ loadIgnores();
   &.is-good { --gq-ring-color: var(--td-success-color); }
   &.is-mid { --gq-ring-color: var(--td-warning-color); }
   &.is-bad { --gq-ring-color: var(--td-error-color); }
+
+  /* 双层立体感：外层光晕（10% 透明度的环色）+ 底部 1px 投影 */
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--gq-ring-color) 10%, transparent);
+    z-index: -1;
+  }
 }
-.graph-quality__ring b,
-.graph-quality__score-ring-inner {
+.graph-quality__score-ring {
+  width: 84px;
+  height: 84px;
+}
+.graph-quality__ring b {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1881,7 +1879,26 @@ loadIgnores();
   height: 34px;
   border-radius: 50%;
   background: var(--td-bg-color-container);
-  font-size: var(--app-text-xl);
+  font-size: var(--app-text-lg);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--td-text-color-primary);
+
+  &.is-good { color: var(--td-success-color); }
+  &.is-mid { color: var(--td-warning-color); }
+  &.is-bad { color: var(--td-error-color); }
+}
+.graph-quality__score-ring-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: var(--td-bg-color-container);
+  /* 内高光：顶部 1px 亮线模拟受光面，配合外层光晕形成「实体表盘」质感 */
+  box-shadow: inset 0 1px 0 0 color-mix(in srgb, var(--td-bg-color-container) 60%, #fff);
+  font-size: var(--app-text-2xl);
   font-weight: 600;
   line-height: 1;
   color: var(--td-text-color-primary);
@@ -2068,7 +2085,28 @@ loadIgnores();
   padding: var(--app-space-3) var(--app-space-4);
   background: var(--td-bg-color-container);
 }
+/* 评分卡是页面的视觉主角：内嵌一层浅淡底把头部区域与维度区隔开，
+   hover 时边框提亮 + 极轻浮起（1px 位移 + 半透明投影），质感来自克制 */
+.graph-quality__score-card {
+  position: relative;
+  overflow: hidden;
+  transition: border-color var(--app-motion-fast), box-shadow var(--app-motion-fast);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 120px;
+    background: color-mix(in srgb, var(--td-brand-color, var(--td-primary-color)) 4%, transparent);
+    pointer-events: none;
+  }
+  &:hover {
+    border-color: color-mix(in srgb, var(--td-brand-color, var(--td-primary-color)) 30%, var(--td-component-stroke));
+    box-shadow: var(--td-shadow-1, 0 1px 8px 0 rgba(0, 0, 0, 0.06));
+  }
+}
 .graph-quality__score-main {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--app-space-4);
@@ -2117,18 +2155,40 @@ loadIgnores();
   }
 }
 
-/* 四维得分 */
+/* 四维得分：每维一张迷你卡（淡底 + 顶部色条），比裸排四列更有分组感 */
 .graph-quality__dims {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--app-space-3);
   margin-top: var(--app-space-4);
 }
+.graph-quality__dim {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-1);
+  padding: var(--app-space-3) var(--app-space-3) var(--app-space-2);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-secondarycontainer);
+  overflow: hidden;
+
+  /* 顶轨色：按维度分主色随评级联动，比整卡染色克制 */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: var(--td-component-stroke, var(--td-component-border));
+  }
+  &:has(.is-good)::before { background: var(--td-success-color); }
+  &:has(.is-mid)::before { background: var(--td-warning-color); }
+  &:has(.is-bad)::before { background: var(--td-error-color); }
+}
 .graph-quality__dim-head {
-  margin: 0 0 var(--app-space-1);
+  margin: 0;
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: baseline;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-primary);
 }
@@ -2137,16 +2197,19 @@ loadIgnores();
   color: var(--td-text-color-placeholder);
 }
 .graph-quality__dim-score {
+  font-size: var(--app-text-xl);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+
   &.is-good { color: var(--td-success-color); }
   &.is-mid { color: var(--td-warning-color); }
   &.is-bad { color: var(--td-error-color); }
-  &.is-skip { color: var(--td-text-color-placeholder); }
+  &.is-skip { color: var(--td-text-color-placeholder); font-size: var(--app-text-sm); font-weight: 400; }
 }
 .graph-quality__dim-bar {
   height: 6px;
   border-radius: var(--app-radius-pill);
-  background: var(--td-bg-color-secondarycontainer);
+  background: color-mix(in srgb, var(--td-text-color-placeholder) 15%, transparent);
   overflow: hidden;
 }
 .graph-quality__dim-fill {
@@ -2158,12 +2221,12 @@ loadIgnores();
   &.is-bad { background: var(--td-error-color); }
 }
 .graph-quality__dim-issues {
-  margin: var(--app-space-1) 0 0;
+  margin: 0;
   font-size: var(--app-text-2xs);
   color: var(--td-text-color-secondary);
 }
 
-/* 指标格 */
+/* 指标格：数值加大为视觉主角，底色淡出成半透明让 6 格不再喧宾夺主 */
 .graph-quality__metrics {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -2177,12 +2240,13 @@ loadIgnores();
   gap: 2px;
   padding: var(--app-space-2) var(--app-space-1);
   border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-secondarycontainer);
+  background: color-mix(in srgb, var(--td-bg-color-secondarycontainer) 60%, transparent);
 }
 .graph-quality__metric-value {
-  font-size: var(--app-text-md);
+  font-size: var(--app-text-lg);
   font-weight: 600;
   color: var(--td-text-color-primary);
+  font-variant-numeric: tabular-nums;
 }
 .graph-quality__metric-label {
   font-size: var(--app-text-2xs);

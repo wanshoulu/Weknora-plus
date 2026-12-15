@@ -2034,8 +2034,6 @@ graphTemplate: {
       emptyAuditNotRunDesc: 'Click "Start AI content review" to check descriptions, relations and phrasings (30–60 s). Results stay on this page only.',
       emptyScoreNotRunTitle: 'Rule score has not run',
       emptyScoreNotRunDesc: 'Click "Recalculate score" for the structure score and four dimensions. Scoring does not modify the graph.',
-      glossaryTitle: 'What do these terms mean?',
-      glossaryBody: 'Graph quality: the name for three independent checks on the draft.\nRule score: instant score on 4 dimensions; seconds, read-only, no history.\nAI content review: a model checks descriptions, relations and phrasings (30–60 s), read-only.\nRelease check: looks for blockers and only answers whether release is allowed.\nRecall material: phrasings and aliases used for retrieval; this dimension is skipped when the source model is missing.\nSemantic description: whether node descriptions and phrasings match; skipped when the draft document is missing.\nIgnore: record a reason for a finding that needs no action, so it stops appearing.\nWrite to draft: save fixes into the draft; they reach the live graph only after publishing.',
       foldTools: 'Repair and governance tools (AI enhance, fill gaps, entity resolution, ignores)',
       foldDiag: 'Developer diagnostics (semantic check status, run details)',
       nextSteps: 'After a finding: "Locate" jumps to the node → "Ignore" records a reason when no action is needed → for fixes, use Fill gaps or AI enhance under "Settings and diagnostics" → write to the draft → publish on the Versions tab.',
