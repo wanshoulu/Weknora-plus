@@ -2196,9 +2196,11 @@ const sidebarDisplayGradeColor = computed(() => {
   if (g === 'C') return '#e37318';
   return g && g !== '—' ? '#d54941' : '#8C96A5';
 });
-/** 跳转质检 Tab：侧栏只展示结果，评分动作与细分指标都在质检页完成 */
+/** 跳转质检 Tab：侧栏只展示结果，评分动作与细分指标都在质检页完成。
+ *  只推 URL 不够——activeKbTab 是页签切换的唯一真源（watch 单向同步到 query），
+ *  所以必须 emit 让父组件改 activeKbTab，与 onQualityLocate 的对称方向。 */
 const goQualityTab = () => {
-  router.push({ query: { ...route.query, tab: 'quality' } });
+  emit('view-quality');
 };
 const GRADE_LABELS: Record<string, string> = { A: '优秀', B: '良好', C: '合格', D: '偏弱', F: '不合格' };
 const gradeLabel = computed(() => GRADE_LABELS[sidebarDisplayGrade.value] ?? sidebarDisplayGrade.value);
@@ -2826,7 +2828,10 @@ const rawEdgeJson = (edge: { id: string; props?: Record<string, unknown> }): str
 const edgeCount = computed(() => graphDoc.value?.edges.length || 0);
 
 /* ---------- 画布编辑（仅草稿状态开放）：编辑/连线/撤销/重做/保存草稿 ---------- */
-const emit = defineEmits<{ (e: 'graph-saved'): void }>();
+const emit = defineEmits<{
+  (e: 'graph-saved'): void;
+  (e: 'view-quality'): void;
+}>();
 
 const editMode = ref(false);
 

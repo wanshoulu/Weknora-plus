@@ -73,6 +73,11 @@ const onQualityLocate = (nodeId: string) => {
     graphExplorerRef.value?.focusNode(nodeId);
   });
 };
+/** 图谱侧栏「查看质检详情」：切到质检 tab（与 onQualityLocate 对称的反向切换；
+ *  activeKbTab 是页签唯一真源，watch 会把 tab=quality 同步到 URL） */
+const onViewQuality = () => {
+  activeKbTab.value = 'quality';
+};
 
 const onGraphMutated = () => {
   graphVersionsRef.value?.refresh();
@@ -2598,6 +2603,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           ref="graphExplorerRef"
           :knowledge-base-id="kbId"
           @graph-saved="onGraphMutated"
+          @view-quality="onViewQuality"
         />
         <GraphVersionsTab
           v-else-if="!isNativeGraphKB && activeKbTab === 'versions' && kbId"
