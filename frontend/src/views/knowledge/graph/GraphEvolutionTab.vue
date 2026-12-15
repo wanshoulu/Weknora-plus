@@ -1152,6 +1152,14 @@ onUnmounted(stopPolling);
 
 <style lang="less" scoped>
 .graph-evolution {
+  /* #243 自带滚动盒：宿主 .wiki-main-area 是 block + overflow:hidden + 定高，子组件必须
+     自己滚，否则内容被裁且滚轮无效（实测 evolve 曾裁 1356px 不可达）。用 height:100% 而非
+     flex:1——宿主不是 flex 容器，flex:1 在此不生效（versions tab 正因写 flex:1 而裁 16px）。
+     box-sizing:border-box 让 padding 不撑出宿主高度。对齐 GraphExplorer 根范式。 */
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--app-space-4);
   display: flex;
   flex-direction: column;
