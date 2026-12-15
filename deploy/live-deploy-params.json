@@ -1,0 +1,312 @@
+[
+  {
+    "container_name": "graph-builder",
+    "source_inspect_file": "graph-builder.json",
+    "image": "graph-builder:v20261211",
+    "command": null,
+    "entrypoint": [
+      "java",
+      "-XX:MaxRAMPercentage=75",
+      "-jar",
+      "app.jar"
+    ],
+    "working_dir": "/app",
+    "restart_policy": {
+      "Name": "unless-stopped",
+      "MaximumRetryCount": 0
+    },
+    "network_mode": "weknora-graph-preview-net",
+    "network_aliases": {
+      "weknora-graph-preview-net": [
+        "graph-builder"
+      ]
+    },
+    "container_ip": {
+      "weknora-graph-preview-net": "172.20.0.6"
+    },
+    "port_bindings": {},
+    "exposed_ports": [
+      "18090/tcp"
+    ],
+    "healthcheck": {
+      "Test": [
+        "CMD-SHELL",
+        "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18090' || exit 1"
+      ],
+      "Interval": 15000000000,
+      "Timeout": 5000000000,
+      "Retries": 8
+    },
+    "mounts": [
+      {
+        "type": "volume",
+        "name": "graph-builder-data",
+        "source": "/var/lib/docker/volumes/graph-builder-data/_data",
+        "destination": "/data",
+        "mode": "z",
+        "rw": true
+      }
+    ],
+    "env_plain": [
+      "EMBEDDING_CACHE=true",
+      "PORT=18090",
+      "QWEN_EMBEDDING_API_STYLE=openai",
+      "QWEN_EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5",
+      "EMBEDDING_CACHE_MAX_ENTRIES=3000",
+      "QWEN_EMBEDDING_ENDPOINT=http://172.20.0.1:61462/v1/embeddings",
+      "LLM_MODEL=deepseek-v4-flash",
+      "NEO4J_DEPLOY_URL=bolt://neo4j:7687",
+      "LLM_ENDPOINT=https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1",
+      "INTENT_EMBEDDING_ROUTE=qwen3.7-text-embedding",
+      "DATA_DIR=/data",
+      "LLM_TIMEOUT_MILLIS=120000",
+      "PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "JAVA_HOME=/opt/java/openjdk",
+      "LANG=en_US.UTF-8",
+      "LANGUAGE=en_US:en",
+      "LC_ALL=en_US.UTF-8",
+      "JAVA_VERSION=jdk-17.0.21.1+2"
+    ],
+    "env_secret_keys_REDACTED": [
+      "GRAPH_BUILDER_SERVICE_TOKEN",
+      "LLM_KEY",
+      "NEO4J_DEPLOY_PASSWORD",
+      "QWEN_EMBEDDING_API_KEY",
+      "QWEN_KEY"
+    ],
+    "memory_limit_bytes": 0,
+    "nano_cpus": 0,
+    "cap_add": null,
+    "privileged": false,
+    "log_driver": "json-file",
+    "created": "2026-12-11T05:41:56.637898753Z",
+    "state": "running",
+    "restart_count": 0
+  },
+  {
+    "container_name": "intent-engine",
+    "source_inspect_file": "intent-engine.json",
+    "image": "weknora-intent-engine:stopfix",
+    "command": [
+      "node",
+      "server.js"
+    ],
+    "entrypoint": [
+      "docker-entrypoint.sh"
+    ],
+    "working_dir": "/app",
+    "restart_policy": {
+      "Name": "unless-stopped",
+      "MaximumRetryCount": 0
+    },
+    "network_mode": "weknora-graph-preview-net",
+    "network_aliases": {
+      "weknora-graph-preview-net": [
+        "intent-engine"
+      ]
+    },
+    "container_ip": {
+      "weknora-graph-preview-net": "172.20.0.7"
+    },
+    "port_bindings": {
+      "18091/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "18091"
+        }
+      ]
+    },
+    "exposed_ports": [
+      "18091/tcp"
+    ],
+    "healthcheck": {
+      "Test": [
+        "CMD-SHELL",
+        "node -e \"require('http').get('http://127.0.0.1:18091/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""
+      ],
+      "Interval": 30000000000,
+      "Timeout": 5000000000,
+      "Retries": 3
+    },
+    "mounts": [],
+    "env_plain": [
+      "PORT=18091",
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "NODE_VERSION=20.20.2",
+      "YARN_VERSION=1.22.22"
+    ],
+    "env_secret_keys_REDACTED": [
+      "DEEPSEEK_KEY",
+      "LOCAL_EMBED_TOKEN",
+      "QWEN_KEY"
+    ],
+    "memory_limit_bytes": 0,
+    "nano_cpus": 0,
+    "cap_add": null,
+    "privileged": false,
+    "log_driver": "json-file",
+    "created": "2026-12-14T07:58:16.392915037Z",
+    "state": "running",
+    "restart_count": 0
+  },
+  {
+    "container_name": "weknora-graph-preview-app",
+    "source_inspect_file": "weknora-graph-preview-app.json",
+    "image": "weknora-graph-app:stopfix228",
+    "command": [
+      "./WeKnora"
+    ],
+    "entrypoint": [
+      "./scripts/docker-entrypoint.sh"
+    ],
+    "working_dir": "/app",
+    "restart_policy": {
+      "Name": "unless-stopped",
+      "MaximumRetryCount": 0
+    },
+    "network_mode": "weknora-graph-preview-net",
+    "network_aliases": {
+      "weknora-graph-preview-net": [
+        "app"
+      ]
+    },
+    "container_ip": {
+      "weknora-graph-preview-net": "172.20.0.8"
+    },
+    "port_bindings": {
+      "8080/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "61471"
+        }
+      ]
+    },
+    "exposed_ports": [
+      "8080/tcp"
+    ],
+    "healthcheck": null,
+    "mounts": [
+      {
+        "type": "volume",
+        "name": "weknora-graph-preview_docreader-tmp",
+        "source": "/var/lib/docker/volumes/weknora-graph-preview_docreader-tmp/_data",
+        "destination": "/tmp/docreader",
+        "mode": "z",
+        "rw": true
+      },
+      {
+        "type": "volume",
+        "name": "weknora-graph-preview_files",
+        "source": "/var/lib/docker/volumes/weknora-graph-preview_files/_data",
+        "destination": "/data/files",
+        "mode": "z",
+        "rw": true
+      }
+    ],
+    "env_plain": [
+      "DB_DRIVER=postgres",
+      "DB_HOST=postgres",
+      "DB_NAME=weknora_graph",
+      "DB_PORT=5432",
+      "DB_USER=graph",
+      "DOCREADER_ADDR=docreader:50051",
+      "FRONTEND_BASE_URL=http://192.144.137.185:61470",
+      "GENERATE_QUESTIONS_MAX_TOKENS=4096",
+      "GIN_MODE=release",
+      "GRAPH_BUILDER_ADDR=http://graph-builder:18090",
+      "GRAPH_BUILDER_AUTO_APPROVE=true",
+      "GRAPH_INTENT_ENGINE_ADDR=http://intent-engine:18091",
+      "LLM_DEBUG_LOG=false",
+      "LOCAL_STORAGE_BASE_DIR=/data/files",
+      "LOG_LEVEL=warn",
+      "NEO4J_ENABLE=true",
+      "NEO4J_URI=bolt://neo4j:7687",
+      "NEO4J_USERNAME=neo4j",
+      "REDIS_ADDR=redis:6379",
+      "REDIS_DB=0",
+      "RETRIEVE_DRIVER=postgres",
+      "SSRF_WHITELIST=172.20.0.1",
+      "STORAGE_TYPE=local",
+      "TZ=Asia/Shanghai",
+      "WEKNORA_ASYNQ_CORE_CONCURRENCY=1",
+      "WEKNORA_ASYNQ_ENRICHMENT_CONCURRENCY=1",
+      "WEKNORA_ASYNQ_POSTPROCESS_CONCURRENCY=4",
+      "WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_EMAIL=graph@example.invalid",
+      "WEKNORA_MODEL_MAX_CONCURRENCY=8",
+      "WEKNORA_SANDBOX_DOCKER_ENABLED=false",
+      "WEKNORA_TENANT_ENABLE_CROSS_TENANT_ACCESS=false",
+      "BROWSERSKILL_BINARY=/opt/weknora/browserskill/bsk",
+      "BROWSERSKILL_EXTENSION_PATH=/opt/weknora/browserskill/browser-skill-weknora-0.3.1.zip",
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ],
+    "env_secret_keys_REDACTED": [
+      "DB_PASSWORD",
+      "GRAPH_BUILDER_SERVICE_TOKEN",
+      "JWT_SECRET",
+      "NEO4J_PASSWORD",
+      "REDIS_PASSWORD",
+      "SYSTEM_AES_KEY"
+    ],
+    "memory_limit_bytes": 0,
+    "nano_cpus": 0,
+    "cap_add": null,
+    "privileged": false,
+    "log_driver": "json-file",
+    "created": "2026-12-14T12:05:17.42985237Z",
+    "state": "running",
+    "restart_count": 0
+  },
+  {
+    "container_name": "weknora-graph-preview-frontend",
+    "source_inspect_file": "weknora-graph-preview-frontend.json",
+    "image": "weknora-frontend-progress:v40",
+    "command": null,
+    "entrypoint": [
+      "/docker-entrypoint.sh"
+    ],
+    "working_dir": "/",
+    "restart_policy": {
+      "Name": "unless-stopped",
+      "MaximumRetryCount": 0
+    },
+    "network_mode": "weknora-graph-preview-net",
+    "network_aliases": {
+      "weknora-graph-preview-net": null
+    },
+    "container_ip": {
+      "weknora-graph-preview-net": "172.20.0.9"
+    },
+    "port_bindings": {
+      "80/tcp": [
+        {
+          "HostIp": "",
+          "HostPort": "61470"
+        }
+      ]
+    },
+    "exposed_ports": [
+      "80/tcp"
+    ],
+    "healthcheck": null,
+    "mounts": [],
+    "env_plain": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "NGINX_VERSION=1.30.3",
+      "PKG_RELEASE=1",
+      "DYNPKG_RELEASE=1",
+      "NJS_VERSION=0.9.9",
+      "NJS_RELEASE=1",
+      "ACME_VERSION=0.4.1",
+      "MAX_FILE_SIZE_MB=50"
+    ],
+    "env_secret_keys_REDACTED": [],
+    "memory_limit_bytes": 0,
+    "nano_cpus": 0,
+    "cap_add": null,
+    "privileged": false,
+    "log_driver": "json-file",
+    "created": "2026-12-15T13:55:42.565918423Z",
+    "state": "running",
+    "restart_count": 0
+  }
+]

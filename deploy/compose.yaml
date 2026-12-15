@@ -1,0 +1,218 @@
+# weknora-graph-preview —— 运行态编排（192.144.137.185）
+#
+# 镜像由构建机产出后 docker load 到本机；主 compose 刻意不含 build 段，
+# 因为这台机器没有源码树。需要重建镜像时用 compose.build.yaml
+# （要求同机存在 weknora-graph-src / graph-builder-src）。
+#
+# 第 8 个组件是宿主上的 embedding.py（172.20.0.1:61462，512 维），
+# 由 systemd unit linggan-knowledge-embedding.service 守护（该 unit 设了
+# WEKNORA_EMBEDDING_MODEL_DIR 并有资源/权限硬化）；它不在容器网络编排内，
+# 但 graph-builder 的向量化与意图匹配强依赖它。
+#
+# 内存预算：物理 3.6G + swap 1.9G。下列 mem_limit 合计约 3.7G，
+# 另需给宿主 embedding.py 预留约 300MB；不要再上调，大图会 OOM。
+services:
+  frontend:
+    image: weknora-frontend-progress:v16
+    container_name: weknora-graph-preview-frontend
+    restart: unless-stopped
+    ports: ["0.0.0.0:61470:80"]
+    environment:
+      APP_HOST: app
+      APP_PORT: "8080"
+      DEFAULT_LOCALE: zh-CN
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      app:
+        condition: service_healthy
+
+  app:
+    image: weknora-graph-app:stalefix
+    container_name: weknora-graph-preview-app
+    restart: unless-stopped
+    ports: ["127.0.0.1:61471:8080"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file: .env
+    environment:
+      GIN_MODE: release
+      LOG_LEVEL: warn
+      LLM_DEBUG_LOG: "false"
+      DB_DRIVER: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: graph
+      DB_NAME: weknora_graph
+      RETRIEVE_DRIVER: postgres
+      REDIS_ADDR: redis:6379
+      REDIS_DB: "0"
+      DOCREADER_ADDR: docreader:50051
+      NEO4J_ENABLE: "true"
+      # 只保留本机容器网桥；旧机 172.22.0.1 已下线，不该留在白名单里。
+      SSRF_WHITELIST: "172.20.0.1"
+      # graph-builder 的 REQUIRE_PUBLISH_APPROVAL 是治理门禁。代码默认 false
+      # （不绕过、返回 409 待审批）；这里是预览试验台，显式启用自动审批，
+      # 把「WeKnora 中具备 KB 编辑权限的用户点击发布」视为审批动作，并会在
+      # 后端日志与响应里留下 auto-approved 审计痕迹。切生产时改成 false，
+      # 由 graph-builder 侧人工审批，不要保留这一行。
+      GRAPH_BUILDER_AUTO_APPROVE: "true"
+      # 语义路走宿主机 bge-small-zh 服务（172.20.0.1:61462，key 与 WeKnora 模型表同源），
+      # 裁决路走火山引擎网关 deepseek-v4-flash（WeKnora KnowledgeQA 默认模型同源）。
+
+      # 图谱意图消费引擎（intent-engine sidecar）。graph KB 在本会话被
+      # @ 选中时，GRAPH_INTENT 管线阶段会调用它试问并注入命中的意图。
+      GRAPH_INTENT_ENGINE_ADDR: "http://intent-engine:18091"
+
+      # 问题生成：deepseek-v4-flash 推理型模型思考占用 2048 预算导致空返回重试，提高到 4096
+      GENERATE_QUESTIONS_MAX_TOKENS: "4096"
+      STORAGE_TYPE: local
+      LOCAL_STORAGE_BASE_DIR: /data/files
+      WEKNORA_SANDBOX_DOCKER_ENABLED: "false"
+      WEKNORA_TENANT_ENABLE_CROSS_TENANT_ACCESS: "false"
+      WEKNORA_ASYNQ_CORE_CONCURRENCY: "1"
+      WEKNORA_ASYNQ_POSTPROCESS_CONCURRENCY: "4"
+      WEKNORA_ASYNQ_ENRICHMENT_CONCURRENCY: "1"
+      WEKNORA_MODEL_MAX_CONCURRENCY: "8"
+      WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_EMAIL: graph@example.invalid
+      FRONTEND_BASE_URL: http://192.144.137.185:61470
+      TZ: Asia/Shanghai
+    volumes:
+      - files:/data/files
+      - docreader-tmp:/tmp/docreader:ro
+    mem_limit: 768m
+    cpus: 2
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      docreader:
+        condition: service_started
+
+  # 原先是散落在编排外的 docker run：没有 healthcheck、不在 compose 生命周期里，
+  # 重建整套环境时会被漏掉。收编后与 app 共用同一个内网令牌。
+  graph-builder:
+    image: graph-builder:latest
+    container_name: graph-builder
+    restart: unless-stopped
+    # 显式覆盖镜像里的 -XX:MaxRAMPercentage=75：在 3.6G 机器上 JVM 会想吃
+    # 2.7G；项目 README 也要求小内存机器显式给 -Xmx。
+    entrypoint: ["java", "-Xmx512m", "-jar", "app.jar"]
+    command: []
+    env_file: graph-builder.env
+    environment:
+      GRAPH_BUILDER_SERVICE_TOKEN: ${GRAPH_BUILDER_SERVICE_TOKEN}
+      PORT: "18090"
+      EMBEDDING_CACHE_MAX_ENTRIES: "3000"
+      QWEN_EMBEDDING_MODEL: BAAI/bge-small-zh-v1.5
+      QWEN_EMBEDDING_API_STYLE: openai
+      INTENT_EMBEDDING_ROUTE: qwen
+    volumes:
+      - graph-builder-data:/data
+    mem_limit: 768m
+    healthcheck:
+      # eclipse-temurin:17-jre 不带 curl；用 bash 的 /dev/tcp 做端口探活。
+      # 应用级探活路径是 GET /healthz（HealthController），供外部探针使用。
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18090' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    depends_on:
+      neo4j:
+        condition: service_started
+
+  intent-engine:
+    image: weknora-intent-engine:profile1
+    container_name: intent-engine
+    environment:
+      # 语义向量召回（bge-small-zh，宿主机 172.20.0.1:61462，与 WeKnora embedding 模型同源）
+      # 与 LLM 裁决（deepseek-v4-flash，火山网关，与 KnowledgeQA 默认模型同源）。
+      QWEN_KEY: ${QWEN_KEY}
+      DEEPSEEK_KEY: ${DEEPSEEK_KEY}
+      LOCAL_EMBED_TOKEN: ${LOCAL_EMBED_TOKEN}
+    restart: unless-stopped
+    # 图谱意图试问消费引擎（规则模式，离线可用，无第三方依赖）。
+    # 只读调用方传入的图谱文档，无服务端状态、无写操作。
+    ports: ["127.0.0.1:18091:18091"]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:18091/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  docreader:
+    image: wechatopenai/weknora-docreader@sha256:8c71ec3cc2e291829c3938d2c7dc5f921c1d10551c8774bf844c83bc4aa3cb84
+    container_name: weknora-graph-preview-docreader
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: WARNING
+      DOCREADER_IMAGE_OUTPUT_DIR: /tmp/docreader
+      DOCREADER_GRPC_MAX_WORKERS: "1"
+      DOCREADER_PREPROCESS_MAX_WORKERS: "1"
+      MAX_FILE_SIZE_MB: "50"
+    volumes:
+      - docreader-tmp:/tmp/docreader
+    mem_limit: 512m
+    cpus: 2
+
+  postgres:
+    image: paradedb/paradedb@sha256:78d65750f0f88a56548526201bcab9910f83b90fe929cdbf979890f3f80b0f95
+    container_name: weknora-graph-preview-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: graph
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: weknora_graph
+    volumes:
+      - database:/var/lib/postgresql/data
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U graph -d weknora_graph"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis@sha256:c9d92d840fd011c908f040592857c724ae6d877f2aba5c40ad963276507386b2
+    container_name: weknora-graph-preview-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 128m
+
+  neo4j:
+    image: neo4j@sha256:155c8aad10d5c838bc3bbc476c0418779086547822acb214ec5e3d49ba336907
+    container_name: weknora-graph-preview-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
+      NEO4J_PLUGINS: '["apoc"]'
+    volumes:
+      - neo4jdata:/data
+    mem_limit: 768m
+
+networks:
+  default:
+    name: weknora-graph-preview-net
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1
+
+volumes:
+  files:
+  database:
+  docreader-tmp:
+  neo4jdata:
+  graph-builder-data:
+    name: graph-builder-data
