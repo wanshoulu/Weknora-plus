@@ -357,20 +357,20 @@
         </template>
       </div>
 
-      <!-- 打分（质检快照） -->
-      <!-- 质量评分：graph-builder QualityPanel 同款分类打分
-           （结构完整性/召回素材/语义描述/图连通性 四维度加权 + 总分 + 等级 + 建议 + 关键问题） -->
+      <!-- 质量评分（结果快照）：与质检 Tab 同一接口同一口径，只展示结果；
+           四维业务口径 结构完整性/内容完整性/语义充分性/图联通性（commit 196ddf4 产品口径），
+           总分同质检 Tab 的诚实分算法（未评估维度按 0 分计入）；评分动作与细分指标在质检 Tab，
+           「查看质检详情」跳转过去。 -->
       <div class="graph-explorer__panel">
         <div class="graph-explorer__panel-head">
           <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.scoreTitle') }}</p>
           <t-button
             size="small"
             variant="text"
-            :loading="sidebarScoreLoading"
-            @click="loadSidebarScore"
+            @click="goQualityTab"
           >
-            <template #icon><t-icon name="refresh" /></template>
-            {{ sidebarScore ? t('knowledgeEditor.graphExplorer.scoreRescan') : t('knowledgeEditor.graphExplorer.scoreLoad') }}
+            {{ t('knowledgeEditor.graphExplorer.scoreViewDetail') }}
+            <template #icon><t-icon name="chevron-right" /></template>
           </t-button>
         </div>
         <template v-if="sidebarScore">
@@ -378,12 +378,21 @@
           <div class="graph-explorer__score-head">
             <span
               class="graph-explorer__score-ring"
-              :style="{ color: gradeColor, borderColor: gradeColor, background: gradeColor + '14' }"
-            >{{ sidebarScore.overall === null || sidebarScore.overall === undefined ? '—' : sidebarScore.overall }}</span>
+              :style="{ color: sidebarDisplayGradeColor, borderColor: sidebarDisplayGradeColor, background: sidebarDisplayGradeColor + '14' }"
+            >{{ sidebarDisplayScore }}</span>
             <div class="graph-explorer__score-meta">
-              <span class="graph-explorer__score-grade" :style="{ color: gradeColor }">
-                {{ sidebarScore.grade || '-' }} · {{ gradeLabel }}
+              <span class="graph-explorer__score-grade" :style="{ color: sidebarDisplayGradeColor }">
+                {{ sidebarDisplayGrade }} · {{ gradeLabel }}
               </span>
+              <t-tag
+                v-if="sidebarHasSkipped"
+                size="small"
+                theme="warning"
+                variant="light"
+                class="graph-explorer__score-blocking"
+              >
+                {{ t('knowledgeEditor.graphExplorer.scorePartialTag') }}
+              </t-tag>
               <t-tag
                 v-if="sidebarScore.blocking"
                 size="small"
@@ -1594,7 +1603,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import { getKnowledgeDetailsCon, listKnowledgeFiles } from '@/api/knowledge-base';
@@ -1661,6 +1670,7 @@ import SceneView from './SceneView.vue';
 
 const props = defineProps<{ knowledgeBaseId: string }>();
 const router = useRouter();
+const route = useRoute();
 const { t, te } = useI18n();
 
 const canvasUrl = `${import.meta.env.BASE_URL}tools/graph-intent-visual.html?embed=1`;
@@ -2156,14 +2166,42 @@ const DIM_LABELS: Record<string, string> = {
   semantic: '语义充分性',
 };
 const dimLabel = (dim: QualityDimension) => DIM_LABELS[dim.key] ?? dim.name;
-const GRADE_LABELS: Record<string, string> = { A: '优秀', B: '良好', C: '合格', D: '偏弱', F: '不合格' };
-const gradeLabel = computed(() => GRADE_LABELS[sidebarScore.value?.grade ?? ''] ?? sidebarScore.value?.grade ?? '-');
-const gradeColor = computed(() => {
-  const g = sidebarScore.value?.grade;
+/** 展示用总分（与质检 Tab displayScore 同口径）：有维度未评估时，未评估按 0 分
+ *  计入全权重总分，取代上游「剩余维度归一化」的假满分。侧栏与质检 Tab 必须
+ *  显示同一个分数，否则就是两套评分。 */
+const sidebarHasSkipped = computed(() =>
+  (sidebarScore.value?.dimensions || []).some(d => d.skipped || d.score == null));
+const sidebarDisplayScore = computed<number | string>(() => {
+  const dims = sidebarScore.value?.dimensions || [];
+  if (!dims.length) return sidebarScore.value?.overall ?? '—';
+  const totalWeight = dims.reduce((s, d) => s + (d.weight ?? 0), 0);
+  if (sidebarHasSkipped.value && totalWeight > 0) {
+    const weighted = dims.reduce((s, d) => s + (d.skipped || d.score == null ? 0 : (d.score ?? 0)) * (d.weight ?? 0), 0);
+    return Math.round(weighted / totalWeight);
+  }
+  return sidebarScore.value?.overall ?? '—';
+});
+const sidebarDisplayGrade = computed(() => {
+  if (!sidebarHasSkipped.value) return sidebarScore.value?.grade || '—';
+  const v = sidebarDisplayScore.value;
+  if (typeof v !== 'number') return '—';
+  if (v >= 90) return 'A';
+  if (v >= 75) return 'B';
+  if (v >= 60) return 'C';
+  return 'D';
+});
+const sidebarDisplayGradeColor = computed(() => {
+  const g = sidebarDisplayGrade.value;
   if (g === 'A' || g === 'B') return '#2ba471';
   if (g === 'C') return '#e37318';
-  return g ? '#d54941' : '#8C96A5';
+  return g && g !== '—' ? '#d54941' : '#8C96A5';
 });
+/** 跳转质检 Tab：侧栏只展示结果，评分动作与细分指标都在质检页完成 */
+const goQualityTab = () => {
+  router.push({ query: { ...route.query, tab: 'quality' } });
+};
+const GRADE_LABELS: Record<string, string> = { A: '优秀', B: '良好', C: '合格', D: '偏弱', F: '不合格' };
+const gradeLabel = computed(() => GRADE_LABELS[sidebarDisplayGrade.value] ?? sidebarDisplayGrade.value);
 /** 维度条颜色（graph-builder 同阈值：>=75 绿 / >=50 黄 / 其余红） */
 const dimColor = (score: number | null, skipped?: boolean) => {
   const v = skipped || score === null ? 0 : score;
@@ -3725,6 +3763,7 @@ const prefetchDraftCount = async () => {
     draftArchivedCount.value = 0;
   }
 };
+onMounted(() => { loadSidebarScore(); });
 onMounted(prefetchDraftCount);
 
 /* 定位节点：外部(质检问题清单)调用，画布聚焦并选中 */

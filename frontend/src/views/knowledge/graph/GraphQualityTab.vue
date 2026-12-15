@@ -188,7 +188,7 @@
         <div v-if="report.score.dimensions?.length" class="graph-quality__dims">
           <div v-for="dim in report.score.dimensions" :key="dim.key" class="graph-quality__dim">
             <p class="graph-quality__dim-head">
-              <span>{{ dim.name }} <em class="graph-quality__dim-weight">({{ dim.weight ?? 0 }}%)</em></span>
+              <span>{{ dimLabel(dim) }} <em class="graph-quality__dim-weight">({{ dim.weight ?? 0 }}%)</em></span>
               <span class="graph-quality__dim-score" :class="dimClass(dim)">{{ dim.skipped ? t('knowledgeEditor.graphQuality.dimSkipped') : dim.score }}</span>
             </p>
             <div class="graph-quality__dim-bar"><div class="graph-quality__dim-fill" :class="dimClass(dim)" :style="{ width: dimWidth(dim) }" /></div>
@@ -449,6 +449,16 @@ interface QualityDimension {
   issues?: number;
   skipped?: boolean;
 }
+/** 四维业务口径显示名（与图谱侧栏 DIM_LABELS 同一套，commit 196ddf4 产品口径）：
+ *  上游下发的是 recall=召回素材 / semantic=语义描述，界面统一显示
+ *  recall=内容完整性 / semantic=语义充分性，两处不再各叫各的。 */
+const DIM_LABELS: Record<string, string> = {
+  structure: '结构完整性',
+  connectivity: '图联通性',
+  recall: '内容完整性',
+  semantic: '语义充分性',
+};
+const dimLabel = (dim: QualityDimension) => DIM_LABELS[dim.key ?? ''] ?? dim.name ?? dim.key ?? '';
 interface QualityAdvice {
   kind?: string;
   label?: string;
@@ -561,7 +571,7 @@ const skippedDims = computed(() => {
 });
 const hasSkippedDims = computed(() => skippedDims.value.length > 0);
 const skippedDimNames = computed(() =>
-  skippedDims.value.map(d => d.name || d.key || '').filter(Boolean).join('、'),
+  skippedDims.value.map(d => dimLabel(d)).filter(Boolean).join('、'),
 );
 
 /* ---------- 评分卡：四维 / 指标 / 建议 ---------- */
