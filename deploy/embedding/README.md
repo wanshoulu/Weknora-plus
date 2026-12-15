@@ -46,18 +46,28 @@ LOAD_PROOF=PASS 且有鉴别力：同负载下旧版 CONN_FAIL 16/96 + health p5
 - ⚠️ 同名同端口的 `weknora-embedding.service` **缺** `WEKNORA_EMBEDDING_MODEL_DIR` env → 模型加载
   即崩（永远到不了 bind），已 stop+disable，**勿启用**（零 failover 价值；可逆 `enable --now`）
 
-## 校验状态（诚实标注）
+## 校验状态（2026-12-16 SSH 恢复后已补做）
 
-本副本来自本地 2026-12-14 的 #229 部署源（经 `swap229.sh` 部署、LOAD_PROOF=PASS 验证通过），
-特征齐全：`ThreadingHTTPServer`×3、`Semaphore`、`/health`、backlog 注释均在。
+首次入库（commit `4759732`）时运行机磁盘满、SSH 不可达，本副本取自本地 2026-12-14 的 #229
+部署源，当时诚实标注「与线上逐字节一致性待校验」。SSH 恢复后已补做校验，**发现并修正了一处差异**：
 
-**其与运行机线上版的逐字节 sha256 一致性，待运行机 SSH 恢复后补做校验**（当前运行机磁盘满、
-sshd 无法 fork 会话，不可达）。若届时线上版与此不同，以线上版为准更新本文件。
+- 用 `sha256sum` 对比运行机线上 `/home/ubuntu/weknora-finance-poc/embedding.py`（sha `421180f5…`，
+  157 行，纯 LF）与首次入库版（sha `15275156…`）：**逐字节不同**。
+- `diff` 定位**唯一差异在第 70 行**的模型 fallback 默认路径：
+  - 首次入库版（本地副本，陈旧）：`/home/ubuntu/worktrees/knowledge-factory-m1-probes/.m1-local/embedding-model`
+  - 运行机线上版（正确）：`/opt/linggan-knowledge-embedding/model`
+- 根因：本地副本取自 `fix-bge/embedding.py`（12-14 18:07 建），**早于**同目录 `fix-fallback-path.sh`
+  （12-14 21:51）对 fallback 路径的 sed 修正；线上跑的是修正后版本。这正是本文件早已记录的
+  「fallback 模型路径陈旧 → 任何不设 `WEKNORA_EMBEDDING_MODEL_DIR` 的新单元都会重蹈崩溃」的坑，
+  只是这次陈旧的是**入库副本自身**。
+- 处置：**以线上版为准**更新本文件（现 sha `421180f5…`，与线上逐字节一致）。#229 服务层特征
+  （`ThreadingHTTPServer`×3、`Semaphore`、`/health`、backlog 注释）在两版中均在，本次只修 fallback。
 
-## 仍缺失、待补的运维文件
+## 配套运维文件（同批纳入）
 
-审计（构建机全新 clone github/main）确认以下文件也从未进 git、只在运行机，待 SSH 恢复后一并纳入：
+- `../compose.yaml` —— 8 容器编排（**参考拓扑，已陈旧**，现役以 `../live-deploy-params.json` 为准）
+- `../live-deploy-params.json` —— 现役 4 容器 `docker inspect` 提取的权威部署参数
+- `../README.md` —— deploy 目录总说明
 
-- `compose.yaml` —— 服务编排（8 容器的 run 参数 / network alias / healthcheck）
-- 根 `.dockerignore` —— 被 `.gitignore` 第 2 行 `.*` 规则吞掉（`intent-engine/.dockerignore` 已
-  force-add 在册，根级仍缺）
+> 根 `.dockerignore` 经审计确认运行机上也**不存在**（构建走自足的 `Dockerfile.app.graph`），
+> 故非真缺口，不再列为待补。

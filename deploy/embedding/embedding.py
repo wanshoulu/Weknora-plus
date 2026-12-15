@@ -67,7 +67,7 @@ HOST = network['IPAM']['Config'][0]['Gateway']
 MODEL = 'BAAI/bge-small-zh-v1.5'
 model = TextEmbedding(MODEL, threads=1, local_files_only=True,
     cache_dir=os.environ.get('WEKNORA_EMBEDDING_MODEL_DIR',
-        '/home/ubuntu/worktrees/knowledge-factory-m1-probes/.m1-local/embedding-model'))
+        '/opt/linggan-knowledge-embedding/model'))
 
 # Concurrency limits (see header). Both are env-overridable so the box can be
 # retuned without editing the service.
