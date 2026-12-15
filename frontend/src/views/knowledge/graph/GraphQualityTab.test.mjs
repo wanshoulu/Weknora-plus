@@ -120,3 +120,17 @@ test('后端全部 category 必须被映射（不得整批 fallback 到「其他
   }
   assert.match(catFn, /graphQuality\.catOther/, '未列举项仍须有「其他」兜底')
 })
+
+// ── #246 导入源表：素材持久化链路的源码契约 ──
+//
+// derived 源表不计分是「100/A 假满分」的根因（详见上方 derived 契约）。解锁路径是
+// 把人工校订的源表模型持久化为草稿 .source.json（save-draft 带 sourceModel →
+// 上游 /save）。链路三环缺一不可，钉住：①对话框入口 ②rows 校验 ③saveGraphDraft
+// 调用点带 sourceModel。砍掉任何一环，用户就只能回到「评分永远是 skipped」。
+test('导入源表链路：入口 + rows 校验 + saveGraphDraft(sourceModel)', () => {
+  assert.match(script, /importSourceVisible/, '必须有导入源表对话框')
+  assert.match(script, /Array\.isArray\(m\.rows\) && \(m\.rows as unknown\[\]\)\.length > 0/, '粘贴内容必须校验 rows 数组非空')
+  assert.match(script, /saveGraphDraft\(/, '必须经 saveGraphDraft 持久化')
+  assert.match(script, /sourceModel: importSourceModel\.value/, '调用必须携带 sourceModel 字段')
+  assert.match(script, /fetchGraphDocument\(/, '保存时必须回拉当前草稿图（素材挂图上，不覆盖图）')
+})

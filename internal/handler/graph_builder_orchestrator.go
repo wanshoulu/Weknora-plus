@@ -2755,6 +2755,16 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// gbIsJSONObject 报告一段原始 JSON 是否为对象（不含 null）。
+func gbIsJSONObject(raw json.RawMessage) bool {
+	var probe any
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return false
+	}
+	_, ok := probe.(map[string]any)
+	return ok
+}
+
 func (h *GraphBuilderProxyHandler) SaveKBGraphDraft(c *gin.Context, kbId string) {
 	ctx := c.Request.Context()
 	// All four write endpoints share one asset on disk; serialise per KB so
@@ -2769,8 +2779,9 @@ func (h *GraphBuilderProxyHandler) SaveKBGraphDraft(c *gin.Context, kbId string)
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
 	var req struct {
-		Nodes []map[string]any `json:"nodes"`
-		Edges []map[string]any `json:"edges"`
+		Nodes       []map[string]any `json:"nodes"`
+		Edges       []map[string]any `json:"edges"`
+		SourceModel json.RawMessage  `json:"sourceModel"`
 	}
 	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
 		_ = c.Error(apperrors.NewBadRequestError("Invalid save-draft request body"))
@@ -2787,13 +2798,26 @@ func (h *GraphBuilderProxyHandler) SaveKBGraphDraft(c *gin.Context, kbId string)
 
 	schema := h.gbLoadAssetSchema(ctx, asset)
 	document := gbNormalizeDocument(gbCanvasDocument(req.Nodes, req.Edges, kbId, schema), schema)
+	// sourceModel 是可选的评分素材（源表模型）：上游 save 端点把它存为
+	// 草稿 .source.json，quality-scan 的 resolveContext 优先级 request >
+	// staged > draft 会拾取它，从而解锁 recall/semantic 两维计分。只透传
+	// 合法 JSON 对象；非对象（数字/字符串/数组）会破坏 SourceModel.normalize，
+	// 一律 400 拒绝而不是静默丢弃。
+	saveBody := gin.H{
+		"asset":    asset,
+		"document": document,
+	}
+	if len(req.SourceModel) > 0 && string(req.SourceModel) != "null" {
+		if !gbIsJSONObject(req.SourceModel) {
+			_ = c.Error(apperrors.NewBadRequestError("sourceModel must be a JSON object"))
+			return
+		}
+		saveBody["sourceModel"] = json.RawMessage(req.SourceModel)
+	}
 	var saved struct {
 		Saved bool `json:"saved"`
 	}
-	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/save", gin.H{
-		"asset":    asset,
-		"document": document,
-	}, &saved); err != nil {
+	if err := h.gbCall(ctx, http.MethodPost, "/api/org-graph/save", saveBody, &saved); err != nil {
 		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
 		return
 	}
