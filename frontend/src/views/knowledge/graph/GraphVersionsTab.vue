@@ -769,7 +769,12 @@ const openDeployPreview = async () => {
 
 <style lang="less" scoped>
 .graph-versions {
-  flex: 1;
+  /* #244 自带滚动盒：宿主 .wiki-main-area 是 block + overflow:hidden + 定高 662px，
+     且不是 flex 容器——原来写的 flex:1 在此**完全不生效**，height 落到 auto，于是
+     overflow:auto 永不触发滚动，实测被裁 16px 且真实滚轮 scrollTop 恒 0。改用
+     height:100% + box-sizing:border-box（对齐 #243 evolve / GraphExplorer 范式）。 */
+  box-sizing: border-box;
+  height: 100%;
   display: flex;
   flex-direction: column;
   gap: 8px;

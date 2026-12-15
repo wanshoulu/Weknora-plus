@@ -1682,6 +1682,15 @@ loadIgnores();
 
 /* ---------- 根容器 ---------- */
 .graph-quality {
+  /* #244 自带滚动盒：与 #243 前的 .graph-evolution 同病——宿主 .wiki-main-area 是
+     block + overflow:hidden + 定高，子组件必须自己滚。本块原先无 height/overflow，
+     内容一超过宿主高度就会被裁且滚轮无效（实测今日 clippedPx=0 只因内容 419px <
+     662px，属潜在缺陷）。范式经 uiverify-evo-fixprobe.mjs 实测选型：flex:1 无效，
+     height:100%+min-height:0+overflow-y:auto 有效。box-sizing 让 padding 不撑出宿主。 */
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--app-space-4);
   display: flex;
   flex-direction: column;
@@ -2107,12 +2116,12 @@ loadIgnores();
     position: absolute;
     inset: 0 0 auto;
     height: 120px;
-    background: color-mix(in srgb, var(--td-brand-color, var(--td-primary-color)) 4%, transparent);
+    background: color-mix(in srgb, var(--td-brand-color) 4%, transparent);
     pointer-events: none;
   }
   &:hover {
-    border-color: color-mix(in srgb, var(--td-brand-color, var(--td-primary-color)) 30%, var(--td-component-stroke));
-    box-shadow: var(--td-shadow-1, 0 1px 8px 0 rgba(0, 0, 0, 0.06));
+    border-color: color-mix(in srgb, var(--td-brand-color) 30%, var(--td-component-stroke));
+    box-shadow: var(--td-shadow-1);
   }
 }
 .graph-quality__score-main {
@@ -2188,7 +2197,7 @@ loadIgnores();
     position: absolute;
     inset: 0 0 auto;
     height: 3px;
-    background: var(--td-component-stroke, var(--td-component-border));
+    background: var(--td-component-stroke);
   }
   &:has(.is-good)::before { background: var(--td-success-color); }
   &:has(.is-mid)::before { background: var(--td-warning-color); }
