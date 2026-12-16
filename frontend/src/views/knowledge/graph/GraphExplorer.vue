@@ -26,12 +26,12 @@
       </t-input>
       <!-- 显示内容开关移到右侧统计面板（graph-builder 同款：统计与过滤一体化） -->
       <t-tooltip :content="t('knowledgeEditor.graphExplorer.fitView')">
-        <t-button variant="text" size="small" @click="fit">
+        <t-button variant="text" size="small" :aria-label="t('knowledgeEditor.graphExplorer.fitView')" @click="fit">
           <template #icon><t-icon name="fullscreen-2" /></template>
         </t-button>
       </t-tooltip>
       <t-tooltip :content="t('knowledgeEditor.graphExplorer.relayoutTip')">
-        <t-button variant="text" size="small" @click="relayout">
+        <t-button variant="text" size="small" :aria-label="t('knowledgeEditor.graphExplorer.relayoutTip')" @click="relayout">
           <template #icon><t-icon name="chart-bubble" /></template>
         </t-button>
       </t-tooltip>
@@ -87,17 +87,17 @@
           </t-button>
         </t-tooltip>
         <t-tooltip :content="t('knowledgeEditor.graphExplorer.ctxTemplateLibrary')">
-          <t-button variant="text" size="small" @click="templateLibraryVisible = true">
+          <t-button variant="text" size="small" :aria-label="t('knowledgeEditor.graphExplorer.ctxTemplateLibrary')" @click="templateLibraryVisible = true">
             <template #icon><t-icon name="folder-open" /></template>
           </t-button>
         </t-tooltip>
         <t-tooltip :content="t('knowledgeEditor.graphExplorer.undoTip')">
-          <t-button variant="text" size="small" :disabled="!canEditCanvas" @click="undoEdit">
+          <t-button variant="text" size="small" :aria-label="t('knowledgeEditor.graphExplorer.undoTip')" :disabled="!canEditCanvas" @click="undoEdit">
             <template #icon><t-icon name="swap-left" /></template>
           </t-button>
         </t-tooltip>
         <t-tooltip :content="t('knowledgeEditor.graphExplorer.redoTip')">
-          <t-button variant="text" size="small" :disabled="!canEditCanvas" @click="redoEdit">
+          <t-button variant="text" size="small" :aria-label="t('knowledgeEditor.graphExplorer.redoTip')" :disabled="!canEditCanvas" @click="redoEdit">
             <template #icon><t-icon name="swap-right" /></template>
           </t-button>
         </t-tooltip>
@@ -161,9 +161,21 @@
         <template #icon><t-icon name="add" /></template>
         {{ t('knowledgeEditor.graphExplorer.buildButton') }}
       </t-button>
+      <t-tooltip :content="sidebarOpen ? t('menu.collapseSidebar') : t('menu.expandSidebar')">
+        <t-button
+          variant="text"
+          size="small"
+          class="graph-explorer__sidebar-toggle"
+          :aria-label="sidebarOpen ? t('menu.collapseSidebar') : t('menu.expandSidebar')"
+          :aria-pressed="sidebarOpen"
+          @click="sidebarOpen = !sidebarOpen"
+        >
+          <template #icon><t-icon name="view-list" /></template>
+        </t-button>
+      </t-tooltip>
     </div>
 
-    <div class="graph-explorer__main">
+    <div class="graph-explorer__main" :class="{ 'is-editing': editMode, 'is-sidebar-hidden': !sidebarOpen }">
     <!-- 左栏：编辑模式=节点调色板；浏览模式=分域层级树（点击定位画布） -->
     <div class="graph-explorer__left">
       <div v-if="editMode" class="graph-explorer__palette">
@@ -304,6 +316,8 @@
           <button
             type="button"
             class="graph-explorer__analysis-toggle"
+            :aria-expanded="analysisOpen"
+            :aria-label="analysisOpen ? t('knowledgeEditor.graphExplorer.analysisCollapse') : t('knowledgeEditor.graphExplorer.analysisExpand')"
             @click="analysisOpen = !analysisOpen"
           >
             {{ analysisOpen ? t('knowledgeEditor.graphExplorer.analysisCollapse') : t('knowledgeEditor.graphExplorer.analysisExpand') }}
@@ -462,7 +476,7 @@
           <span class="graph-explorer__detail-dot" :style="{ background: nodeColor(selectedNode.type) }" />
           <span class="graph-explorer__detail-name">{{ selectedNode.name }}</span>
           <t-tag size="small" variant="light">{{ nodeTypeDisplay(selectedNode.type) }}</t-tag>
-          <button type="button" class="graph-explorer__detail-close" @click="selectedNode = null">
+          <button type="button" class="graph-explorer__detail-close" :aria-label="t('common.close')" @click="selectedNode = null">
             <t-icon name="close" size="14px" />
           </button>
         </div>
@@ -1647,6 +1661,7 @@ import {
   registerSessionBuild,
 } from '@/api/graph-builder/mock';
 import { useGraphCanvas } from './useGraphCanvas';
+import { useTheme } from '@/composables/useTheme';
 import {
   computeCentrality,
   detectCommunities,
@@ -1673,9 +1688,22 @@ const router = useRouter();
 const route = useRoute();
 const { t, te } = useI18n();
 
-const canvasUrl = `${import.meta.env.BASE_URL}tools/graph-intent-visual.html?embed=1`;
+const canvasUrl = `${import.meta.env.BASE_URL}tools/graph-intent-visual.html?embed=1&theme=${document.documentElement.getAttribute('theme-mode') === 'dark' ? 'dark' : 'light'}`;
 const canvasFrame = ref<HTMLIFrameElement | null>(null);
 const { frameReady, post, onCanvasMessage } = useGraphCanvas(canvasFrame);
+const { currentTheme } = useTheme();
+/** 右侧信息栏是否展开：窄屏默认收起为覆盖式面板，避免挤压画布 */
+const sidebarOpen = ref(window.innerWidth > 1024);
+const syncFrameTheme = () => {
+  if (!frameReady.value) return;
+  post({
+    type: 'graphTheme',
+    theme: document.documentElement.getAttribute('theme-mode') === 'dark' ? 'dark' : 'light',
+  });
+};
+watch(currentTheme, syncFrameTheme);
+const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+const onSystemThemeChange = () => syncFrameTheme();
 
 // 演示数据默认关闭：只有 VITE_GRAPH_DEMO_MODE=true 的演示构建才允许 mock
 // 回退。生产构建里任何上游失败都必须显示为错误，而不是一张假图。
@@ -1844,6 +1872,7 @@ const openEntityDetail = async (nodeId: string) => {
  *  重试——loadGraph 成功落 graphDoc、frameReady 置 true——两条件齐了才真正执行。 */
 const pendingLocate = ref<{ kind: 'node' | 'edge'; id: string } | null>(null);
 watch(frameReady, ready => {
+  if (ready) syncFrameTheme();
   if (ready && pendingLocate.value && graphDoc.value) {
     const p = pendingLocate.value;
     pendingLocate.value = null;
@@ -5155,13 +5184,17 @@ const refreshAfterBuild = () => {
 };
 
 onMounted(loadGraph);
-onMounted(() => window.addEventListener('knowledgeFileUploaded', onKnowledgeUploaded));
+onMounted(() => {
+  window.addEventListener('knowledgeFileUploaded', onKnowledgeUploaded);
+  themeMedia.addEventListener('change', onSystemThemeChange);
+});
 
 onUnmounted(() => {
   if (buildTimer) clearInterval(buildTimer);
   if (uploadPollTimer) clearInterval(uploadPollTimer);
   uploadPollTimer = null;
   window.removeEventListener('knowledgeFileUploaded', onKnowledgeUploaded);
+  themeMedia.removeEventListener('change', onSystemThemeChange);
 });
 </script>
 
@@ -5176,14 +5209,12 @@ onUnmounted(() => {
 .graph-explorer__toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 6px 4px;
   padding: 6px 12px;
-  flex-wrap: nowrap; /* 禁止换行堆叠：窄空间收缩搜索框而不是叠按钮 */
-  overflow-x: auto;
-  overflow-y: hidden;
   border-bottom: 1px solid var(--td-component-stroke);
   background: var(--td-bg-color-container);
-  scrollbar-width: thin;
+  min-width: 0;
 }
 .graph-explorer__toolbar > * {
   flex-shrink: 0;
@@ -5193,7 +5224,7 @@ onUnmounted(() => {
   min-width: 120px;
 }
 .graph-explorer__stat {
-  margin-left: auto; /* 统计/版本推到右端 */
+  padding: 0 2px;
   white-space: nowrap;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
@@ -5206,12 +5237,6 @@ onUnmounted(() => {
   width: 132px;
 }
 
-.graph-explorer__search {
-  width: 200px;
-}
-
-
-
 .graph-explorer__version {
   white-space: nowrap;
 }
@@ -5221,17 +5246,34 @@ onUnmounted(() => {
 }
 
 .graph-explorer__main {
+  position: relative;
   flex: 1;
-  display: flex;
+  display: grid;
+  grid-template-columns: clamp(160px, 16vw, 220px) minmax(0, 1fr) clamp(280px, 24vw, 360px);
   min-height: 0;
+  min-width: 0;
   gap: 12px;
   padding: 0 16px 16px;
+}
+.graph-explorer__main.is-editing {
+  grid-template-columns: 72px minmax(0, 1fr) clamp(280px, 24vw, 360px);
+}
+.graph-explorer__main.is-sidebar-hidden {
+  grid-template-columns: clamp(160px, 16vw, 220px) minmax(0, 1fr);
+}
+.graph-explorer__main.is-sidebar-hidden.is-editing {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+.graph-explorer__main.is-sidebar-hidden .graph-explorer__sidebar {
+  display: none;
 }
 /* 右侧栏只保留一个滚动容器：此前每个 panel 各自 overflow-y:auto + 侧栏也滚，
    形成嵌套滚动；再叠加 detail-head 的 top:-12px 负吸顶，滚动时标题会盖到
    统计卡片上，视觉上就是「功能卡片和内容重叠」。 */
 .graph-explorer__sidebar {
-  flex: 0 0 360px;
+  flex: none;
+  width: auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -5240,6 +5282,63 @@ onUnmounted(() => {
   min-height: 0;
   padding-bottom: 6px;
   scrollbar-width: thin;
+}
+@media (max-width: 1180px) {
+  .graph-explorer__main {
+    grid-template-columns: clamp(140px, 15vw, 180px) minmax(0, 1fr) clamp(250px, 26vw, 300px);
+    gap: 10px;
+    padding: 0 10px 10px;
+  }
+  .graph-explorer__main.is-editing {
+    grid-template-columns: 64px minmax(0, 1fr) clamp(250px, 26vw, 300px);
+  }
+  .graph-explorer__main.is-sidebar-hidden {
+    grid-template-columns: clamp(140px, 15vw, 180px) minmax(0, 1fr);
+  }
+  .graph-explorer__main.is-sidebar-hidden.is-editing {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .graph-explorer__panel {
+    padding: 12px 14px;
+  }
+}
+@media (max-width: 1024px) {
+  .graph-explorer__main,
+  .graph-explorer__main.is-editing,
+  .graph-explorer__main.is-sidebar-hidden,
+  .graph-explorer__main.is-sidebar-hidden.is-editing {
+    grid-template-columns: clamp(132px, 18vw, 160px) minmax(0, 1fr);
+  }
+  .graph-explorer__main.is-editing,
+  .graph-explorer__main.is-sidebar-hidden.is-editing {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  /* 窄屏右侧栏改为覆盖式面板，画布保持完整宽度 */
+  .graph-explorer__sidebar {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    bottom: 10px;
+    width: min(320px, calc(100% - 20px));
+    z-index: 8;
+    padding: 0;
+    border-radius: var(--app-radius-md, 10px);
+    background: var(--td-bg-color-container);
+    box-shadow: var(--td-shadow-2, 0 6px 20px rgba(0, 0, 0, 0.2));
+  }
+  .graph-explorer__main.is-sidebar-hidden .graph-explorer__sidebar {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-explorer *,
+  .graph-explorer *::before,
+  .graph-explorer *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
 }
 .graph-explorer__panel {
   flex: 0 0 auto;
@@ -5933,7 +6032,9 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .graph-explorer__left {
-  flex: 0 0 180px;
+  flex: none;
+  width: auto;
+  min-width: 0;
   display: flex;
   min-height: 0;
 }
@@ -6657,8 +6758,8 @@ aside :deep(.t-select) {
   border: 1px solid #e3e8ee; border-left: 3px solid #c8cdd6;
   border-radius: var(--app-radius-md); padding: 9px 11px; margin-bottom: 8px; background: #fff;
 }
-.graph-explorer__build-drawer .graph-explorer__triage-card.is-extract { border-left-color: #2ba471; }
-.graph-explorer__build-drawer .graph-explorer__triage-card.is-reject { border-left-color: #d54941; background: #fff8f7; }
+.graph-explorer__build-drawer .graph-explorer__triage-card.is-extract { border-left-color: var(--td-success-color); }
+.graph-explorer__build-drawer .graph-explorer__triage-card.is-reject { border-left-color: var(--td-error-color); background: var(--td-error-color-1); }
 .graph-explorer__build-drawer .graph-explorer__triage-head {
   display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
 }

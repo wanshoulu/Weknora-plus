@@ -11,6 +11,64 @@
 #minimapLabel{position:absolute;right:16px;bottom:138px;z-index:15;font-size:10px;color:#8c959e;letter-spacing:.04em;pointer-events:none}
 .detail-section{margin-top:12px;padding-top:10px;border-top:1px solid #e7e9ec}.detail-title{font-size:12px;font-weight:700;color:#0f6fff;margin-bottom:6px}.detail-row{display:flex;align-items:flex-start;padding:3px 0;font-size:12px}.detail-label{color:#8c959e;min-width:100px;flex-shrink:0}.detail-value{color:#1f2329;word-break:break-all}.detail-desc{font-size:12px;color:#4b5563;line-height:1.6;padding:6px 8px;background:#ffffff;border-radius:6px}.detail-tags{display:flex;flex-wrap:wrap;gap:4px}.detail-tags.scrollable{max-height:180px;overflow-y:auto;padding-right:4px}
 </style>
+<style id="vt-theme">
+/* 主题变量：由父页通过 ?theme= / postMessage(graphTheme) 下发；独立打开时默认浅色。
+   让内嵌画布跟随 WeKnora 的明暗主题与品牌主色（--td-brand-color-* 绿系），不再写死白底黑字。 */
+:root{
+  --vt-bg:#ffffff;--vt-text:#1f2329;--vt-text-secondary:#475569;--vt-muted:#8c959e;
+  --vt-canvas-bg:#fafbfc;--vt-canvas-dot:#e3e8ef;--vt-border:#e7e9ec;
+  --vt-side-bg:#f7f8fa;--vt-panel-bg:rgba(255,255,255,.96);--vt-panel-shadow:0 8px 24px rgba(15,23,42,.18);
+  --vt-control-bg:#f7f8fa;--vt-control-hover:#f2f3f5;
+  --vt-accent:#06b04d;--vt-accent-soft:#e8f9ef;--vt-accent-border:#a9e6c3;--vt-accent-text:#067f3c;
+  --vt-green:#0d9d6c;--vt-green-bg:#e6f9f1;--vt-green-border:#b3e8d2;
+  --vt-orange:#d97a00;--vt-orange-bg:#fff5e6;--vt-orange-border:#ffd9a3;
+  --vt-purple:#7b3ff2;--vt-purple-bg:#f5edff;--vt-purple-border:#ddb8ff;
+  --vt-warn:#e05c00;--vt-warn-bg:#fff0e6;--vt-warn-border:#ffc7a3;
+  --vt-minimap-bg:rgba(255,255,255,.94);--vt-minimap-border:#dfe4eb;
+  --vt-detail-bg:#ffffff;--vt-detail-text:#4b5563;
+}
+html[data-theme="dark"]{
+  --vt-bg:#18181b;--vt-text:#e6e8eb;--vt-text-secondary:#b6bcc6;--vt-muted:#8b949e;
+  --vt-canvas-bg:#141518;--vt-canvas-dot:#2b2f36;--vt-border:#2e333b;
+  --vt-side-bg:#1c1f24;--vt-panel-bg:rgba(30,33,38,.96);--vt-panel-shadow:0 8px 24px rgba(0,0,0,.5);
+  --vt-control-bg:#252a31;--vt-control-hover:#2f353d;
+  --vt-accent:#2fd27a;--vt-accent-soft:#14291d;--vt-accent-border:#245239;--vt-accent-text:#6ee79f;
+  --vt-green:#3fcf8e;--vt-green-bg:#15291f;--vt-green-border:#245239;
+  --vt-orange:#f0a33a;--vt-orange-bg:#2e2213;--vt-orange-border:#5a421f;
+  --vt-purple:#a982ff;--vt-purple-bg:#241c36;--vt-purple-border:#43336b;
+  --vt-warn:#ff8a4c;--vt-warn-bg:#2e1b12;--vt-warn-border:#5c3524;
+  --vt-minimap-bg:rgba(30,33,38,.94);--vt-minimap-border:#2e333b;
+  --vt-detail-bg:#1c1f24;--vt-detail-text:#b0b8c4;
+}
+html body{background:var(--vt-bg);color:var(--vt-text);font-family:var(--app-font-family,"Microsoft YaHei",Arial,sans-serif)}
+html body #mynetwork{background-color:var(--vt-canvas-bg);background-image:radial-gradient(var(--vt-canvas-dot) 1px,transparent 1px);border-color:var(--vt-border)}
+html body #side{background:var(--vt-side-bg);border-color:var(--vt-border);color:var(--vt-text)}
+html body #topbar{background:transparent;border-color:var(--vt-border)}
+html body .panel{background:var(--vt-panel-bg);border-color:var(--vt-border);box-shadow:var(--vt-panel-shadow);color:var(--vt-text)}
+html body #search,html body .toolbtn{background:var(--vt-control-bg);border-color:var(--vt-border);color:var(--vt-text)}
+html body .toolbtn:hover{border-color:var(--vt-accent)}
+html body .tab{color:var(--vt-muted)}
+html body .tab.active{color:var(--vt-accent);border-color:var(--vt-accent)}
+html body #tabs,html body #sideHeader{border-color:var(--vt-border)}
+html body .card{background:var(--vt-bg);border-color:var(--vt-border)}
+html body .card:hover{border-color:var(--vt-accent-border)}
+html body .card-title{color:var(--vt-text)}
+html body .card-meta{color:var(--vt-muted)}
+html body .tag{background:var(--vt-accent-soft);color:var(--vt-accent-text);border-color:var(--vt-accent-border)}
+html body .tag.action{background:var(--vt-green-bg);color:var(--vt-green);border-color:var(--vt-green-border)}
+html body .tag.scene{background:var(--vt-orange-bg);color:var(--vt-orange);border-color:var(--vt-orange-border)}
+html body .tag.hub{background:var(--vt-purple-bg);color:var(--vt-purple);border-color:var(--vt-purple-border)}
+html body .tag.warn{background:var(--vt-warn-bg);color:var(--vt-warn);border-color:var(--vt-warn-border)}
+html body .empty{color:var(--vt-muted)}
+html body .legend{background:var(--vt-panel-bg);border-color:var(--vt-border);color:var(--vt-text-secondary);box-shadow:var(--vt-panel-shadow)}
+html body #minimap{background:var(--vt-minimap-bg);border-color:var(--vt-minimap-border)}
+html body #minimapLabel{color:var(--vt-muted)}
+html body .detail-section{border-color:var(--vt-border)}
+html body .detail-title{color:var(--vt-accent)}
+html body .detail-label{color:var(--vt-muted)}
+html body .detail-value{color:var(--vt-text)}
+html body .detail-desc{color:var(--vt-detail-text);background:var(--vt-detail-bg)}
+</style>
 </head>
 <body>
 <div id="app"><div id="main"><div id="topbar"><div id="stats" class="panel"></div><div id="controls" class="panel"><label><input type="checkbox" id="actionToggle"> 显示动作节点</label><label><input type="checkbox" id="sceneToggle"> 显示场景节点</label><label><input type="checkbox" id="labelToggle" checked> 显示深层标签</label><label><input type="checkbox" id="physicsToggle" checked> 启用物理排斥</label></div></div><div id="searchWrap"><input id="search" placeholder="搜索节点、动作、场景..."><button id="fitBtn" class="toolbtn">适配</button></div><div id="mynetwork"></div><canvas id="minimap" width="180" height="120" title="点击小地图定位"></canvas><div id="minimapLabel">总览 · 点击定位</div><div id="legend" class="legend"></div></div><div id="side"><div id="sideHeader">意图图谱 v0.5.22 分析</div><div id="tabs"><button class="tab active" data-tab="domains">业务域</button><button class="tab" data-tab="actions">动作</button><button class="tab" data-tab="hubs">语义枢纽</button><button class="tab" data-tab="detail">详情</button></div><div id="sideBody"></div></div></div>
@@ -57,6 +115,10 @@ var LARGE_GRAPH_NODE_THRESHOLD = 800;
 let swimlanes=[];
 let physicsOverride=null;
 let highlightBackup={nodes:[],edges:[]};
+/* 画布主题：跟随父页明暗主题（默认浅色），切换时更新 CSS 变量并调整节点/边文字对比色 */
+const URL_THEME = new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light';
+var canvasTheme = URL_THEME;
+var origNodeFonts = {}, origEdgeFonts = {};
 
 function sendParent(message) {
   if (EMBED && PARENT_ORIGIN) window.parent.postMessage(message, PARENT_ORIGIN);
@@ -72,6 +134,37 @@ function hexToRgba(hex, alpha) {
   return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
 }
 
+function applyCanvasTheme(theme) {
+  canvasTheme = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', canvasTheme);
+  if (!graphData || !graphData.graph) return;
+  var dark = canvasTheme === 'dark';
+  try {
+    if (nodes && typeof nodes.update === 'function') {
+      var nodeUpdates = (graphData.graph.nodes || []).map(function(n){
+        if (!origNodeFonts[n.id]) origNodeFonts[n.id] = Object.assign({}, n.font || {});
+        var of = origNodeFonts[n.id];
+        return { id: n.id, font: Object.assign({}, of, {
+          color: dark ? '#d1d5db' : (of.color || '#1F2329'),
+          strokeColor: dark ? '#141518' : (of.strokeColor || '#ffffff')
+        }) };
+      });
+      if (nodeUpdates.length) nodes.update(nodeUpdates);
+    }
+    if (edges && typeof edges.update === 'function') {
+      var edgeUpdates = (graphData.graph.edges || []).map(function(e){
+        if (!origEdgeFonts[e.id]) origEdgeFonts[e.id] = Object.assign({}, e.font || {});
+        var of = origEdgeFonts[e.id];
+        return { id: e.id, font: Object.assign({}, of, {
+          color: dark ? '#9aa4b2' : (of.color || '#6B7280'),
+          strokeColor: dark ? '#141518' : '#ffffff'
+        }) };
+      });
+      if (edgeUpdates.length) edges.update(edgeUpdates);
+    }
+  } catch (_) {}
+}
+
 /* embed 模式：隐藏独立页面的侧栏/工具栏/图例，白底主题，由父容器提供 UI */
 if (EMBED) {
   document.getElementById('side').style.display = 'none';
@@ -80,9 +173,7 @@ if (EMBED) {
   document.getElementById('legend').style.display = 'none';
   document.getElementById('minimapLabel').style.display = 'none';
   document.getElementById('mynetwork').style.borderRight = 'none';
-  /* 背景交给 CSS：浅色点阵网格在 embed 模式下同样生效，不再用 JS 覆盖成纯白 */
-  document.body.style.background = '#ffffff';
-  document.body.style.color = '#1f2329';
+  /* 背景/文字色交给 vt-theme CSS 变量（随明暗主题切换），不再用 JS 写死浅色 */
   document.getElementById('actionToggle').checked = true;
   document.getElementById('sceneToggle').checked = true;
   /* 嵌入态默认「概览模式」：只显示结构节点标签，放大后自动补齐叶子标签，
@@ -135,14 +226,18 @@ function handleMessage(e) {
   if (msg.type === 'loadGraph' && msg.payload) {
     if (readyTimer) { clearInterval(readyTimer); readyTimer = null; }
     graphData = msg.payload;
+    origNodeFonts = {}; origEdgeFonts = {};
     undoStack.length = 0; redoStack.length = 0; /* 新文档，重置撤销历史 */
     entrancePlayed = false; currentLod = null; currentLabelAll = null; /* 新文档重置渲染状态 */
     try {
       mount();
+      applyCanvasTheme(canvasTheme);
       sendParent({ type: 'graphLoaded', nodeCount: (graphData.graph && graphData.graph.nodes ? graphData.graph.nodes.length : 0) });
     } catch(err) {
       sendParent({ type: 'graphError', error: err.message || String(err) });
     }
+  } else if (msg.type === 'graphTheme') {
+    applyCanvasTheme(msg.theme);
   } else if (msg.type === 'fitView') {
     if (network) network.fit({ animation: true });
   } else if (msg.type === 'focusNode' && msg.nodeId) {
@@ -1529,6 +1624,7 @@ document.getElementById('physicsToggle').addEventListener('change', mount);
 document.getElementById('fitBtn').addEventListener('click', () => network && network.fit({animation: true}));
 document.getElementById('search').addEventListener('input', e => {searchText = e.target.value.trim(); mount();});
 
+applyCanvasTheme(canvasTheme);
 loadVis().then(loadData).catch(function(err) {
   if (EMBED) {
     sendParent({ type: 'graphError', error: 'vis-network CDN load failed: ' + (err.message || err) });

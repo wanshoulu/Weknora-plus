@@ -74,13 +74,6 @@
         <p class="graph-quality__status-head">{{ statusHeadline }}</p>
         <p v-if="statusSubline" class="graph-quality__status-sub">{{ statusSubline }}</p>
       </div>
-      <div v-if="activeView === 'score' && report?.score" class="graph-quality__status-score">
-        <span class="graph-quality__ring" :class="gradeClass" :style="scoreRingStyle">
-          <b :class="gradeClass">{{ displayScore }}</b>
-        </span>
-        <span class="graph-quality__status-grade" :class="gradeClass">{{ displayGrade }}</span>
-        <span class="graph-quality__status-caption">{{ t('knowledgeEditor.graphQuality.scoreCaption') }}</span>
-      </div>
     </div>
 
     <!-- 审核范围只属于内容审核 -->
@@ -216,12 +209,6 @@
         :message="t('knowledgeEditor.graphQuality.deepAuditDegradedNote', { reason: deepAuditWarnings.join(' · ') })" />
       <t-alert v-if="deepAuditFailed" theme="error" :message="t('knowledgeEditor.graphQuality.deepAuditFailed')" />
     </template>
-    <template v-if="activeView === 'gate'">
-      <t-alert v-if="gate && !gate.passed" theme="error"
-        :message="t('knowledgeEditor.graphQuality.gateBlocked') + (gate.blockers?.length ? '（' + t('knowledgeEditor.graphQuality.gateBlockerCount', { n: gate.blockers.length }) + '）' : '')" />
-      <t-alert v-if="gate && gate.passed" theme="success" :message="t('knowledgeEditor.graphQuality.gatePassed')" />
-    </template>
-
     <!-- 问题清单：规则评分看评分发现，内容审核看审核发现，各自带归属与运行时间 -->
     <div v-if="activeView === 'score' || activeView === 'audit'" class="graph-quality__issues">
       <div class="graph-quality__issues-head">
@@ -311,7 +298,6 @@
               <t-tag v-if="report.score.skipped?.includes('source')" size="small" variant="light">{{ t('knowledgeEditor.graphQuality.sourceSkipped') }}</t-tag>
               <t-tag v-if="modelSourceLabel" size="small" variant="light">{{ modelSourceLabel }}</t-tag>
             </p>
-            <p class="graph-quality__score-meta">{{ t('knowledgeEditor.graphQuality.rulesVersionLabel', { version: report.score.rulesVersion || '-' }) }}</p>
           </div>
         </div>
         <p v-if="report.modelDerived" class="graph-quality__skipped-note">

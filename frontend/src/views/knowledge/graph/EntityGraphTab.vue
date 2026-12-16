@@ -7,16 +7,17 @@
         clearable
         class="entity-graph__search"
         :placeholder="t('knowledgeEditor.entityGraph.searchPlaceholder')"
+        :aria-label="t('knowledgeEditor.entityGraph.searchPlaceholder')"
       >
         <template #prefixIcon><t-icon name="search" /></template>
       </t-input>
       <t-tooltip :content="t('knowledgeEditor.entityGraph.fitView')">
-        <t-button variant="text" size="small" @click="fit">
+        <t-button variant="text" size="small" :aria-label="t('knowledgeEditor.entityGraph.fitView')" @click="fit">
           <template #icon><t-icon name="fullscreen-2" /></template>
         </t-button>
       </t-tooltip>
       <t-tooltip :content="t('knowledgeEditor.entityGraph.refresh')">
-        <t-button variant="text" size="small" :loading="loading" @click="load">
+        <t-button variant="text" size="small" :loading="loading" :aria-label="t('knowledgeEditor.entityGraph.refresh')" @click="load">
           <template #icon><t-icon name="refresh" /></template>
         </t-button>
       </t-tooltip>
@@ -46,6 +47,8 @@
         class="entity-graph__chip"
         :class="{ 'is-hidden': hiddenCats.has(cat.name) }"
         :title="cat.name"
+        :aria-label="`${cat.name} · ${cat.count}`"
+        :aria-pressed="!hiddenCats.has(cat.name)"
         @click="toggleCat(cat.name)"
       >
         <span class="entity-graph__chip-dot" :style="{ background: cat.color }" />
@@ -58,6 +61,8 @@
       <svg
         ref="svgEl"
         class="entity-graph__svg"
+        role="img"
+        :aria-label="`${t('knowledgeEditor.entityGraph.statNodes', { n: graph?.nodes.length ?? 0 })} · ${t('knowledgeEditor.entityGraph.statEdges', { n: graph?.relations.length ?? 0 })}`"
         @pointerdown="onPanStart"
         @pointermove="onPanMove"
         @pointerup="onPanEnd"
@@ -81,13 +86,19 @@
             v-for="n in visibleNodes"
             :key="n.node.name"
             class="entity-graph__node"
+            role="button"
+            tabindex="0"
+            :aria-label="n.node.name"
+            :aria-pressed="n.node.name === selectedName"
             :class="{
               'is-dimmed': searchActive && !matchesSearch(n.node.name),
               'is-selected': n.node.name === selectedName,
             }"
             @click.stop="selectedName = n.node.name"
+            @keydown.enter.prevent="selectedName = n.node.name"
+            @keydown.space.prevent="selectedName = n.node.name"
           >
-            <circle :cx="n.x" :cy="n.y" :r="n.r" :fill="n.color" />
+            <circle :cx="n.x" :cy="n.y" :r="n.r" :style="{ fill: n.color }" />
             <text :x="n.x" :y="n.y + n.r + 12" class="entity-graph__label">{{ n.node.name }}</text>
           </g>
         </g>
@@ -171,7 +182,12 @@
         <div class="entity-graph__detail-head">
           <span class="entity-graph__detail-dot" :style="{ background: selectedColor }" />
           <p class="entity-graph__detail-name">{{ selectedNode.name }}</p>
-          <button type="button" class="entity-graph__detail-close" @click="selectedName = null">
+          <button
+            type="button"
+            class="entity-graph__detail-close"
+            :aria-label="t('common.close')"
+            @click="selectedName = null"
+          >
             <t-icon name="close" />
           </button>
         </div>
@@ -225,11 +241,11 @@ const props = defineProps<{ knowledgeBaseId: string }>()
 const { t } = useI18n()
 
 const maxNodes = 300
-// 分类色板（AntV 系，浅/深背景均可辨识）
+// 分类色板走 CSS 变量（见 <style>），浅/深主题各一套，SVG 用 style.fill 消费
 const PALETTE = [
-  '#5B8FF9', '#61DDAA', '#F6BD16', '#7262FD', '#78D3F8',
-  '#9661BC', '#F6903D', '#008685', '#F08BB4', '#E8684A',
-  '#6DC8EC', '#B40F0F',
+  'var(--graph-cat-1)', 'var(--graph-cat-2)', 'var(--graph-cat-3)', 'var(--graph-cat-4)',
+  'var(--graph-cat-5)', 'var(--graph-cat-6)', 'var(--graph-cat-7)', 'var(--graph-cat-8)',
+  'var(--graph-cat-9)', 'var(--graph-cat-10)', 'var(--graph-cat-11)', 'var(--graph-cat-12)',
 ]
 
 const loading = ref(false)
@@ -528,10 +544,37 @@ onBeforeUnmount(() => {
 
 <style lang="less" scoped>
 .entity-graph {
+  --graph-cat-1: #5B8FF9;
+  --graph-cat-2: #61DDAA;
+  --graph-cat-3: #F6BD16;
+  --graph-cat-4: #7262FD;
+  --graph-cat-5: #78D3F8;
+  --graph-cat-6: #9661BC;
+  --graph-cat-7: #F6903D;
+  --graph-cat-8: #008685;
+  --graph-cat-9: #F08BB4;
+  --graph-cat-10: #E8684A;
+  --graph-cat-11: #6DC8EC;
+  --graph-cat-12: #B40F0F;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+}
+
+:global(html[theme-mode='dark']) .entity-graph {
+  --graph-cat-1: #6E9BFF;
+  --graph-cat-2: #5FD3A0;
+  --graph-cat-3: #E8B33A;
+  --graph-cat-4: #8C82FF;
+  --graph-cat-5: #5EC8F0;
+  --graph-cat-6: #B07AD6;
+  --graph-cat-7: #F09A55;
+  --graph-cat-8: #2AA3A0;
+  --graph-cat-9: #EC8FBA;
+  --graph-cat-10: #EE7C5E;
+  --graph-cat-11: #7AD4DD;
+  --graph-cat-12: #D65A5A;
 }
 
 .entity-graph__toolbar {
@@ -643,6 +686,15 @@ onBeforeUnmount(() => {
 
 .entity-graph__node {
   cursor: pointer;
+
+  &:focus-visible {
+    outline: none;
+
+    circle {
+      stroke: var(--td-brand-color);
+      stroke-width: 3;
+    }
+  }
 
   circle {
     stroke: var(--td-bg-color-container);

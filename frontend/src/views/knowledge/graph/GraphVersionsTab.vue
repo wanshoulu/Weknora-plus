@@ -323,7 +323,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { get as httpGet, post as httpPost } from '@/utils/request';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import {
   fetchDeployPreview,
@@ -504,9 +504,7 @@ const confirmPublish = async () => {
   }
 };
 
-/** 回滚到指定版本：发布版本走 to-draft，历史草稿走 draft-restore，均落成新草稿 */
-const rollback = async (row: GraphVersion) => {
-  if (rollbacking.value) return;
+const performRollback = async (row: GraphVersion) => {
   rollbacking.value = row.version;
   try {
     await rollbackGraphVersion(props.knowledgeBaseId, row.version, row.file);
@@ -520,6 +518,24 @@ const rollback = async (row: GraphVersion) => {
   } finally {
     rollbacking.value = '';
   }
+};
+
+/** 回滚到指定版本：发布版本走 to-draft，历史草稿走 draft-restore，均落成新草稿。
+ *  回滚会改变当前图谱内容，先二次确认再执行。 */
+const rollback = (row: GraphVersion) => {
+  if (rollbacking.value) return;
+  const dialog = DialogPlugin.confirm({
+    header: t('graphExplorer.versions.rollback'),
+    body: `${t('graphExplorer.versions.rollbackTip')} · ${row.version}`,
+    confirmBtn: { content: t('graphExplorer.versions.rollback'), theme: 'danger' },
+    cancelBtn: t('common.cancel'),
+    theme: 'warning',
+    onConfirm: async () => {
+      dialog.destroy();
+      await performRollback(row);
+    },
+    onClose: () => dialog.destroy(),
+  });
 };
 
 /* ---------- 资产级 Neo4j 部署状态（任务180） ---------- */

@@ -13,8 +13,8 @@
     <template v-else>
       <!-- 场景卡：头部（类型 Tag + 中文说明 + 标问/描述预览 + 相似问计数徽标 + 重复类型告警） -->
       <div v-for="(scene, i) in scenes" :key="i" class="scene-view__card" :class="{ 'is-open': openSet.has(i) }">
-        <button type="button" class="scene-view__head" @click="toggle(i)">
-          <span class="scene-view__chevron">▸</span>
+        <button type="button" class="scene-view__head" :aria-expanded="openSet.has(i)" @click="toggle(i)">
+          <span class="scene-view__chevron" aria-hidden="true"><t-icon name="chevron-right" size="14px" /></span>
           <t-tag size="small" :theme="sceneKindOf(scene) === 'knowledge' ? 'success' : sceneKindOf(scene) === 'task' ? 'primary' : 'default'" variant="light">
             {{ strAt(scene, 'scene_type') || t('knowledgeEditor.graphExplorer.sceneTypeUnset') }}
           </t-tag>
@@ -54,7 +54,12 @@
                 <!-- tags：✕ 删除 + 回车添加 -->
                 <div v-if="f.type === 'tags'" class="scene-view__tags">
                   <span v-for="(tg, ti) in tagListAt(scene, f.path)" :key="ti" class="scene-view__tag">
-                    {{ tg }}<button type="button" class="scene-view__tag-x" @click="removeTagAt(i, f.path, ti)">✕</button>
+                    {{ tg }}<button
+                      type="button"
+                      class="scene-view__tag-x"
+                      :aria-label="`${t('common.delete')} ${tg}`"
+                      @click="removeTagAt(i, f.path, ti)"
+                    ><t-icon name="close" size="12px" /></button>
                   </span>
                   <input
                     class="scene-view__tag-add"
@@ -113,9 +118,11 @@
                 <button
                   type="button"
                   class="scene-view__adv-toggle"
+                  :aria-expanded="isAdvOpen(i, group, scene)"
                   @click.stop="toggleAdv(i, group, scene)"
                 >
-                  {{ isAdvOpen(i, group, scene) ? '▲ 收起' : `▼ 更多设置（${advFields(group, scene).length}）` }}
+                  <t-icon :name="isAdvOpen(i, group, scene) ? 'chevron-up' : 'chevron-down'" size="14px" />
+                  {{ isAdvOpen(i, group, scene) ? t('common.collapse') : `${t('common.expand')}（${advFields(group, scene).length}）` }}
                 </button>
                 <template v-if="isAdvOpen(i, group, scene)">
                   <div
@@ -132,7 +139,12 @@
                     </span>
                     <div v-if="f.type === 'tags'" class="scene-view__tags">
                       <span v-for="(tg, ti) in tagListAt(scene, f.path)" :key="ti" class="scene-view__tag">
-                        {{ tg }}<button type="button" class="scene-view__tag-x" @click="removeTagAt(i, f.path, ti)">✕</button>
+                        {{ tg }}<button
+                          type="button"
+                          class="scene-view__tag-x"
+                          :aria-label="`${t('common.delete')} ${tg}`"
+                          @click="removeTagAt(i, f.path, ti)"
+                        ><t-icon name="close" size="12px" /></button>
                       </span>
                       <input
                         class="scene-view__tag-add"

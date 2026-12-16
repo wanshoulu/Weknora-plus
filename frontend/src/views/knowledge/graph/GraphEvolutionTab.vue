@@ -28,16 +28,6 @@
           @change="onPickHistory"
         />
         <t-button
-          theme="primary"
-          size="small"
-          :loading="starting"
-          :disabled="!canEdit || starting || isLive || !capsLoaded"
-          @click="confirmStart"
-        >
-          <template #icon><t-icon name="play" /></template>
-          {{ t('knowledgeEditor.graphEvolution.startRun') }}
-        </t-button>
-        <t-button
           theme="default"
           size="small"
           variant="outline"
@@ -70,15 +60,29 @@
 
     <!-- ============ 区1 运行配置（模式 / 目标 / 旋钮 / 成本 / 题库 / 覆盖条） ============ -->
     <div class="graph-evolution__card">
-      <p class="graph-evolution__section-title">
-        {{ t('knowledgeEditor.graphEvolution.setupTitle') }}
-        <t-tag v-if="!capsLoaded" size="small" variant="light">{{ t('knowledgeEditor.graphEvolution.loadingCaps') }}</t-tag>
-      </p>
+      <div class="graph-evolution__setup-head">
+        <p class="graph-evolution__section-title">
+          {{ t('knowledgeEditor.graphEvolution.setupTitle') }}
+          <t-tag v-if="!capsLoaded" size="small" variant="light">{{ t('knowledgeEditor.graphEvolution.loadingCaps') }}</t-tag>
+        </p>
+        <t-button
+          variant="text"
+          size="small"
+          class="graph-evolution__advanced-toggle"
+          :aria-expanded="showAdvanced"
+          @click="showAdvanced = !showAdvanced"
+        >
+          {{ showAdvanced
+            ? t('knowledgeEditor.graphQuality.advancedHide')
+            : t('knowledgeEditor.graphQuality.advancedShow') }}
+          <t-icon :name="showAdvanced ? 'chevron-up' : 'chevron-down'" size="14px" />
+        </t-button>
+      </div>
 
       <!-- 三模式：t-radio-group 分段按钮（theme.css 有绿底白字全局覆盖，是本项目既有语言） -->
       <div class="graph-evolution__field">
         <span class="graph-evolution__field-label">{{ t('knowledgeEditor.graphEvolution.modeLabel') }}</span>
-        <t-radio-group v-model="form.mode" variant="default-filled" size="small" :disabled="isLive">
+        <t-radio-group v-model="form.mode" variant="default-filled" size="small" :disabled="isLive" :aria-label="t('knowledgeEditor.graphEvolution.modeLabel')">
           <t-radio-button v-for="m in modeOptions" :key="m.value" :value="m.value">{{ m.label }}</t-radio-button>
         </t-radio-group>
       </div>
@@ -137,6 +141,7 @@
       </div>
       <p class="graph-evolution__clamp-note">{{ t('knowledgeEditor.graphEvolution.clampNote') }}</p>
 
+      <template v-if="showAdvanced">
       <!-- 引擎旋钮：域全部来自 capabilities.knobs，前端不硬编范围 -->
       <div class="graph-evolution__row">
         <div class="graph-evolution__field">
@@ -149,26 +154,26 @@
         </div>
         <div class="graph-evolution__field">
           <span class="graph-evolution__field-label">{{ t('knowledgeEditor.graphEvolution.knobTopK') }}</span>
-          <t-input-number v-model="form.topK" size="small" theme="normal" :min="knobMin('topK')" :max="knobMax('topK')" :disabled="isLive" />
+          <t-input-number v-model="form.topK" size="small" theme="normal" :min="knobMin('topK')" :max="knobMax('topK')" :disabled="isLive" :aria-label="t('knowledgeEditor.graphEvolution.knobTopK')" />
         </div>
         <div class="graph-evolution__field">
           <span class="graph-evolution__field-label">{{ t('knowledgeEditor.graphEvolution.knobMatchThreshold') }}</span>
-          <t-input-number v-model="form.matchThreshold" size="small" theme="normal" :min="knobMin('matchThreshold')" :max="knobMax('matchThreshold')" :disabled="isLive" />
+          <t-input-number v-model="form.matchThreshold" size="small" theme="normal" :min="knobMin('matchThreshold')" :max="knobMax('matchThreshold')" :disabled="isLive" :aria-label="t('knowledgeEditor.graphEvolution.knobMatchThreshold')" />
         </div>
         <div class="graph-evolution__field">
           <span class="graph-evolution__field-label">{{ t('knowledgeEditor.graphEvolution.knobClarifyThreshold') }}</span>
-          <t-input-number v-model="form.clarifyThreshold" size="small" theme="normal" :min="knobMin('clarifyThreshold')" :max="knobMax('clarifyThreshold')" :disabled="isLive" />
+          <t-input-number v-model="form.clarifyThreshold" size="small" theme="normal" :min="knobMin('clarifyThreshold')" :max="knobMax('clarifyThreshold')" :disabled="isLive" :aria-label="t('knowledgeEditor.graphEvolution.knobClarifyThreshold')" />
         </div>
         <div class="graph-evolution__field">
           <span class="graph-evolution__field-label">{{ t('knowledgeEditor.graphEvolution.knobAmbiguityMargin') }}</span>
-          <t-input-number v-model="form.ambiguityMargin" size="small" theme="normal" :min="knobMin('ambiguityMargin')" :max="knobMax('ambiguityMargin')" :disabled="isLive" />
+          <t-input-number v-model="form.ambiguityMargin" size="small" theme="normal" :min="knobMin('ambiguityMargin')" :max="knobMax('ambiguityMargin')" :disabled="isLive" :aria-label="t('knowledgeEditor.graphEvolution.knobAmbiguityMargin')" />
         </div>
       </div>
 
       <!-- 付费模型授权：默认关。前端开关只是把后端结构性拒绝显式化，不是前端守门 -->
       <div class="graph-evolution__field is-inline">
         <span class="graph-evolution__field-label">{{ t('knowledgeEditor.graphEvolution.allowPaidModel') }}</span>
-        <t-switch v-model="form.allowPaidModel" size="small" :disabled="isLive" @change="onPaidToggle" />
+        <t-switch v-model="form.allowPaidModel" size="small" :disabled="isLive" :aria-label="t('knowledgeEditor.graphEvolution.allowPaidModel')" @change="onPaidToggle" />
         <span class="graph-evolution__paid-state">{{ paidStateLabel }}</span>
       </div>
       <p v-if="form.allowPaidModel" class="graph-evolution__note is-warning">
@@ -176,6 +181,7 @@
         <span>{{ t('knowledgeEditor.graphEvolution.paidWarning', { models: paidModelList }) }}</span>
       </p>
       <p v-else class="graph-evolution__paid-free">{{ t('knowledgeEditor.graphEvolution.paidFreeNote') }}</p>
+      </template>
 
       <!-- 成本预估：启动前必显示。不写精确"预计完成时间"，只写区间并注明依据 -->
       <div class="graph-evolution__cost">
@@ -190,6 +196,7 @@
         <p v-if="acceptedCostNote" class="graph-evolution__cost-note">{{ acceptedCostNote }}</p>
       </div>
 
+      <template v-if="showAdvanced">
       <!-- 题库派生 -->
       <div class="graph-evolution__dataset">
         <div class="graph-evolution__dataset-bar">
@@ -218,6 +225,20 @@
           <t-icon name="info-circle" size="14px" />
           <span>{{ t('knowledgeEditor.graphEvolution.datasetNoAnnotation') }}</span>
         </p>
+      </div>
+      </template>
+
+      <div class="graph-evolution__card-actions">
+        <t-button
+          theme="primary"
+          size="small"
+          :loading="starting"
+          :disabled="!canEdit || starting || isLive || !capsLoaded"
+          @click="confirmStart"
+        >
+          <template #icon><t-icon name="play" /></template>
+          {{ t('knowledgeEditor.graphEvolution.startRun') }}
+        </t-button>
       </div>
     </div>
 
@@ -529,6 +550,8 @@ const selectedTaskId = ref('');
 const error = ref('');
 const deriving = ref(false);
 const starting = ref(false);
+/** 引擎旋钮 / 付费授权 / 题库派生默认折叠：启动前常改的只有模式、目标与预算 */
+const showAdvanced = ref(false);
 const stopping = ref(false);
 const exporting = ref(false);
 const candidateSort = ref<'gen' | 'delta'>('gen');
@@ -1225,6 +1248,18 @@ onUnmounted(stopPolling);
   display: flex;
   flex-direction: column;
   gap: var(--app-space-3);
+}
+.graph-evolution__setup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  flex-wrap: wrap;
+}
+.graph-evolution__card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--app-space-2);
 }
 .graph-evolution__section-title {
   margin: 0;
