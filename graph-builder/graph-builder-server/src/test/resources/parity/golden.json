@@ -1,0 +1,272 @@
+{
+  "schema": 1,
+  "generatedBy": "parity/dump-golden.js",
+  "nodeVersion": "v22.23.3",
+  "dataDir": "data",
+  "templateLibrary": [
+    {
+      "key": "template.intent.v4",
+      "file": "template.intent.v4.json",
+      "templateId": "intent-graph-v4",
+      "name": "意图图谱模板 V4.1（功能节点×场景）",
+      "version": "1.0.0",
+      "description": "对齐 docs/intent-graph-schema-v4.md v4.1：单一功能节点 + node_role 层级角色 + scenes 意图场景制，资源注册表不入图（存文档 metadata.v4ResourceRegistries），层级用 has_child 边表达（导出派生 parent_intent_id/path），横切关系 same_as/confusable_with/related_to 导出为 relations。",
+      "nodeTypeCount": 4,
+      "edgeTypeCount": 4,
+      "defaultLayout": "force"
+    }
+  ],
+  "templates": [
+    {
+      "path": "graph-builder-templates/template.intent.v4.json",
+      "valid": true,
+      "errorCount": 0,
+      "warningCount": 0,
+      "reportSha256": "b4a38343202b777383a3c24840ddd7d8ddc78750cb03b350be2e736c15eab5be",
+      "nodeTypes": [
+        "ROOT",
+        "DOMAIN",
+        "CATEGORY",
+        "LEAF"
+      ],
+      "edgeTypes": [
+        "has_child",
+        "same_as",
+        "confusable_with",
+        "related_to"
+      ]
+    }
+  ],
+  "documents": [
+    {
+      "path": "graphs/org/custom/ccb-intent/org-graph-v1.json",
+      "nodeCount": 373,
+      "edgeCount": 372,
+      "documentDigest": "sha256:92a4c93f44259aa3d899200c21cdca5fd1ef474eb6aaebffe421f7405b5a5e2c",
+      "draftContentDigest": "sha256:84d34360eef1f747cfdaa3cef00faccdf8a27a176dacbd88ddacec2e378b805a",
+      "semanticDigest": "sha256:edff564e19329919ccc92254f7913f42a2ae85296b7e095cf9b76bd63a2a0371",
+      "metrics": {
+        "nodeCount": 373,
+        "edgeCount": 372,
+        "components": 1,
+        "largestRatio": 1,
+        "edgeNodeRatio": 0.9973190348525469,
+        "orphanRatio": 0
+      },
+      "nodeIdOrderSha256": "af0c8722ab5d1305eb508c153a97277ee6e006db3f631c43f6393e6410f1b55d",
+      "edgeIdOrderSha256": "a017b585ecc893607543214d4aed7f3066f4239d7d0b58770586e1dcb4bd5341",
+      "nodeIdOrderSample": [
+        "CATEGORY:00d2c67012",
+        "CATEGORY:04ff6969e7",
+        "CATEGORY:0c6c336592",
+        "CATEGORY:0f71532016",
+        "CATEGORY:12e76def1e",
+        "CATEGORY:19da4f5a17",
+        "CATEGORY:1aa3a2b6e8",
+        "CATEGORY:1f71c39ec3",
+        "CATEGORY:2046eeaaf3",
+        "CATEGORY:21650f364f",
+        "CATEGORY:26d9fbcda7",
+        "CATEGORY:28a94549de",
+        "CATEGORY:29644a8c54",
+        "CATEGORY:2ac7b776a3",
+        "CATEGORY:2ede1a2ff2",
+        "CATEGORY:3463f320d1",
+        "CATEGORY:3a42df5692",
+        "CATEGORY:3d68fde70a",
+        "CATEGORY:3e5ca977a9",
+        "CATEGORY:41796808a1",
+        "CATEGORY:41c404917f",
+        "CATEGORY:4a60e78d9c",
+        "CATEGORY:56d930bb68",
+        "CATEGORY:59c526ad1f",
+        "CATEGORY:5bfe6a0167"
+      ],
+      "deployDiffSummary": {
+        "nodes": {
+          "total": 373,
+          "added": 373,
+          "changed": 0,
+          "removed": 0,
+          "unchanged": 0,
+          "idDrifted": 0,
+          "changeRate": 1,
+          "idDriftRate": 0
+        },
+        "edges": {
+          "total": 372,
+          "added": 372,
+          "changed": 0,
+          "removed": 0,
+          "unchanged": 0
+        },
+        "vectors": {
+          "total": 0,
+          "added": 0,
+          "changed": 0,
+          "removed": 0,
+          "unchanged": 0,
+          "needEmbedding": 0,
+          "changeRate": 0
+        }
+      },
+      "deployDiffFirstNodeKeys": [
+        "00000",
+        "10001",
+        "20001",
+        "30001",
+        "40001",
+        "50001",
+        "50002",
+        "50003",
+        "60001",
+        "60002"
+      ],
+      "deployDiffFirstEdgeKeys": [
+        "has_child|00000|10001",
+        "has_child|10001|20001",
+        "has_child|20001|30001",
+        "has_child|30001|40001",
+        "has_child|40001|50001",
+        "has_child|40001|50002",
+        "has_child|40001|50003",
+        "has_child|50003|60001",
+        "has_child|50003|60002",
+        "has_child|50003|60003"
+      ],
+      "templatePath": "graphs/org/custom/ccb-intent/template.json",
+      "validation": {
+        "valid": true,
+        "errorCount": 0,
+        "warningCount": 372,
+        "warningHistogram": {
+          "OPTIONAL_PRIMARY_LABEL_EMPTY": 372
+        },
+        "reportSha256": "29945925d9d5e3558e6b817d3bde1b14ef7b36604ba05fcd3330a812173bc49b"
+      }
+    },
+    {
+      "path": "graphs/org/custom/ccb-intent/drafts/org-graph-draft.json",
+      "nodeCount": 373,
+      "edgeCount": 372,
+      "documentDigest": "sha256:0f4ca706eeb0341215d0e2a9f14ff4d24fb656cdf56c94dadfafae8a47e759dd",
+      "draftContentDigest": "sha256:b74a9b572cb048d6921f01b86f384dd5f411e60a6c32ec2530d3238670d83d90",
+      "semanticDigest": "sha256:edff564e19329919ccc92254f7913f42a2ae85296b7e095cf9b76bd63a2a0371",
+      "metrics": {
+        "nodeCount": 373,
+        "edgeCount": 372,
+        "components": 1,
+        "largestRatio": 1,
+        "edgeNodeRatio": 0.9973190348525469,
+        "orphanRatio": 0
+      },
+      "nodeIdOrderSha256": "af0c8722ab5d1305eb508c153a97277ee6e006db3f631c43f6393e6410f1b55d",
+      "edgeIdOrderSha256": "a017b585ecc893607543214d4aed7f3066f4239d7d0b58770586e1dcb4bd5341",
+      "nodeIdOrderSample": [
+        "CATEGORY:00d2c67012",
+        "CATEGORY:04ff6969e7",
+        "CATEGORY:0c6c336592",
+        "CATEGORY:0f71532016",
+        "CATEGORY:12e76def1e",
+        "CATEGORY:19da4f5a17",
+        "CATEGORY:1aa3a2b6e8",
+        "CATEGORY:1f71c39ec3",
+        "CATEGORY:2046eeaaf3",
+        "CATEGORY:21650f364f",
+        "CATEGORY:26d9fbcda7",
+        "CATEGORY:28a94549de",
+        "CATEGORY:29644a8c54",
+        "CATEGORY:2ac7b776a3",
+        "CATEGORY:2ede1a2ff2",
+        "CATEGORY:3463f320d1",
+        "CATEGORY:3a42df5692",
+        "CATEGORY:3d68fde70a",
+        "CATEGORY:3e5ca977a9",
+        "CATEGORY:41796808a1",
+        "CATEGORY:41c404917f",
+        "CATEGORY:4a60e78d9c",
+        "CATEGORY:56d930bb68",
+        "CATEGORY:59c526ad1f",
+        "CATEGORY:5bfe6a0167"
+      ],
+      "deployDiffSummary": {
+        "nodes": {
+          "total": 373,
+          "added": 373,
+          "changed": 0,
+          "removed": 0,
+          "unchanged": 0,
+          "idDrifted": 0,
+          "changeRate": 1,
+          "idDriftRate": 0
+        },
+        "edges": {
+          "total": 372,
+          "added": 372,
+          "changed": 0,
+          "removed": 0,
+          "unchanged": 0
+        },
+        "vectors": {
+          "total": 0,
+          "added": 0,
+          "changed": 0,
+          "removed": 0,
+          "unchanged": 0,
+          "needEmbedding": 0,
+          "changeRate": 0
+        }
+      },
+      "deployDiffFirstNodeKeys": [
+        "00000",
+        "10001",
+        "20001",
+        "30001",
+        "40001",
+        "50001",
+        "50002",
+        "50003",
+        "60001",
+        "60002"
+      ],
+      "deployDiffFirstEdgeKeys": [
+        "has_child|00000|10001",
+        "has_child|10001|20001",
+        "has_child|20001|30001",
+        "has_child|30001|40001",
+        "has_child|40001|50001",
+        "has_child|40001|50002",
+        "has_child|40001|50003",
+        "has_child|50003|60001",
+        "has_child|50003|60002",
+        "has_child|50003|60003"
+      ],
+      "templatePath": "graphs/org/custom/ccb-intent/template.json",
+      "validation": {
+        "valid": true,
+        "errorCount": 0,
+        "warningCount": 372,
+        "warningHistogram": {
+          "OPTIONAL_PRIMARY_LABEL_EMPTY": 372
+        },
+        "reportSha256": "29945925d9d5e3558e6b817d3bde1b14ef7b36604ba05fcd3330a812173bc49b"
+      }
+    }
+  ],
+  "sourceModels": [
+    {
+      "path": "graphs/org/custom/ccb-intent/org-graph-v1.source.json",
+      "rowCount": 373,
+      "digest": "sha256:48f3d6214189b4dc90441ccbead5013a37714d35e1ce9555637c6cb84b62a411",
+      "pendingDigest": "sha256:f66d6f6fe7fea5d9d9bd5b0cc715790bd4b4a2a03316cfc4c17b1b353b3be594",
+      "normalizedSha256": "35817a1354f8f4be7909780443a3db99d035441509c3fef4a39d8ed6795a7326"
+    },
+    {
+      "path": "graphs/org/custom/ccb-intent/drafts/source-model.json",
+      "rowCount": 373,
+      "digest": "sha256:48f3d6214189b4dc90441ccbead5013a37714d35e1ce9555637c6cb84b62a411",
+      "pendingDigest": "sha256:f66d6f6fe7fea5d9d9bd5b0cc715790bd4b4a2a03316cfc4c17b1b353b3be594",
+      "normalizedSha256": "9e0d279aab5c4fab0500ee1c9ce6cd8d0e3d356e6e1e6f4495542c7eb1cbd8da"
+    }
+  ]
+}

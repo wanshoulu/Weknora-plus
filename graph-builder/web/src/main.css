@@ -1,0 +1,40 @@
+html,
+body {
+  margin: 0;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* 部署进度：无总数阶段（diff / 连接 / 建索引 / 闭合校验等）的不确定态进度条 */
+.deploy-indeterminate {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #f0f0f0;
+}
+
+.deploy-indeterminate::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(22, 119, 255, 0.1), #1677ff, rgba(22, 119, 255, 0.1));
+  animation: deploy-indeterminate-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes deploy-indeterminate-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}

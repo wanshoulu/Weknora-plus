@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.graphbuilder</groupId>
+  <artifactId>graph-builder-parent</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <name>graph-builder-java</name>
+  <description>graph-builder 后端 Java 17 移植版（图谱资产管理 / 模板驱动校验 / 质量流水线 / 部署）</description>
+
+  <modules>
+    <module>graph-builder-core</module>
+    <module>graph-builder-server</module>
+  </modules>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+    <spring-boot.version>3.3.5</spring-boot.version>
+    <jackson.version>2.17.2</jackson.version>
+    <slf4j.version>2.0.16</slf4j.version>
+    <junit.version>5.10.3</junit.version>
+    <assertj.version>3.26.3</assertj.version>
+    <poi.version>5.3.0</poi.version>
+    <pdfbox.version>3.0.3</pdfbox.version>
+    <sshd.version>2.13.2</sshd.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <!-- 放在 spring-boot-dependencies 之前：Jackson 版本由本工程锁定，
+           Json.writePretty 依赖 2.16+ 的 Separators.Spacing 才能对齐 JSON.stringify -->
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>${jackson.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.graphbuilder</groupId>
+        <artifactId>graph-builder-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <!-- 显式钉版：spring-boot-dependencies 把 commons-codec 管到 1.16.1，
+           而 POI 5.3.0 要 1.17.0。本 POM 直接声明的 dependencyManagement 条目优先于
+           import 进来的 BOM，所以这一条同时解决「版本冲突」与「宿主仓库里只有 1.17.0」。 -->
+      <dependency>
+        <groupId>commons-codec</groupId>
+        <artifactId>commons-codec</artifactId>
+        <version>1.17.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.poi</groupId>
+        <artifactId>poi-ooxml</artifactId>
+        <version>${poi.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.pdfbox</groupId>
+        <artifactId>pdfbox</artifactId>
+        <version>${pdfbox.version}</version>
+      </dependency>
+      <!-- SSH 隧道（替代 Node 的 ssh2）。刻意不用 JSch：授权（BSD 风格 vs LGPL 争议）
+           与 API 稳定性都更差；MINA SSHD 是 Apache 2.0 且仍在维护。 -->
+      <dependency>
+        <groupId>org.apache.sshd</groupId>
+        <artifactId>sshd-core</artifactId>
+        <version>${sshd.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter</artifactId>
+        <version>${junit.version}</version>
+        <scope>test</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.assertj</groupId>
+        <artifactId>assertj-core</artifactId>
+        <version>${assertj.version}</version>
+        <scope>test</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.13.0</version>
+          <configuration>
+            <release>${maven.compiler.release}</release>
+            <parameters>true</parameters>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.2.5</version>
+        </plugin>
+        <plugin>
+          <groupId>org.springframework.boot</groupId>
+          <artifactId>spring-boot-maven-plugin</artifactId>
+          <version>${spring-boot.version}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

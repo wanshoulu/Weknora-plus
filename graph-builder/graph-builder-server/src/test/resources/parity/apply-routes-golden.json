@@ -1,0 +1,551 @@
+{
+  "fixedNow": "2026-11-07T08:09:10.123Z",
+  "routes": {
+    "applyMissingReviewId": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_REVIEW_ID_REQUIRED\",\"message\":\"缺少 reviewId 字段\"}"
+    },
+    "applyBlankReviewId": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"  \"}",
+      "status": 500,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_ERROR\",\"message\":\"loadReview 需要 reviewsDir 与 reviewId\"}"
+    },
+    "applyUnknownReview": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-nope\"}",
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_REVIEW_NOT_FOUND\",\"message\":\"审核会话不存在：rv-nope\"}"
+    },
+    "applyUnknownAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"nope\",\"reviewId\":\"rv-x\"}",
+      "status": 404,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_ASSET_NOT_FOUND\",\"message\":\"图谱资产不存在：nope\"}"
+    },
+    "applyVersionScope": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"scope\":\"version\"}",
+      "status": 400,
+      "envelopeKeys": "[\"success\",\"error\"]",
+      "data": null,
+      "error": "{\"code\":\"ORG_GRAPH_QUALITY_DRAFT_ONLY\",\"message\":\"质检与增强只针对草稿：已发布版本请先「回滚为草稿」（覆盖草稿）再处理\"}"
+    },
+    "applyPendingOnly": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"keys\":[\"saved\",\"reviewId\",\"summary\",\"warnings\",\"applied\",\"recheck\",\"sessionStats\",\"items\",\"document\",\"sourceDigest\",\"semanticDigest\"],\"saved\":true,\"reviewId\":\"rv-mw64gxd7-ababab\",\"summary\":{\"total\":4,\"actionable\":0,\"applied\":0,\"failed\":0,\"skipped\":0,\"verified\":0,\"reprojected\":false},\"warnings\":[],\"applied\":[],\"recheck\":{\"scanId\":\"qs-mw64gxd7-i\",\"summary\":{\"findingCount\":3,\"errorCount\":0,\"warningCount\":3,\"infoCount\":0,\"enhancedCount\":3,\"byLayer\":{\"source\":3,\"graph\":0},\"byCategory\":{\"recall\":3},\"byRule\":{\"R02\":2,\"R04\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"resolvedByRule\":{},\"addedByRule\":{}},\"sessionStats\":{\"total\":4,\"pending\":4,\"accepted\":0,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":0,\"manual\":1,\"applied\":0,\"failed\":0},\"itemsApply\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-d68c5de459be84bc\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"modelDigest\":null,\"sourceDigest\":\"sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811\",\"semanticDigest\":\"sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f\",\"documentSemanticDigest\":\"sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f\",\"documentMetadata\":{\"source\":\"tabular:source-model\",\"sourceFileName\":\"\",\"sheetName\":\"\",\"idColumn\":\"功能ID\",\"parentIdColumn\":\"上级功能ID\",\"generated_at\":\"2026-11-07T08:09:10.123Z\",\"v4ResourceRegistries\":{\"capabilities\":[{\"id\":\"CAP001\",\"title\":\"余额查询\",\"kind\":\"unknown\",\"source\":\"source-table:业务功能ID\",\"referencedBy\":[\"10001\"]}],\"faqs\":[],\"policies\":[]},\"sourceDigest\":\"sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811\",\"sourceOrigin\":\"import\",\"sourceRows\":5,\"status\":\"draft\",\"name\":\"甲资产 - 2026-11-07\",\"updated_at\":\"2026-11-07T08:09:10.123Z\"}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "drafts/org-graph-draft.json",
+          "drafts/source-model.json",
+          "quality/proposals/ep-mw64gxd7-i.json",
+          "quality/reviews/rv-mw64gxd7-ababab.json",
+          "quality/scans/latest.json",
+          "template.json"
+        ],
+        "draftSemanticDigest": "sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f",
+        "draftMetadata": {
+          "source": "tabular:source-model",
+          "sourceFileName": "",
+          "sheetName": "",
+          "idColumn": "功能ID",
+          "parentIdColumn": "上级功能ID",
+          "generated_at": "2026-11-07T08:09:10.123Z",
+          "v4ResourceRegistries": {
+            "capabilities": [
+              {
+                "id": "CAP001",
+                "title": "余额查询",
+                "kind": "unknown",
+                "source": "source-table:业务功能ID",
+                "referencedBy": [
+                  "10001"
+                ]
+              }
+            ],
+            "faqs": [],
+            "policies": []
+          },
+          "sourceDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+          "sourceOrigin": "import",
+          "sourceRows": 5,
+          "status": "draft",
+          "name": "甲资产 - 2026-11-07",
+          "updated_at": "2026-11-07T08:09:10.123Z"
+        },
+        "draftReviewLog": null,
+        "modelDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+        "modelAliases": "00000=,10000=,10001=查余额/怎么转账,10002=查余额,10003=转账"
+      }
+    },
+    "applyDecideSaveFalse": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"accept\"},{\"proposalId\":\"pp-d68c5de459be84bc\",\"action\":\"accept\",\"note\":\"同意建关系\"},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"action\":\"edit\",\"value\":[\"人工补的问法\"],\"note\":\"同意扩写\"},{\"proposalId\":\"pp-1b7af33e983928a3\",\"action\":\"reject\"},{\"proposalId\":\"pp-not-exists\",\"action\":\"accept\"}],\"save\":false}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"keys\":[\"saved\",\"reviewId\",\"summary\",\"warnings\",\"applied\",\"recheck\",\"sessionStats\",\"items\",\"document\",\"modelDigest\",\"sourceDigest\",\"semanticDigest\"],\"saved\":false,\"reviewId\":\"rv-mw64gxd7-ababab\",\"summary\":{\"total\":4,\"actionable\":3,\"applied\":3,\"failed\":0,\"skipped\":0,\"verified\":3,\"reprojected\":true},\"warnings\":[],\"applied\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":[],\"verified\":true,\"remaining\":[]},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"aliases\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":[\"人工补的问法\"],\"verified\":true,\"remaining\":[]},{\"proposalId\":\"pp-d68c5de459be84bc\",\"taskId\":\"E03\",\"task\":\"same_relation\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"edge\",\"target\":{\"kind\":\"edge\",\"edgeId\":\"edge:same_as:dde94342a1\",\"sourceId\":\"LEAF:6918d3fd8c\",\"targetId\":\"LEAF:6c447a8fe7\",\"sourceFuncId\":\"10002\",\"targetFuncId\":\"10001\",\"edgeType\":\"same_as\",\"sourceTitle\":\"明细查询\",\"targetTitle\":\"余额查询\"},\"appliedValue\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"verified\":true,\"remaining\":[]}],\"recheck\":{\"scanId\":\"qs-mw64gxd7-i\",\"summary\":{\"findingCount\":1,\"errorCount\":0,\"warningCount\":1,\"infoCount\":0,\"enhancedCount\":1,\"byLayer\":{\"source\":1,\"graph\":0},\"byCategory\":{\"recall\":1},\"byRule\":{\"R02\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"resolvedByRule\":{\"R02\":1,\"R04\":1},\"addedByRule\":{}},\"sessionStats\":{\"total\":4,\"pending\":0,\"accepted\":2,\"rejected\":1,\"edited\":1,\"skipped\":0,\"actionable\":3,\"manual\":1,\"applied\":3,\"failed\":0},\"itemsApply\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"decision\":\"accepted\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":[],\"verified\":true,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"decision\":\"rejected\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-d68c5de459be84bc\",\"decision\":\"accepted\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"verified\":true,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"decision\":\"edited\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":[\"人工补的问法\"],\"verified\":true,\"remaining\":[]}}],\"modelDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"sourceDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"semanticDigest\":\"sha256:fdea49b65c6fd1f530883ae29223e43501377741f793381c083b76fa44d92fa7\",\"documentSemanticDigest\":\"sha256:fdea49b65c6fd1f530883ae29223e43501377741f793381c083b76fa44d92fa7\",\"documentMetadata\":{\"source\":\"tabular:source-model\",\"sourceFileName\":\"\",\"sheetName\":\"\",\"idColumn\":\"功能ID\",\"parentIdColumn\":\"上级功能ID\",\"generated_at\":\"2026-11-07T08:09:10.123Z\",\"v4ResourceRegistries\":{\"capabilities\":[{\"id\":\"CAP001\",\"title\":\"余额查询\",\"kind\":\"unknown\",\"source\":\"source-table:业务功能ID\",\"referencedBy\":[\"10001\"]}],\"faqs\":[],\"policies\":[]},\"sourceDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"sourceOrigin\":\"import\",\"sourceRows\":5,\"status\":\"draft\",\"review_log\":[{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-686eda1192b1051a\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[],\"previous\":[\"怎么转账\"],\"operator\":\"local\",\"applyStatus\":\"applied\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"rejected\",\"proposalId\":\"pp-1b7af33e983928a3\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10003\",\"sceneIndex\":null,\"value\":[\"转账\"],\"previous\":[\"转账\",\"不要转账\"],\"operator\":\"local\",\"applyStatus\":\"pending\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-d68c5de459be84bc\",\"task\":\"same_relation\",\"field\":\"edge\",\"nodeId\":\"LEAF:6918d3fd8c\",\"sceneIndex\":null,\"value\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"previous\":\"\",\"operator\":\"local\",\"applyStatus\":\"applied\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"edited\",\"proposalId\":\"pp-8f14c74a70a7894e\",\"task\":\"alias_ownership\",\"field\":\"aliases\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[\"人工补的问法\"],\"previous\":[\"查余额\",\"怎么转账\"],\"operator\":\"local\",\"applyStatus\":\"applied\"}]}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "drafts/org-graph-draft.json",
+          "drafts/source-model.json",
+          "quality/proposals/ep-mw64gxd7-i.json",
+          "quality/reviews/rv-mw64gxd7-ababab.json",
+          "quality/scans/latest.json",
+          "template.json"
+        ],
+        "draftSemanticDigest": "sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f",
+        "draftMetadata": {
+          "source": "tabular:source-model",
+          "sourceFileName": "",
+          "sheetName": "",
+          "idColumn": "功能ID",
+          "parentIdColumn": "上级功能ID",
+          "generated_at": "2026-11-07T08:09:10.123Z",
+          "v4ResourceRegistries": {
+            "capabilities": [
+              {
+                "id": "CAP001",
+                "title": "余额查询",
+                "kind": "unknown",
+                "source": "source-table:业务功能ID",
+                "referencedBy": [
+                  "10001"
+                ]
+              }
+            ],
+            "faqs": [],
+            "policies": []
+          },
+          "sourceDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+          "sourceOrigin": "import",
+          "sourceRows": 5,
+          "status": "draft"
+        },
+        "draftReviewLog": null,
+        "modelDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+        "modelAliases": "00000=,10000=,10001=查余额/怎么转账,10002=查余额,10003=转账"
+      }
+    },
+    "applySaved": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"accept\"},{\"proposalId\":\"pp-d68c5de459be84bc\",\"action\":\"accept\",\"note\":\"同意建关系\"},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"action\":\"edit\",\"value\":[\"人工补的问法\"],\"note\":\"同意扩写\"},{\"proposalId\":\"pp-1b7af33e983928a3\",\"action\":\"reject\"},{\"proposalId\":\"pp-not-exists\",\"action\":\"accept\"}],\"operator\":\"赵六\"}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"keys\":[\"saved\",\"reviewId\",\"summary\",\"warnings\",\"applied\",\"recheck\",\"sessionStats\",\"items\",\"document\",\"sourceDigest\",\"semanticDigest\"],\"saved\":true,\"reviewId\":\"rv-mw64gxd7-ababab\",\"summary\":{\"total\":4,\"actionable\":3,\"applied\":3,\"failed\":0,\"skipped\":0,\"verified\":3,\"reprojected\":true},\"warnings\":[],\"applied\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":[],\"verified\":true,\"remaining\":[]},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"aliases\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":[\"人工补的问法\"],\"verified\":true,\"remaining\":[]},{\"proposalId\":\"pp-d68c5de459be84bc\",\"taskId\":\"E03\",\"task\":\"same_relation\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"edge\",\"target\":{\"kind\":\"edge\",\"edgeId\":\"edge:same_as:dde94342a1\",\"sourceId\":\"LEAF:6918d3fd8c\",\"targetId\":\"LEAF:6c447a8fe7\",\"sourceFuncId\":\"10002\",\"targetFuncId\":\"10001\",\"edgeType\":\"same_as\",\"sourceTitle\":\"明细查询\",\"targetTitle\":\"余额查询\"},\"appliedValue\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"verified\":true,\"remaining\":[]}],\"recheck\":{\"scanId\":\"qs-mw64gxd7-i\",\"summary\":{\"findingCount\":1,\"errorCount\":0,\"warningCount\":1,\"infoCount\":0,\"enhancedCount\":1,\"byLayer\":{\"source\":1,\"graph\":0},\"byCategory\":{\"recall\":1},\"byRule\":{\"R02\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"resolvedByRule\":{\"R02\":1,\"R04\":1},\"addedByRule\":{}},\"sessionStats\":{\"total\":4,\"pending\":0,\"accepted\":2,\"rejected\":1,\"edited\":1,\"skipped\":0,\"actionable\":3,\"manual\":1,\"applied\":3,\"failed\":0},\"itemsApply\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"decision\":\"accepted\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":[],\"verified\":true,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"decision\":\"rejected\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-d68c5de459be84bc\",\"decision\":\"accepted\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"verified\":true,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"decision\":\"edited\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":[\"人工补的问法\"],\"verified\":true,\"remaining\":[]}}],\"modelDigest\":null,\"sourceDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"semanticDigest\":\"sha256:fdea49b65c6fd1f530883ae29223e43501377741f793381c083b76fa44d92fa7\",\"documentSemanticDigest\":\"sha256:fdea49b65c6fd1f530883ae29223e43501377741f793381c083b76fa44d92fa7\",\"documentMetadata\":{\"source\":\"tabular:source-model\",\"sourceFileName\":\"\",\"sheetName\":\"\",\"idColumn\":\"功能ID\",\"parentIdColumn\":\"上级功能ID\",\"generated_at\":\"2026-11-07T08:09:10.123Z\",\"v4ResourceRegistries\":{\"capabilities\":[{\"id\":\"CAP001\",\"title\":\"余额查询\",\"kind\":\"unknown\",\"source\":\"source-table:业务功能ID\",\"referencedBy\":[\"10001\"]}],\"faqs\":[],\"policies\":[]},\"sourceDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"sourceOrigin\":\"import\",\"sourceRows\":5,\"status\":\"draft\",\"review_log\":[{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-686eda1192b1051a\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[],\"previous\":[\"怎么转账\"],\"operator\":\"赵六\",\"applyStatus\":\"applied\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"rejected\",\"proposalId\":\"pp-1b7af33e983928a3\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10003\",\"sceneIndex\":null,\"value\":[\"转账\"],\"previous\":[\"转账\",\"不要转账\"],\"operator\":\"赵六\",\"applyStatus\":\"pending\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-d68c5de459be84bc\",\"task\":\"same_relation\",\"field\":\"edge\",\"nodeId\":\"LEAF:6918d3fd8c\",\"sceneIndex\":null,\"value\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"previous\":\"\",\"operator\":\"赵六\",\"applyStatus\":\"applied\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"edited\",\"proposalId\":\"pp-8f14c74a70a7894e\",\"task\":\"alias_ownership\",\"field\":\"aliases\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[\"人工补的问法\"],\"previous\":[\"查余额\",\"怎么转账\"],\"operator\":\"赵六\",\"applyStatus\":\"applied\"}],\"name\":\"甲资产 - 2026-11-07\",\"updated_at\":\"2026-11-07T08:09:10.123Z\"},\"document\":{\"document_id\":\"id-tree:93d1d9aa30\",\"document_version\":\"1.0.0\",\"asset_id\":\"intent-graph-v4\",\"template_ref\":{\"template_id\":\"intent-graph-v4\",\"template_version\":\"1.0.0\"},\"nodes\":[{\"id\":\"ROOT:6934105ad5\",\"type\":\"ROOT\",\"properties\":{\"title\":\"手机银行\",\"node_role\":\"root\",\"func_id\":\"00000\"},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"sourceChunk\":\"\",\"funcId\":\"00000\",\"parentFuncId\":\"\",\"rowNumber\":2,\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"},{\"id\":\"DOMAIN:8a12a31508\",\"type\":\"DOMAIN\",\"properties\":{\"title\":\"账户\",\"node_role\":\"domain\",\"func_id\":\"10000\",\"menu\":\"手机银行>账户\",\"scope_in\":[\"手机银行\"]},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"sourceChunk\":\"\",\"funcId\":\"10000\",\"parentFuncId\":\"00000\",\"rowNumber\":3,\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"},{\"id\":\"LEAF:6c447a8fe7\",\"type\":\"LEAF\",\"properties\":{\"title\":\"余额查询\",\"node_role\":\"leaf\",\"func_id\":\"10001\",\"menu\":\"手机银行>账户>余额查询\",\"scope_in\":[\"手机银行\",\"账户\"],\"description\":\"查询账户余额\",\"navigation_terms\":[\"余额\"],\"scenes\":\"[{\\\"scene_type\\\":\\\"QUERY\\\",\\\"_inferred\\\":[\\\"scene_type\\\"],\\\"semantic_definition\\\":{\\\"intentType\\\":\\\"QUERY\\\",\\\"userGoal\\\":\\\"余额查询\\\",\\\"description\\\":\\\"查询账户余额\\\"},\\\"retrieval_profile\\\":{\\\"aliases\\\":[\\\"人工补的问法\\\"],\\\"recallTerms\\\":[\\\"余额\\\"],\\\"recallTermSets\\\":[\\\"余额查询\\\"],\\\"negativeExamples\\\":[]},\\\"execution_binding\\\":{\\\"executionMode\\\":\\\"read-execute\\\",\\\"readiness\\\":\\\"ready\\\",\\\"apiOrWorkflowParams\\\":\\\"accountId=1\\\",\\\"routeType\\\":\\\"api\\\",\\\"navigationPath\\\":\\\"手机银行>账户>余额查询\\\",\\\"apiOrWorkflowId\\\":\\\"CAP001\\\"},\\\"bindings\\\":{\\\"capabilities\\\":[\\\"CAP001\\\"]}}]\"},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"sourceChunk\":\"\",\"funcId\":\"10001\",\"parentFuncId\":\"10000\",\"rowNumber\":4,\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"},{\"id\":\"LEAF:6918d3fd8c\",\"type\":\"LEAF\",\"properties\":{\"title\":\"明细查询\",\"node_role\":\"leaf\",\"func_id\":\"10002\",\"menu\":\"手机银行>账户>明细查询\",\"scope_in\":[\"手机银行\",\"账户\"],\"description\":\"查询交易明细\",\"scenes\":\"[{\\\"scene_type\\\":\\\"QUERY\\\",\\\"_inferred\\\":[\\\"scene_type\\\"],\\\"semantic_definition\\\":{\\\"intentType\\\":\\\"QUERY\\\",\\\"userGoal\\\":\\\"明细查询\\\",\\\"description\\\":\\\"查询交易明细\\\"},\\\"retrieval_profile\\\":{\\\"aliases\\\":[\\\"查余额\\\"],\\\"recallTerms\\\":[],\\\"recallTermSets\\\":[],\\\"negativeExamples\\\":[]},\\\"execution_binding\\\":{\\\"executionMode\\\":\\\"read-execute\\\",\\\"readiness\\\":\\\"ready\\\",\\\"routeType\\\":\\\"navigation\\\",\\\"navigationPath\\\":\\\"手机银行>账户>明细查询\\\"}}]\"},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"sourceChunk\":\"\",\"funcId\":\"10002\",\"parentFuncId\":\"10000\",\"rowNumber\":5,\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"},{\"id\":\"LEAF:b27b41feec\",\"type\":\"LEAF\",\"properties\":{\"title\":\"转账汇款\",\"node_role\":\"leaf\",\"func_id\":\"10003\",\"menu\":\"手机银行>账户>转账汇款\",\"scope_in\":[\"手机银行\",\"账户\"],\"description\":\"办理转账\",\"scenes\":\"[{\\\"scene_type\\\":\\\"DO\\\",\\\"_inferred\\\":[\\\"scene_type\\\"],\\\"semantic_definition\\\":{\\\"intentType\\\":\\\"DO\\\",\\\"userGoal\\\":\\\"转账汇款\\\",\\\"description\\\":\\\"办理转账\\\"},\\\"retrieval_profile\\\":{\\\"aliases\\\":[\\\"转账\\\"],\\\"recallTerms\\\":[],\\\"recallTermSets\\\":[],\\\"negativeExamples\\\":[\\\"转账\\\",\\\"不要转账\\\"]},\\\"execution_binding\\\":{\\\"executionMode\\\":\\\"confirm-required\\\",\\\"readiness\\\":\\\"ready\\\",\\\"routeType\\\":\\\"navigation\\\",\\\"requiresConfirmation\\\":true,\\\"navigationPath\\\":\\\"手机银行>账户>转账汇款\\\"}}]\"},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"sourceChunk\":\"\",\"funcId\":\"10003\",\"parentFuncId\":\"10000\",\"rowNumber\":6,\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"}],\"edges\":[{\"id\":\"edge:has_child:c8da4431a2\",\"type\":\"has_child\",\"source\":\"ROOT:6934105ad5\",\"target\":\"DOMAIN:8a12a31508\",\"properties\":{},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"},{\"id\":\"edge:has_child:b60615fb91\",\"type\":\"has_child\",\"source\":\"DOMAIN:8a12a31508\",\"target\":\"LEAF:6c447a8fe7\",\"properties\":{},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"},{\"id\":\"edge:has_child:7f0d9a0f40\",\"type\":\"has_child\",\"source\":\"DOMAIN:8a12a31508\",\"target\":\"LEAF:6918d3fd8c\",\"properties\":{},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"},{\"id\":\"edge:has_child:eaa1d32c8c\",\"type\":\"has_child\",\"source\":\"DOMAIN:8a12a31508\",\"target\":\"LEAF:b27b41feec\",\"properties\":{},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"},{\"id\":\"edge:same_as:210bcc01b3\",\"type\":\"same_as\",\"source\":\"LEAF:6c447a8fe7\",\"target\":\"LEAF:6918d3fd8c\",\"properties\":{},\"provenance\":{\"source\":\"tabular\",\"sourceDoc\":\"source-model\",\"generatedAt\":\"2026-11-07T08:09:10.123Z\"},\"confidence\":1,\"review_status\":\"pending\"}],\"metadata\":{\"source\":\"tabular:source-model\",\"sourceFileName\":\"\",\"sheetName\":\"\",\"idColumn\":\"功能ID\",\"parentIdColumn\":\"上级功能ID\",\"generated_at\":\"2026-11-07T08:09:10.123Z\",\"v4ResourceRegistries\":{\"capabilities\":[{\"id\":\"CAP001\",\"title\":\"余额查询\",\"kind\":\"unknown\",\"source\":\"source-table:业务功能ID\",\"referencedBy\":[\"10001\"]}],\"faqs\":[],\"policies\":[]},\"sourceDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"sourceOrigin\":\"import\",\"sourceRows\":5,\"status\":\"draft\",\"review_log\":[{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-686eda1192b1051a\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[],\"previous\":[\"怎么转账\"],\"operator\":\"赵六\",\"applyStatus\":\"applied\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"rejected\",\"proposalId\":\"pp-1b7af33e983928a3\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10003\",\"sceneIndex\":null,\"value\":[\"转账\"],\"previous\":[\"转账\",\"不要转账\"],\"operator\":\"赵六\",\"applyStatus\":\"pending\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-d68c5de459be84bc\",\"task\":\"same_relation\",\"field\":\"edge\",\"nodeId\":\"LEAF:6918d3fd8c\",\"sceneIndex\":null,\"value\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"previous\":\"\",\"operator\":\"赵六\",\"applyStatus\":\"applied\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"edited\",\"proposalId\":\"pp-8f14c74a70a7894e\",\"task\":\"alias_ownership\",\"field\":\"aliases\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[\"人工补的问法\"],\"previous\":[\"查余额\",\"怎么转账\"],\"operator\":\"赵六\",\"applyStatus\":\"applied\"}],\"name\":\"甲资产 - 2026-11-07\",\"updated_at\":\"2026-11-07T08:09:10.123Z\"}}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "drafts/history/draft-2026-11-07-08-09-10-123-i-5n.json",
+          "drafts/history/draft-2026-11-07-08-09-10-123-i-5n.source.json",
+          "drafts/org-graph-draft.json",
+          "drafts/source-model.json",
+          "quality/proposals/ep-mw64gxd7-i.json",
+          "quality/reviews/rv-mw64gxd7-ababab.json",
+          "quality/scans/latest.json",
+          "template.json"
+        ],
+        "draftSemanticDigest": "sha256:fdea49b65c6fd1f530883ae29223e43501377741f793381c083b76fa44d92fa7",
+        "draftMetadata": {
+          "source": "tabular:source-model",
+          "sourceFileName": "",
+          "sheetName": "",
+          "idColumn": "功能ID",
+          "parentIdColumn": "上级功能ID",
+          "generated_at": "2026-11-07T08:09:10.123Z",
+          "v4ResourceRegistries": {
+            "capabilities": [
+              {
+                "id": "CAP001",
+                "title": "余额查询",
+                "kind": "unknown",
+                "source": "source-table:业务功能ID",
+                "referencedBy": [
+                  "10001"
+                ]
+              }
+            ],
+            "faqs": [],
+            "policies": []
+          },
+          "sourceDigest": "sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6",
+          "sourceOrigin": "import",
+          "sourceRows": 5,
+          "status": "draft",
+          "review_log": [
+            {
+              "reviewId": "rv-mw64gxd7-ababab",
+              "applyId": "ap-mw64gxd7-i",
+              "at": "2026-11-07T08:09:10.123Z",
+              "action": "accepted",
+              "proposalId": "pp-686eda1192b1051a",
+              "task": "negative_cleanup",
+              "field": "negatives",
+              "nodeId": "10001",
+              "sceneIndex": null,
+              "value": [],
+              "previous": [
+                "怎么转账"
+              ],
+              "operator": "赵六",
+              "applyStatus": "applied"
+            },
+            {
+              "reviewId": "rv-mw64gxd7-ababab",
+              "applyId": "ap-mw64gxd7-i",
+              "at": "2026-11-07T08:09:10.123Z",
+              "action": "rejected",
+              "proposalId": "pp-1b7af33e983928a3",
+              "task": "negative_cleanup",
+              "field": "negatives",
+              "nodeId": "10003",
+              "sceneIndex": null,
+              "value": [
+                "转账"
+              ],
+              "previous": [
+                "转账",
+                "不要转账"
+              ],
+              "operator": "赵六",
+              "applyStatus": "pending"
+            },
+            {
+              "reviewId": "rv-mw64gxd7-ababab",
+              "applyId": "ap-mw64gxd7-i",
+              "at": "2026-11-07T08:09:10.123Z",
+              "action": "accepted",
+              "proposalId": "pp-d68c5de459be84bc",
+              "task": "same_relation",
+              "field": "edge",
+              "nodeId": "LEAF:6918d3fd8c",
+              "sceneIndex": null,
+              "value": {
+                "type": "same_as",
+                "source": "10002",
+                "target": "10001"
+              },
+              "previous": "",
+              "operator": "赵六",
+              "applyStatus": "applied"
+            },
+            {
+              "reviewId": "rv-mw64gxd7-ababab",
+              "applyId": "ap-mw64gxd7-i",
+              "at": "2026-11-07T08:09:10.123Z",
+              "action": "edited",
+              "proposalId": "pp-8f14c74a70a7894e",
+              "task": "alias_ownership",
+              "field": "aliases",
+              "nodeId": "10001",
+              "sceneIndex": null,
+              "value": [
+                "人工补的问法"
+              ],
+              "previous": [
+                "查余额",
+                "怎么转账"
+              ],
+              "operator": "赵六",
+              "applyStatus": "applied"
+            }
+          ],
+          "name": "甲资产 - 2026-11-07",
+          "updated_at": "2026-11-07T08:09:10.123Z"
+        },
+        "draftReviewLog": 4,
+        "modelDigest": "sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6",
+        "modelAliases": "00000=,10000=,10001=人工补的问法,10002=查余额,10003=转账"
+      }
+    },
+    "applyEditValue": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"operator\":\"钱七\",\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"edit\",\"value\":[\"人工改写的负例\"]}]}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"keys\":[\"saved\",\"reviewId\",\"summary\",\"warnings\",\"applied\",\"recheck\",\"sessionStats\",\"items\",\"document\",\"sourceDigest\",\"semanticDigest\"],\"saved\":true,\"reviewId\":\"rv-mw64gxd7-ababab\",\"summary\":{\"total\":4,\"actionable\":1,\"applied\":0,\"failed\":0,\"skipped\":1,\"verified\":0,\"reprojected\":false},\"warnings\":[],\"applied\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"status\":\"skipped\",\"reason\":\"NO_EFFECT\",\"detail\":\"\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":null,\"verified\":null,\"remaining\":[]}],\"recheck\":{\"scanId\":\"qs-mw64gxd7-i\",\"summary\":{\"findingCount\":3,\"errorCount\":0,\"warningCount\":3,\"infoCount\":0,\"enhancedCount\":3,\"byLayer\":{\"source\":3,\"graph\":0},\"byCategory\":{\"recall\":3},\"byRule\":{\"R02\":2,\"R04\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"resolvedByRule\":{},\"addedByRule\":{}},\"sessionStats\":{\"total\":4,\"pending\":3,\"accepted\":0,\"rejected\":0,\"edited\":1,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":0},\"itemsApply\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"decision\":\"edited\",\"apply\":{\"status\":\"skipped\",\"reason\":\"NO_EFFECT\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-d68c5de459be84bc\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"modelDigest\":null,\"sourceDigest\":\"sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811\",\"semanticDigest\":\"sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f\",\"documentSemanticDigest\":\"sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f\",\"documentMetadata\":{\"source\":\"tabular:source-model\",\"sourceFileName\":\"\",\"sheetName\":\"\",\"idColumn\":\"功能ID\",\"parentIdColumn\":\"上级功能ID\",\"generated_at\":\"2026-11-07T08:09:10.123Z\",\"v4ResourceRegistries\":{\"capabilities\":[{\"id\":\"CAP001\",\"title\":\"余额查询\",\"kind\":\"unknown\",\"source\":\"source-table:业务功能ID\",\"referencedBy\":[\"10001\"]}],\"faqs\":[],\"policies\":[]},\"sourceDigest\":\"sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811\",\"sourceOrigin\":\"import\",\"sourceRows\":5,\"status\":\"draft\",\"review_log\":[{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"edited\",\"proposalId\":\"pp-686eda1192b1051a\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[\"人工改写的负例\"],\"previous\":[\"怎么转账\"],\"operator\":\"钱七\",\"applyStatus\":\"skipped\"}],\"name\":\"甲资产 - 2026-11-07\",\"updated_at\":\"2026-11-07T08:09:10.123Z\"}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "drafts/org-graph-draft.json",
+          "drafts/source-model.json",
+          "quality/proposals/ep-mw64gxd7-i.json",
+          "quality/reviews/rv-mw64gxd7-ababab.json",
+          "quality/scans/latest.json",
+          "template.json"
+        ],
+        "draftSemanticDigest": "sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f",
+        "draftMetadata": {
+          "source": "tabular:source-model",
+          "sourceFileName": "",
+          "sheetName": "",
+          "idColumn": "功能ID",
+          "parentIdColumn": "上级功能ID",
+          "generated_at": "2026-11-07T08:09:10.123Z",
+          "v4ResourceRegistries": {
+            "capabilities": [
+              {
+                "id": "CAP001",
+                "title": "余额查询",
+                "kind": "unknown",
+                "source": "source-table:业务功能ID",
+                "referencedBy": [
+                  "10001"
+                ]
+              }
+            ],
+            "faqs": [],
+            "policies": []
+          },
+          "sourceDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+          "sourceOrigin": "import",
+          "sourceRows": 5,
+          "status": "draft",
+          "review_log": [
+            {
+              "reviewId": "rv-mw64gxd7-ababab",
+              "applyId": "ap-mw64gxd7-i",
+              "at": "2026-11-07T08:09:10.123Z",
+              "action": "edited",
+              "proposalId": "pp-686eda1192b1051a",
+              "task": "negative_cleanup",
+              "field": "negatives",
+              "nodeId": "10001",
+              "sceneIndex": null,
+              "value": [
+                "人工改写的负例"
+              ],
+              "previous": [
+                "怎么转账"
+              ],
+              "operator": "钱七",
+              "applyStatus": "skipped"
+            }
+          ],
+          "name": "甲资产 - 2026-11-07",
+          "updated_at": "2026-11-07T08:09:10.123Z"
+        },
+        "draftReviewLog": 1,
+        "modelDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+        "modelAliases": "00000=,10000=,10001=查余额/怎么转账,10002=查余额,10003=转账"
+      }
+    },
+    "applyQueryAsset": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply?asset=asset-a",
+      "requestBody": "{\"reviewId\":\"rv-mw64gxd7-ababab\",\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"accept\"},{\"proposalId\":\"pp-d68c5de459be84bc\",\"action\":\"accept\",\"note\":\"同意建关系\"},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"action\":\"edit\",\"value\":[\"人工补的问法\"],\"note\":\"同意扩写\"},{\"proposalId\":\"pp-1b7af33e983928a3\",\"action\":\"reject\"},{\"proposalId\":\"pp-not-exists\",\"action\":\"accept\"}],\"save\":false}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"keys\":[\"saved\",\"reviewId\",\"summary\",\"warnings\",\"applied\",\"recheck\",\"sessionStats\",\"items\",\"document\",\"modelDigest\",\"sourceDigest\",\"semanticDigest\"],\"saved\":false,\"reviewId\":\"rv-mw64gxd7-ababab\",\"summary\":{\"total\":4,\"actionable\":3,\"applied\":3,\"failed\":0,\"skipped\":0,\"verified\":3,\"reprojected\":true},\"warnings\":[],\"applied\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":[],\"verified\":true,\"remaining\":[]},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"taskId\":\"E05\",\"task\":\"alias_ownership\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"aliases\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":[\"人工补的问法\"],\"verified\":true,\"remaining\":[]},{\"proposalId\":\"pp-d68c5de459be84bc\",\"taskId\":\"E03\",\"task\":\"same_relation\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"edge\",\"target\":{\"kind\":\"edge\",\"edgeId\":\"edge:same_as:dde94342a1\",\"sourceId\":\"LEAF:6918d3fd8c\",\"targetId\":\"LEAF:6c447a8fe7\",\"sourceFuncId\":\"10002\",\"targetFuncId\":\"10001\",\"edgeType\":\"same_as\",\"sourceTitle\":\"明细查询\",\"targetTitle\":\"余额查询\"},\"appliedValue\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"verified\":true,\"remaining\":[]}],\"recheck\":{\"scanId\":\"qs-mw64gxd7-i\",\"summary\":{\"findingCount\":1,\"errorCount\":0,\"warningCount\":1,\"infoCount\":0,\"enhancedCount\":1,\"byLayer\":{\"source\":1,\"graph\":0},\"byCategory\":{\"recall\":1},\"byRule\":{\"R02\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"resolvedByRule\":{\"R02\":1,\"R04\":1},\"addedByRule\":{}},\"sessionStats\":{\"total\":4,\"pending\":0,\"accepted\":2,\"rejected\":1,\"edited\":1,\"skipped\":0,\"actionable\":3,\"manual\":1,\"applied\":3,\"failed\":0},\"itemsApply\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"decision\":\"accepted\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":[],\"verified\":true,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"decision\":\"rejected\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-d68c5de459be84bc\",\"decision\":\"accepted\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"verified\":true,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"decision\":\"edited\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":[\"人工补的问法\"],\"verified\":true,\"remaining\":[]}}],\"modelDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"sourceDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"semanticDigest\":\"sha256:fdea49b65c6fd1f530883ae29223e43501377741f793381c083b76fa44d92fa7\",\"documentSemanticDigest\":\"sha256:fdea49b65c6fd1f530883ae29223e43501377741f793381c083b76fa44d92fa7\",\"documentMetadata\":{\"source\":\"tabular:source-model\",\"sourceFileName\":\"\",\"sheetName\":\"\",\"idColumn\":\"功能ID\",\"parentIdColumn\":\"上级功能ID\",\"generated_at\":\"2026-11-07T08:09:10.123Z\",\"v4ResourceRegistries\":{\"capabilities\":[{\"id\":\"CAP001\",\"title\":\"余额查询\",\"kind\":\"unknown\",\"source\":\"source-table:业务功能ID\",\"referencedBy\":[\"10001\"]}],\"faqs\":[],\"policies\":[]},\"sourceDigest\":\"sha256:2cd03e6e9c52582a4f091b6558921515fd5a1c940d3cf8e183d3120e65a7aad6\",\"sourceOrigin\":\"import\",\"sourceRows\":5,\"status\":\"draft\",\"review_log\":[{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-686eda1192b1051a\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[],\"previous\":[\"怎么转账\"],\"operator\":\"local\",\"applyStatus\":\"applied\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"rejected\",\"proposalId\":\"pp-1b7af33e983928a3\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10003\",\"sceneIndex\":null,\"value\":[\"转账\"],\"previous\":[\"转账\",\"不要转账\"],\"operator\":\"local\",\"applyStatus\":\"pending\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-d68c5de459be84bc\",\"task\":\"same_relation\",\"field\":\"edge\",\"nodeId\":\"LEAF:6918d3fd8c\",\"sceneIndex\":null,\"value\":{\"type\":\"same_as\",\"source\":\"10002\",\"target\":\"10001\"},\"previous\":\"\",\"operator\":\"local\",\"applyStatus\":\"applied\"},{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"edited\",\"proposalId\":\"pp-8f14c74a70a7894e\",\"task\":\"alias_ownership\",\"field\":\"aliases\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[\"人工补的问法\"],\"previous\":[\"查余额\",\"怎么转账\"],\"operator\":\"local\",\"applyStatus\":\"applied\"}]}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "drafts/org-graph-draft.json",
+          "drafts/source-model.json",
+          "quality/proposals/ep-mw64gxd7-i.json",
+          "quality/reviews/rv-mw64gxd7-ababab.json",
+          "quality/scans/latest.json",
+          "template.json"
+        ],
+        "draftSemanticDigest": "sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f",
+        "draftMetadata": {
+          "source": "tabular:source-model",
+          "sourceFileName": "",
+          "sheetName": "",
+          "idColumn": "功能ID",
+          "parentIdColumn": "上级功能ID",
+          "generated_at": "2026-11-07T08:09:10.123Z",
+          "v4ResourceRegistries": {
+            "capabilities": [
+              {
+                "id": "CAP001",
+                "title": "余额查询",
+                "kind": "unknown",
+                "source": "source-table:业务功能ID",
+                "referencedBy": [
+                  "10001"
+                ]
+              }
+            ],
+            "faqs": [],
+            "policies": []
+          },
+          "sourceDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+          "sourceOrigin": "import",
+          "sourceRows": 5,
+          "status": "draft"
+        },
+        "draftReviewLog": null,
+        "modelDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+        "modelAliases": "00000=,10000=,10001=查余额/怎么转账,10002=查余额,10003=转账"
+      }
+    },
+    "applyWithRequestModel": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-a\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"save\":false,\"model\":{\"schema\":1,\"headers\":[\"功能ID\",\"功能名称\",\"上级功能ID\"],\"rows\":[{\"rowNumber\":1,\"funcId\":\"00000\",\"parentId\":\"\",\"name\":\"手机银行\",\"path\":\"\",\"description\":\"\",\"keywords\":[],\"termSets\":[],\"aliases\":[],\"negatives\":[],\"capabilityRefs\":[],\"sameIds\":[],\"samePaths\":[],\"confusedIds\":[],\"confusedPaths\":[],\"confusedNotes\":[],\"jumpParam\":\"\",\"intentFlag\":null,\"level\":\"\",\"rowStatus\":\"valid\"},{\"rowNumber\":1,\"funcId\":\"10003\",\"parentId\":\"00000\",\"name\":\"转账汇款\",\"path\":\"\",\"description\":\"\",\"keywords\":[],\"termSets\":[],\"aliases\":[],\"negatives\":[\"转账\",\"不要转账\"],\"capabilityRefs\":[],\"sameIds\":[],\"samePaths\":[],\"confusedIds\":[],\"confusedPaths\":[],\"confusedNotes\":[],\"jumpParam\":\"\",\"intentFlag\":null,\"level\":\"\",\"rowStatus\":\"valid\"}]},\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"accept\"}]}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"keys\":[\"saved\",\"reviewId\",\"summary\",\"warnings\",\"applied\",\"recheck\",\"sessionStats\",\"items\",\"document\",\"modelDigest\",\"sourceDigest\",\"semanticDigest\"],\"saved\":false,\"reviewId\":\"rv-mw64gxd7-ababab\",\"summary\":{\"total\":4,\"actionable\":1,\"applied\":0,\"failed\":1,\"skipped\":0,\"verified\":0,\"reprojected\":false},\"warnings\":[\"SESSION_SOURCE_DIGEST_MISMATCH\"],\"applied\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"status\":\"failed\",\"reason\":\"ROW_NOT_FOUND\",\"detail\":\"源表中找不到功能ID：10001\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":null,\"verified\":null,\"remaining\":[]}],\"recheck\":{\"scanId\":\"qs-mw64gxd7-i\",\"summary\":{\"findingCount\":1,\"errorCount\":1,\"warningCount\":0,\"infoCount\":0,\"enhancedCount\":1,\"byLayer\":{\"source\":0,\"graph\":1},\"byCategory\":{\"structure\":1},\"byRule\":{\"G02\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"resolvedByRule\":{\"R02\":2,\"R04\":1},\"addedByRule\":{\"G02\":1}},\"sessionStats\":{\"total\":4,\"pending\":3,\"accepted\":1,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":1},\"itemsApply\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"decision\":\"accepted\",\"apply\":{\"status\":\"failed\",\"reason\":\"ROW_NOT_FOUND\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-d68c5de459be84bc\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"modelDigest\":\"sha256:ea737e9b2e09e7abe25fd668b321e0b0c435dbbb190a3861f58c2892b40d0c86\",\"sourceDigest\":\"sha256:ea737e9b2e09e7abe25fd668b321e0b0c435dbbb190a3861f58c2892b40d0c86\",\"semanticDigest\":\"sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f\",\"documentSemanticDigest\":\"sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f\",\"documentMetadata\":{\"source\":\"tabular:source-model\",\"sourceFileName\":\"\",\"sheetName\":\"\",\"idColumn\":\"功能ID\",\"parentIdColumn\":\"上级功能ID\",\"generated_at\":\"2026-11-07T08:09:10.123Z\",\"v4ResourceRegistries\":{\"capabilities\":[{\"id\":\"CAP001\",\"title\":\"余额查询\",\"kind\":\"unknown\",\"source\":\"source-table:业务功能ID\",\"referencedBy\":[\"10001\"]}],\"faqs\":[],\"policies\":[]},\"sourceDigest\":\"sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811\",\"sourceOrigin\":\"import\",\"sourceRows\":5,\"status\":\"draft\",\"review_log\":[{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-686eda1192b1051a\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[\"怎么转账\"],\"previous\":[\"怎么转账\"],\"operator\":\"local\",\"applyStatus\":\"failed\"}]}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "drafts/org-graph-draft.json",
+          "drafts/source-model.json",
+          "quality/proposals/ep-mw64gxd7-i.json",
+          "quality/reviews/rv-mw64gxd7-ababab.json",
+          "quality/scans/latest.json",
+          "template.json"
+        ],
+        "draftSemanticDigest": "sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f",
+        "draftMetadata": {
+          "source": "tabular:source-model",
+          "sourceFileName": "",
+          "sheetName": "",
+          "idColumn": "功能ID",
+          "parentIdColumn": "上级功能ID",
+          "generated_at": "2026-11-07T08:09:10.123Z",
+          "v4ResourceRegistries": {
+            "capabilities": [
+              {
+                "id": "CAP001",
+                "title": "余额查询",
+                "kind": "unknown",
+                "source": "source-table:业务功能ID",
+                "referencedBy": [
+                  "10001"
+                ]
+              }
+            ],
+            "faqs": [],
+            "policies": []
+          },
+          "sourceDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+          "sourceOrigin": "import",
+          "sourceRows": 5,
+          "status": "draft"
+        },
+        "draftReviewLog": null,
+        "modelDigest": "sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811",
+        "modelAliases": "00000=,10000=,10001=查余额/怎么转账,10002=查余额,10003=转账"
+      }
+    },
+    "applyNoData": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-b\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"save\":false,\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"accept\"}]}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"keys\":[\"saved\",\"reviewId\",\"summary\",\"warnings\",\"applied\",\"recheck\",\"sessionStats\",\"items\",\"document\",\"modelDigest\",\"sourceDigest\",\"semanticDigest\"],\"saved\":false,\"reviewId\":\"rv-mw64gxd7-ababab\",\"summary\":{\"total\":4,\"actionable\":1,\"applied\":0,\"failed\":1,\"skipped\":0,\"verified\":0,\"reprojected\":false},\"warnings\":[],\"applied\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"status\":\"failed\",\"reason\":\"MODEL_REQUIRED\",\"detail\":\"\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":null,\"verified\":null,\"remaining\":[]}],\"recheck\":null,\"sessionStats\":{\"total\":4,\"pending\":3,\"accepted\":1,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":0,\"failed\":1},\"itemsApply\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"decision\":\"accepted\",\"apply\":{\"status\":\"failed\",\"reason\":\"MODEL_REQUIRED\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-d68c5de459be84bc\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"modelDigest\":\"\",\"sourceDigest\":\"sha256:65718ffbffbfdfb9cc426a29c068ad340c706d386c926183a3c8691887090811\",\"semanticDigest\":\"sha256:99218933991ca7bfe43bbf7e10e1f97438a5de3e8159fa2c263245017a68dd3f\",\"documentSemanticDigest\":null,\"documentMetadata\":null}",
+      "error": null,
+      "after": {
+        "tree": [
+          "quality/reviews/rv-mw64gxd7-ababab.json",
+          "template.json"
+        ],
+        "draftSemanticDigest": null,
+        "draftMetadata": null,
+        "draftReviewLog": null,
+        "modelDigest": null,
+        "modelAliases": null
+      }
+    },
+    "applyDerivedModel": {
+      "method": "POST",
+      "url": "/api/org-graph/reviews/apply",
+      "requestBody": "{\"asset\":\"asset-c\",\"reviewId\":\"rv-mw64gxd7-ababab\",\"decisions\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"action\":\"accept\"}]}",
+      "status": 200,
+      "envelopeKeys": "[\"success\",\"data\"]",
+      "data": "{\"keys\":[\"saved\",\"reviewId\",\"summary\",\"warnings\",\"applied\",\"recheck\",\"sessionStats\",\"items\",\"document\",\"sourceDigest\",\"semanticDigest\"],\"saved\":true,\"reviewId\":\"rv-mw64gxd7-ababab\",\"summary\":{\"total\":4,\"actionable\":1,\"applied\":1,\"failed\":0,\"skipped\":0,\"verified\":1,\"reprojected\":true},\"warnings\":[\"SESSION_SOURCE_DIGEST_MISMATCH\"],\"applied\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"taskId\":\"E02\",\"task\":\"negative_cleanup\",\"status\":\"applied\",\"reason\":\"\",\"detail\":\"\",\"field\":\"negatives\",\"target\":{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},\"appliedValue\":[],\"verified\":true,\"remaining\":[]}],\"recheck\":{\"scanId\":\"qs-mw64gxd7-i\",\"summary\":{\"findingCount\":2,\"errorCount\":0,\"warningCount\":2,\"infoCount\":0,\"enhancedCount\":2,\"byLayer\":{\"source\":2,\"graph\":0},\"byCategory\":{\"recall\":2},\"byRule\":{\"R02\":1,\"R04\":1},\"ignoredCount\":0,\"ignoredByRule\":{},\"findingIgnoredCount\":0},\"resolvedByRule\":{\"R02\":1},\"addedByRule\":{}},\"sessionStats\":{\"total\":4,\"pending\":3,\"accepted\":1,\"rejected\":0,\"edited\":0,\"skipped\":0,\"actionable\":1,\"manual\":1,\"applied\":1,\"failed\":0},\"itemsApply\":[{\"proposalId\":\"pp-686eda1192b1051a\",\"decision\":\"accepted\",\"apply\":{\"status\":\"applied\",\"reason\":\"\",\"appliedValue\":[],\"verified\":true,\"remaining\":[]}},{\"proposalId\":\"pp-1b7af33e983928a3\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-d68c5de459be84bc\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}},{\"proposalId\":\"pp-8f14c74a70a7894e\",\"decision\":\"pending\",\"apply\":{\"status\":\"pending\",\"reason\":\"\",\"appliedValue\":null,\"verified\":null,\"remaining\":[]}}],\"modelDigest\":null,\"sourceDigest\":\"sha256:81ba321b4a9ffcdb03d3ce2bf26244216a0b1eb1a35358f93e023a0b0020d145\",\"semanticDigest\":\"sha256:ae0506b942e51a2bcb8ccf2cbc9b3a41290315a9df7bd6da27a337530101d36d\",\"documentSemanticDigest\":\"sha256:ae0506b942e51a2bcb8ccf2cbc9b3a41290315a9df7bd6da27a337530101d36d\",\"documentMetadata\":{\"source\":\"tabular:source-model\",\"sourceFileName\":\"\",\"sheetName\":\"\",\"idColumn\":\"功能ID\",\"parentIdColumn\":\"上级功能ID\",\"generated_at\":\"2026-11-07T08:09:10.123Z\",\"v4ResourceRegistries\":{\"capabilities\":[{\"id\":\"CAP001\",\"title\":\"余额查询\",\"kind\":\"unknown\",\"source\":\"source-table:业务功能ID\",\"referencedBy\":[\"10001\"]}],\"faqs\":[],\"policies\":[]},\"sourceDigest\":\"sha256:81ba321b4a9ffcdb03d3ce2bf26244216a0b1eb1a35358f93e023a0b0020d145\",\"sourceOrigin\":\"graph-backfill\",\"sourceRows\":5,\"status\":\"draft\",\"review_log\":[{\"reviewId\":\"rv-mw64gxd7-ababab\",\"applyId\":\"ap-mw64gxd7-i\",\"at\":\"2026-11-07T08:09:10.123Z\",\"action\":\"accepted\",\"proposalId\":\"pp-686eda1192b1051a\",\"task\":\"negative_cleanup\",\"field\":\"negatives\",\"nodeId\":\"10001\",\"sceneIndex\":null,\"value\":[],\"previous\":[\"怎么转账\"],\"operator\":\"local\",\"applyStatus\":\"applied\"}],\"name\":\"丙资产 - 2026-11-07\",\"updated_at\":\"2026-11-07T08:09:10.123Z\"}}",
+      "error": null,
+      "after": {
+        "tree": [
+          "drafts/history/draft-2026-11-07-08-09-10-123-i-5n.json",
+          "drafts/org-graph-draft.json",
+          "drafts/source-model.json",
+          "quality/reviews/rv-mw64gxd7-ababab.json",
+          "template.json"
+        ],
+        "draftSemanticDigest": "sha256:ae0506b942e51a2bcb8ccf2cbc9b3a41290315a9df7bd6da27a337530101d36d",
+        "draftMetadata": {
+          "source": "tabular:source-model",
+          "sourceFileName": "",
+          "sheetName": "",
+          "idColumn": "功能ID",
+          "parentIdColumn": "上级功能ID",
+          "generated_at": "2026-11-07T08:09:10.123Z",
+          "v4ResourceRegistries": {
+            "capabilities": [
+              {
+                "id": "CAP001",
+                "title": "余额查询",
+                "kind": "unknown",
+                "source": "source-table:业务功能ID",
+                "referencedBy": [
+                  "10001"
+                ]
+              }
+            ],
+            "faqs": [],
+            "policies": []
+          },
+          "sourceDigest": "sha256:81ba321b4a9ffcdb03d3ce2bf26244216a0b1eb1a35358f93e023a0b0020d145",
+          "sourceOrigin": "graph-backfill",
+          "sourceRows": 5,
+          "status": "draft",
+          "review_log": [
+            {
+              "reviewId": "rv-mw64gxd7-ababab",
+              "applyId": "ap-mw64gxd7-i",
+              "at": "2026-11-07T08:09:10.123Z",
+              "action": "accepted",
+              "proposalId": "pp-686eda1192b1051a",
+              "task": "negative_cleanup",
+              "field": "negatives",
+              "nodeId": "10001",
+              "sceneIndex": null,
+              "value": [],
+              "previous": [
+                "怎么转账"
+              ],
+              "operator": "local",
+              "applyStatus": "applied"
+            }
+          ],
+          "name": "丙资产 - 2026-11-07",
+          "updated_at": "2026-11-07T08:09:10.123Z"
+        },
+        "draftReviewLog": 1,
+        "modelDigest": "sha256:81ba321b4a9ffcdb03d3ce2bf26244216a0b1eb1a35358f93e023a0b0020d145",
+        "modelAliases": "10000=,10001=查余额/怎么转账,10002=查余额,10003=转账,00000="
+      }
+    }
+  },
+  "applySessionShape": {
+    "tasks": "[\"E02/remove/negatives\",\"E02/remove/negatives\",\"E03/add/edge\",\"E05/manual/aliases\"]",
+    "targets": "[{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"},{\"kind\":\"row\",\"funcId\":\"10003\",\"rowNumber\":5,\"nodeTitle\":\"转账汇款\"},{\"kind\":\"edge\",\"edgeId\":\"edge:same_as:dde94342a1\",\"sourceId\":\"LEAF:6918d3fd8c\",\"targetId\":\"LEAF:6c447a8fe7\",\"sourceFuncId\":\"10002\",\"targetFuncId\":\"10001\",\"edgeType\":\"same_as\",\"sourceTitle\":\"明细查询\",\"targetTitle\":\"余额查询\"},{\"kind\":\"row\",\"funcId\":\"10001\",\"rowNumber\":3,\"nodeTitle\":\"余额查询\"}]"
+  }
+}

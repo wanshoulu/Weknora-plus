@@ -1,0 +1,103 @@
+{
+  "document_id": "doc-c",
+  "metadata": {
+    "name": "内容夹具",
+    "status": "published"
+  },
+  "nodes": [
+    {
+      "id": "ROOT:aaa111",
+      "type": "ROOT",
+      "x": 10,
+      "y": 20,
+      "properties": {
+        "name": "根节点",
+        "title": "Root",
+        "node_role": "root"
+      }
+    },
+    {
+      "id": "LEAF:bbb222",
+      "type": "LEAF",
+      "properties": {
+        "name": "查询余额 API",
+        "label": "余额",
+        "priority": 3
+      }
+    },
+    {
+      "id": "LEAF:ccc333",
+      "type": "LEAF",
+      "properties": {
+        "title": "转账",
+        "description": "跨行转账 API 说明"
+      }
+    },
+    {
+      "id": "LEAF:ddd444",
+      "properties": {
+        "name": "无类型节点"
+      }
+    },
+    {
+      "id": "LEAF:eee555",
+      "type": "LEAF",
+      "properties": {
+        "name": "",
+        "title": null,
+        "label": 0,
+        "description": false
+      }
+    },
+    {
+      "id": "ROOT:aaa111",
+      "type": "ROOT",
+      "properties": {
+        "name": "重复ID后写"
+      }
+    },
+    {
+      "id": "LEAF:fff666",
+      "type": "SCENE",
+      "properties": {
+        "name": [
+          "数组",
+          "属性"
+        ],
+        "title": {
+          "k": "v"
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "has_child",
+      "source": "ROOT:aaa111",
+      "target": "LEAF:bbb222",
+      "properties": {
+        "weight": 1
+      }
+    },
+    {
+      "id": "e2",
+      "type": "related_to",
+      "source": "LEAF:bbb222",
+      "target": "LEAF:ccc333"
+    },
+    {
+      "id": "e3",
+      "type": "has_child",
+      "source": "LEAF:ddd444",
+      "target": "LEAF:ddd444",
+      "properties": {}
+    },
+    {
+      "id": "e5",
+      "type": "same_as",
+      "source": "LEAF:fff666",
+      "target": "ROOT:aaa111"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+target/
+*.class
+*.jar
+.idea/
+*.iml
+.vscode/
+# Trae IDE 本地配置（mcp.json 可能带 Token）
+.trae/
+.history/
+*.swp
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+
+# ── 前端依赖与构建产物（web/ 已迁入本仓）──
+node_modules/
+web/dist/
+*.tsbuildinfo
+
+# ── 环境变量与密钥 ──
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+.npmrc
+
+# ── 外置配置：每套部署环境一份，只入库 example ──
+/config/config.yml
+
+# ── 运行时数据（只保留模板库；草稿/版本/缓存/上传原件不入库，与 Node 版同口径）──
+data/graphs/
+data/embeddings-cache.json
+data/evals/
+data/graph-assets-registry.json
+data/deploy-manifests.json
+data/vector-qa/
+
+# ── 日志 ──
+logs/
+*.log
+*.hprof

@@ -1,0 +1,15 @@
+{
+  "name": "graph-builder-java-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "graph-builder Java 仓的 npm 侧入口：只负责 web/ 前端的安装、构建与本地开发。后端由 Maven 构建（mvn -DskipTests package），与本文件无关。",
+  "scripts": {
+    "install:web": "cd web && npm install",
+    "build:web": "cd web && npm run build",
+    "dev:web": "cd web && npm run dev",
+    "preview:web": "cd web && npm run preview"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

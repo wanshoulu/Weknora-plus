@@ -1,0 +1,259 @@
+# ============================================================================
+# graph-builder 外置配置样例（全量选项参考）
+#
+# 这个文件本身不生效，它只是一份「有哪些键、默认值是什么、什么情况下要改」的清单。
+# 真正生效的是同目录下的 config/config.yml（已被 .gitignore 忽略），仓库根的
+# config/config.yml 就是本机运行值，可直接对照。
+#
+# 用法：
+#   cp config/config.yml.example config/config.yml，按本套部署环境改值。
+#
+# 加载机制：
+#   jar 内 application.yml 声明了 `spring.config.import: "optional:file:config/config.yml"`，
+#   所以这个文件**相对进程工作目录**解析 ⇒ 请在仓库根（或容器 WORKDIR）起服务。
+#   `optional:` 保证文件不存在时照常启动、走 jar 内默认值。
+#   ⚠ Spring Boot 默认只扫 config/application.yml，config.yml 这个名字全靠上面那条 import。
+#
+# 键名风格（重要）：
+#   下面**一律用 Node 版的环境变量名**（DATA_DIR、LLM_ENDPOINT…），不用 Spring 属性名
+#   （graph-builder.data-dir）。因为 jar 内 yml 写的是 `${DATA_DIR:data}` 这种占位符，
+#   用环境变量名时它只是「占位符的一个来源」，于是优先级保持：
+#       命令行 --key=value  >  真环境变量  >  本文件  >  jar 内默认值
+#   ⇒ 容器/systemd 里临时塞个环境变量照样能盖过本文件（已实测）。
+#
+#   如果改用 Spring 属性名并写**字面值**（例如 `graph-builder.data-dir: /abs/data`），
+#   它覆盖的是「已解析后的属性」，jar 内那条 `${DATA_DIR:data}` 会被整条顶掉
+#   ⇒ **DATA_DIR 环境变量从此失效**（已实测）。要用属性名就仍写成占位符形式：
+#       graph-builder:
+#         data-dir: ${DATA_DIR:/abs/data}
+#
+#   少数项在 jar 内 yml 里就是字面值、没有环境变量间接（下面标了「仅属性名」），
+#   那些只能用 Spring 属性名改。
+#
+# 约定：全部条目默认注释掉 = 完全走 jar 内默认值。要改哪项就取消注释并填值。
+# ============================================================================
+
+# ── 1. 服务与数据目录（几乎每套环境都要确认）────────────────────────────────
+# 监听端口（默认 3000）
+#PORT: 3000
+
+# 数据根目录：资产注册表、模板库、草稿、版本、质检产物、向量缓存全在这下面。
+# 默认 `data`（相对 cwd）。仓库根启动时不用配；容器/systemd 的 cwd 往往不是仓库根，
+# 那种场景**务必给绝对路径**，否则会静默写到进程 cwd 下的 data/。
+#DATA_DIR: /opt/graph-builder/data
+
+# 发布是否需要审批（治理底线，默认 true）
+#REQUIRE_PUBLISH_APPROVAL: true
+
+# ── 2. 前端产物托管 ────────────────────────────────────────────────────────
+# web/dist 里有 index.html 就由本服务同源托管前端（SPA 深链与根路径回落 index.html）；
+# 没有则整体退避成纯 API 服务。宿主自己有前端网关时置空关掉：WEB_DIST_DIR: ""
+#WEB_DIST_DIR: web/dist
+
+# 文档静态托管（/docs/*）：Node 版固定托管仓内 docs/，这里同口径。
+# 宿主不需要对外暴露迁移文档时置空：DOCS_DIR: ""
+#DOCS_DIR: docs
+
+# 独立工具页（/tools/*）：托管 web/public/tools/ 源目录，**不依赖 dist 构建**。
+# 与 Node 版一致，即使 web/dist 还没构建也能直接打开工具页。
+#TOOLS_DIR: web/public/tools
+
+# ── 3. 模板库 ──────────────────────────────────────────────────────────────
+# jar 内置模板库的 classpath 目录。启动时把数据目录里**缺的**同名模板补出来
+# （幂等、绝不覆盖已有文件）。置空 = 关掉播种。
+#BUILTIN_TEMPLATE_DIR: graph-builder-templates
+
+# 注册资产时未给 templateKey / template / copyFrom 的兜底模板 key（= 文件名去掉 .json）。
+# ⚠ 默认空 = 关闭：此时行为与 Node 版一致（400 ORG_GRAPH_TEMPLATE_REQUIRED）。
+#   填上即**刻意偏离** Node 契约，只建议在 Node 版已下线的纯 Java 部署里用。
+#DEFAULT_TEMPLATE_KEY: template.intent.v4
+
+# ── 4. LLM：公网 / OpenAI 兼容网关（内置唯一通道，默认）──────────────────────
+# 私有化部署的私有模型接口不在这里配：由对接团队注册 LlmClient / GraphExtractor.LlmCall /
+# EmbeddingClient(+EmbeddingRoute 伪路由) 这几个 Bean 整体接管，原 MODEL_MODE=offline
+# 的内网 ccbNewClient 信封已整体删除。
+# 不配 LLM_* 时服务照常启动，只是抽取 / 生成 / 语义质检 / 增强 / 审核这些要模型的端点会失败。
+#LLM_ENDPOINT: https://api.example.com/v1
+#LLM_KEY: sk-xxxxxxxx
+#LLM_MODEL: qwen-plus
+# 默认 /chat/completions（拼在 LLM_ENDPOINT 之后）
+#LLM_PATH: /chat/completions
+# 思考强度，默认 low（防思考型模型正文截断）；off = 不下发该参数
+#LLM_REASONING_EFFORT: low
+#LLM_MAX_TOKENS: 8192
+#LLM_TIMEOUT_MILLIS: 300000
+
+# ── 5. 各厂商密钥与 embedding 端点（直传表，键名即路由表认的键）──────────────
+# 空串等价于未配置，不会写成 "" 传下去。
+#DEEPSEEK_KEY: ""
+#QWEN_KEY: ""
+#KIMI_KEY: ""
+#GLM_KEY: ""
+#VOLCANO_KEY: ""
+#SILICONFLOW_KEY: ""
+# 留空复用 QWEN_KEY
+#QWEN_EMBEDDING_API_KEY: ""
+#QWEN_EMBEDDING_ENDPOINT: ""
+#QWEN_EMBEDDING_MODEL: text-embedding-v4
+# 请求体方言：texts = 百炼原生 { model, input: { texts: [...] } }；留空走 OpenAI 的 input 裸数组
+#QWEN_EMBEDDING_API_STYLE: ""
+#SILICONFLOW_EMBEDDING_MODEL: ""
+# 指定向量化路由；默认按 key 可用性回落（硅基流动 → 千问）
+#INTENT_EMBEDDING_ROUTE: ""
+
+# 向量缓存条数上限：决定 data/embeddings-cache.json 的体积，也决定**常驻堆**占用。
+# 1024 维单条 JSON 约 21KB（Java 装箱后常驻约 29KB），经验公式「条数 × 29KB × 1.4 < -Xmx」。
+# 不配 = 20000 条（≈580MB 常驻）⇒ 4GB 内存的机器（默认堆约 930MB）部署大图会 OOM；
+# 8000 条约 232MB（×1.4 后约 325MB），可覆盖当前 5000+ 条素材的整图，避免每次部署重复请求；
+# 更小的机器按 3000~5000 收（Node 侧对 1g 容器给的建议是 2000~3000，见 tools/embedding-service.js 注释）。
+#EMBEDDING_CACHE_MAX_ENTRIES: 8000
+
+# ── 6. AI 语义审核（SSE）─────────────────────────────────────────────────
+# 对话建图与 builder-agent 已整体移除；审核端点改为 POST /api/org-graph/audit-stream，
+# 复用 LLM_* 配置，不再需要 BUILDER_AGENT_URL。
+
+# ── 7. 部署：Neo4j ─────────────────────────────────────────────────────────
+# 直连 URL 优先；*_SSH_HOST 留空即不建隧道（此时只有配了直连 URL 的目标算 available）。
+#NEO4J_DEPLOY_URL: http://127.0.0.1:17698
+#NEO4J_DEPLOY_USER: neo4j
+# 口令含 `#` 时必须用引号包住，否则 YAML / --env-file 都会把 `#` 之后当注释截断
+#NEO4J_DEPLOY_PASSWORD: "poc#local2026"
+#NEO4J_DEPLOY_DATABASE: neo4j
+#NEO4J_SSH_HOST: ""
+#NEO4J_SSH_PORT: 22
+#NEO4J_SSH_USER: root
+#NEO4J_SSH_PASSWORD: ""
+#NEO4J_SSH_KEY_FILE: ""
+#NEO4J_SSH_LISTEN_PORT: 17687
+#NEO4J_SSH_FORWARD_HOST: 127.0.0.1
+# ⚠ 必须 7474：Java 侧只实现 HTTP tx 通道。填 7687（Bolt，jar 内默认）时隧道建好也连不上；
+#   只有「端口为空或 7687」才会被自动改写成 7474，自定义监听端口不会被改写。
+#NEO4J_SSH_FORWARD_PORT: 7474
+# 原始文本而非 boolean：判据是严格等于字符串 "true"
+#NEO4J_SSH_DEBUG: ""
+
+# ── 8. 部署：HugeGraph ─────────────────────────────────────────────────────
+# Java 侧**不透传** HUGEGRAPH_BATCH_VERTICES / HUGEGRAPH_BATCH_EDGES / HUGEGRAPH_STORE_EMBEDDING
+# （core 内批次固定 300、embedding 只写 Milvus），配了也不生效，故不在此列出。
+#HUGEGRAPH_DEPLOY_URL: ""
+#HUGEGRAPH_DEPLOY_GRAPH: hugegraph
+#HUGEGRAPH_DEPLOY_GRAPHSPACE: DEFAULT
+# 服务端开启 auth 时必填；未开启时留空
+#HUGEGRAPH_DEPLOY_USER: ""
+#HUGEGRAPH_DEPLOY_PASSWORD: ""
+# 1.7.0 默认 legacy（/graphs/{graph}）；需要 graphspace 路径时改为 graphspace
+#HUGEGRAPH_API_STYLE: legacy
+# 整库清理的单批顶点数（core 默认 100）。服务端 evaluationTimeout=30s 是硬上限，
+# 且同一 graph_id 留下的顶点越多、drop 越慢。
+# 实测（33k 顶点库）：100≈0.3s / 300≈29.5s / 500 直接超时并整批回滚（清理看起来「没生效」）。
+#HUGEGRAPH_CLEAN_BATCH: 100
+#HUGEGRAPH_SSH_HOST: ""
+#HUGEGRAPH_SSH_PORT: 22
+#HUGEGRAPH_SSH_USER: root
+#HUGEGRAPH_SSH_PASSWORD: ""
+#HUGEGRAPH_SSH_KEY_FILE: ""
+#HUGEGRAPH_SSH_LISTEN_PORT: 18080
+#HUGEGRAPH_SSH_FORWARD_HOST: 127.0.0.1
+#HUGEGRAPH_SSH_FORWARD_PORT: 8080
+
+# ── 9. 部署：Milvus（场景向量）────────────────────────────────────────────
+#MILVUS_URL: ""
+#MILVUS_COLLECTION: graph_scene_text
+# 留空 = 缺省库 default（不下发 dbName）；填了则库必须已存在
+#MILVUS_DB: ""
+#MILVUS_INDEX: HNSW
+#MILVUS_METRIC: COSINE
+# 必须与 embedding 模型维度一致，否则部署抛 MILVUS_DIM_MISMATCH
+#MILVUS_DIM: 1024
+# 远端 Milvus 单批过大会 408 超时（客户端遇 408 会自动减半重试）；默认 500，远端建议 100
+#MILVUS_UPSERT_BATCH: 500
+#MILVUS_PRUNE_BATCH: 500
+# 关键词词表 collection（docs/07-milvus-keyword-recall.md）：留空 = 派生 <MILVUS_COLLECTION>_lexicon
+#MILVUS_LEXICON_COLLECTION: graph_scene_text_lexicon
+# 词表占位向量维度；⚠ Milvus 2.6.0 拒绝 dim=1（下限 2），改它就得 drop 词表 collection 重建
+#MILVUS_LEXICON_DIM: 4
+#MILVUS_TOKEN: ""
+# 服务端开启 authorization 时必填
+#MILVUS_USER: ""
+#MILVUS_PASSWORD: ""
+#MILVUS_SSH_HOST: ""
+#MILVUS_SSH_PORT: 22
+#MILVUS_SSH_USER: root
+#MILVUS_SSH_PASSWORD: ""
+#MILVUS_SSH_KEY_FILE: ""
+#MILVUS_SSH_LISTEN_PORT: 19531
+#MILVUS_SSH_FORWARD_HOST: 127.0.0.1
+#MILVUS_SSH_FORWARD_PORT: 19530
+
+# 部署时强制使用的 graphId；留空回落到「资产解析出的 graphId」
+#SCENE_VECTOR_GRAPH_ID: ""
+
+# 部署内容级闭合校验（Scene 字段 / SceneText 文本 / 关系边端点身份逐条比对）：
+#   fail（默认）= 不一致计入闭合失败；warn = 只告警不阻断；skip = 不采集不校验
+# 存量库观察期已结束，默认 fail；出现需要应急降噪的存量误差时显式改 warn。
+#CLOSURE_CONTENT_STRICT: fail
+
+# FunctionLeaf 严格相等（少写始终失败）：
+#   fail（默认）= 多出的历史 FunctionLeaf 也计入闭合失败；warn = 多出只告警
+# 巡检已确认存量库无超量，默认 fail；需要应急降噪时显式改 warn。
+#CLOSURE_STRICT_LEAF: fail
+
+# 增量闭合加固的五类新检查，各自独立灰度：
+#   warn（默认）= 只告警不阻断；fail = 计入闭合失败；off = 不采集不校验
+# 首版全部 warn 观察一版，重点看两库系统属性/迁移残留是否造成误报，稳定后再逐个切 fail。
+#CLOSURE_HASH_MODE: warn            # 逐 ID 内容哈希（FunctionNode/Scene/SceneText/关系边）
+#CLOSURE_ID_SET_MODE: warn          # ID 集合相等（与哈希互补）
+#CLOSURE_VECTOR_SCALARS: warn       # Milvus 标量逐 pk 比对
+#CLOSURE_VECTOR_FRESHNESS: warn     # 向量新鲜度抽样（库内向量 vs 本轮目标向量）
+#CLOSURE_PROPS_MODE: warn           # 多余属性检测（登记表之外的字段）
+
+# 部署清单（L1）文件路径：记录上一轮成功部署的向量指纹与应有数量。
+# 留空回落 <cwd>/data/deploy-manifests.json（注意基准是**进程工作目录**，不是 DATA_DIR）；
+# L2 是目标库内的 DeployMeta 顶点。
+#ORG_GRAPH_MANIFEST_PATH: ""
+
+# ── 10. 向量质检（/api/vector-qa/*）─────────────────────────────────────────
+# 任务根目录；留空落在 <data-dir>/vector-qa/tasks
+#VECTOR_QA_DATA_DIR: ""
+# 计算子进程的 JVM 参数（缺省压启动时间：CDS 归档 + 只跑 C1 编译）
+#VECTOR_QA_WORKER_JVM_ARGS: "-Xshare:auto -XX:TieredStopAtLevel=1"
+# SIGTERM 之后等多久升级到 SIGKILL（对应 Node 的 KILL_WAIT_MS）
+#VECTOR_QA_KILL_WAIT_MILLIS: 5000
+
+# ── 11. 仅属性名（jar 内 yml 是字面值，没有环境变量间接）────────────────────
+#graph-builder:
+#  # 草稿历史保留份数（Node 侧是硬编码常量 DRAFT_HISTORY_KEEP = 10）
+#  draft-history-keep: 10
+#  # 请求体上限：对应 Node routes/org-graph.js 的 LARGE_BODY_PATHS(64MB) 与 parseBody 默认(1MB)
+#  large-body-limit-bytes: 67108864
+#  default-body-limit-bytes: 1048576
+
+# ── 12. Spring 原生项（一般不用动）─────────────────────────────────────────
+#server:
+#  tomcat:
+#    # 返回 413 之后仍要吞掉客户端剩余请求体，否则连接被 RST、前端拿不到错误体
+#    max-swallow-size: -1
+#spring:
+#  servlet:
+#    multipart:
+#      max-file-size: 64MB
+#      max-request-size: 64MB
+
+# ── 13. 日志 ───────────────────────────────────────────────────────────────
+# 业务日志级别（AppLog 直接读环境变量，不走 Spring 的 logging.level）：
+#   debug（请求明细 / 逐批处理进度）、info（默认：业务链路开始/结束 + 耗时）、warn、error、silent
+# 排障时设 debug。每行含 ISO 时间戳、级别与模块前缀；API 请求还带 requestId
+# （响应头 X-Request-Id，前端 web/src/utils/logger.ts 打的是同一个 id，可据此串起来）
+#LOG_LEVEL: info
+
+# 单个请求超过该毫秒数记一条「慢请求」warn（对应 graph-builder.slow-request-ms）
+#SLOW_REQUEST_MS: 5000
+
+# 框架日志（slf4j / logback）另算一套：上面的 LOG_LEVEL 只管 AppLog 打出来的业务行
+#logging:
+#  level:
+#    com.graphbuilder: INFO
+#    # 排查部署链路 / SSH 隧道时临时开 DEBUG
+#    com.graphbuilder.server.service.DeployOrchestrator: DEBUG
+#  file:
+#    name: logs/graph-builder.log

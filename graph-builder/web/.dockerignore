@@ -1,0 +1,27 @@
+node_modules
+dist
+.dockerignore
+Dockerfile
+
+# 构建期环境变量（Vite 会把 VITE_* 打进产物，禁止带入镜像上下文）
+.env
+.env.*
+
+# 密钥 / 运行时令牌
+*.key
+*.pem
+**/login.json
+**/.api-tokens.json
+
+# 本地测试与产物
+tests
+coverage
+**/*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# OS / 编辑器
+.DS_Store
+Thumbs.db
+.idea
+.vscode

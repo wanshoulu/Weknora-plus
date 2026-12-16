@@ -1,0 +1,129 @@
+/**
+ * 质检与增强页布局：
+ * 抽屉 body 高度固定，Tabs 内容与表格用 flex 撑满剩余空间，
+ * 表格高度由 ResizeObserver 计算 scroll.y，确保宽高都随页面自适应。
+ */
+
+.qp-root {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.qp-tabs {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.qp-tabs > .ant-tabs-nav {
+  margin-bottom: 8px;
+  flex-shrink: 0;
+  /* 表格撑高后页面可滚动，页签吸顶保持可切换 */
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: #fff;
+}
+
+/* 非激活页签必须完全隐藏，否则三段内容会叠在一起 */
+.qp-tabs .ant-tabs-tabpane-hidden {
+  display: none !important;
+}
+
+.qp-tabs .ant-tabs-content-holder {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.qp-tabs .ant-tabs-content {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.qp-tabs .ant-tabs-tabpane {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.qp-card {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.qp-card > .ant-card-head {
+  flex-shrink: 0;
+}
+
+.qp-card > .ant-card-body {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.qp-table-wrap {
+  /* 固定高度的可滚动区域：避免「表格高度 → 容器高度」互相反馈导致无限变高；
+     小屏保底 520px，大屏按视口高度增长，超出部分由 .qp-root 纵向滚动 */
+  height: clamp(520px, 58vh, 960px);
+}
+
+.qp-table-wrap .ant-table-wrapper,
+.qp-table-wrap .ant-spin-nested-loading,
+.qp-table-wrap .ant-spin-container {
+  height: 100%;
+}
+
+.qp-table-wrap .ant-table-body {
+  overflow: auto !important;
+}
+
+/* 三张列表（质检问题 / 增强提议 / 审核决策）统一字号，并允许长文本换行、不做省略截断 */
+.qp-table-wrap .ant-table {
+  font-size: 12px;
+}
+
+.qp-table-wrap .ant-table-thead > tr > th {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.qp-table-wrap .ant-table-tbody > tr > td {
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.qp-table-wrap .ant-table-tbody > tr > td .ant-typography {
+  font-size: 12px;
+}
+
+.qp-table-wrap .ant-table-tbody > tr > td .ant-tag {
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.qp-table-wrap .ant-table-tbody > tr > td .ant-input,
+.qp-table-wrap .ant-table-tbody > tr > td .ant-select {
+  font-size: 12px;
+}
+
+.qp-scroll {
+  overflow-y: auto;
+  min-height: 0;
+}
