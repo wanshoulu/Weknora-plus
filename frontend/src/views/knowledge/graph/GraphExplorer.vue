@@ -1,6 +1,7 @@
 <template>
   <div class="graph-explorer">
     <div class="graph-explorer__toolbar">
+      <div class="graph-explorer__toolbar-group graph-explorer__toolbar-group--view">
       <t-select v-model="layoutMode" size="small" class="graph-explorer__layout" @change="applyLayout">
         <t-option value="force" :label="t('knowledgeEditor.graphExplorer.layoutForce')" />
         <t-option value="hierarchical" :label="t('knowledgeEditor.graphExplorer.layoutHierarchical')" />
@@ -35,6 +36,8 @@
           <template #icon><t-icon name="chart-bubble" /></template>
         </t-button>
       </t-tooltip>
+      </div>
+      <div class="graph-explorer__toolbar-group graph-explorer__toolbar-group--status">
       <span class="graph-explorer__stat">
         {{ t('knowledgeEditor.graphExplorer.statNodes', { n: nodeCount }) }}
         ·
@@ -56,6 +59,8 @@
           {{ t('knowledgeEditor.graphExplorer.demoBadge') }}
         </t-tag>
       </t-tooltip>
+      </div>
+      <div class="graph-explorer__toolbar-group graph-explorer__toolbar-group--actions">
       <!-- 画布编辑组：仅草稿状态（非演示数据）开放，保存时全量取画布数据 -->
       <template v-if="canEditCanvas">
         <t-divider layout="vertical" class="graph-explorer__divider" />
@@ -125,36 +130,39 @@
         <template #icon><t-icon name="history" /></template>
         {{ t('knowledgeEditor.graphExplorer.draftHistoryButton', { n: draftArchivedCount }) }}
       </t-button>
-      <t-button
-        size="small"
-        variant="outline"
-        class="graph-explorer__export-btn"
-        :loading="exportingSource"
-        @click="exportSourceModel"
-      >
-        <template #icon><t-icon name="download" /></template>
-        {{ t('knowledgeEditor.graphExplorer.exportSource') }}
-      </t-button>
-      <t-button
-        v-if="nodeCount > 0"
-        size="small"
-        variant="outline"
-        class="graph-explorer__trial-btn"
-        @click="openTrialDrawer"
-      >
-        <template #icon><t-icon name="chat" /></template>
-        {{ t('knowledgeEditor.graphExplorer.trialButton') }}
-      </t-button>
+      <t-tooltip :content="t('knowledgeEditor.graphExplorer.exportSource')">
+        <t-button
+          variant="text"
+          size="small"
+          :aria-label="t('knowledgeEditor.graphExplorer.exportSource')"
+          class="graph-explorer__export-btn"
+          :loading="exportingSource"
+          @click="exportSourceModel"
+        >
+          <template #icon><t-icon name="download" /></template>
+        </t-button>
+      </t-tooltip>
+      <t-tooltip v-if="nodeCount > 0" :content="t('knowledgeEditor.graphExplorer.trialButton')">
+        <t-button
+          variant="text"
+          size="small"
+          :aria-label="t('knowledgeEditor.graphExplorer.trialButton')"
+          class="graph-explorer__trial-btn"
+          @click="openTrialDrawer"
+        >
+          <template #icon><t-icon name="chat" /></template>
+        </t-button>
+      </t-tooltip>
       <!-- 内容浏览：读已发布版本（与画布草稿可能不一致），支持搜索/类型筛选/分页 -->
       <t-tooltip :content="t('knowledgeEditor.graphExplorer.contentButtonTip')">
         <t-button
+          variant="text"
           size="small"
-          variant="outline"
+          :aria-label="t('knowledgeEditor.graphExplorer.contentButton')"
           class="graph-explorer__content-btn"
           @click="openContentDrawer"
         >
           <template #icon><t-icon name="search" /></template>
-          {{ t('knowledgeEditor.graphExplorer.contentButton') }}
         </t-button>
       </t-tooltip>
       <t-button theme="primary" size="small" class="graph-explorer__build" @click="openBuildDrawer">
@@ -173,6 +181,7 @@
           <template #icon><t-icon name="view-list" /></template>
         </t-button>
       </t-tooltip>
+      </div>
     </div>
 
     <div class="graph-explorer__main" :class="{ 'is-editing': editMode, 'is-sidebar-hidden': !sidebarOpen }">
@@ -5210,17 +5219,46 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 4px;
+  gap: 6px 8px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--td-component-stroke);
   background: var(--td-bg-color-container);
   min-width: 0;
 }
-.graph-explorer__toolbar > * {
+.graph-explorer__toolbar-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  position: relative;
+}
+.graph-explorer__toolbar-group--view {
+  flex: 0 1 auto;
+}
+.graph-explorer__toolbar-group--status {
+  margin-left: auto;
+}
+.graph-explorer__toolbar-group--actions {
+  gap: 2px;
+}
+.graph-explorer__toolbar-group + .graph-explorer__toolbar-group {
+  padding-left: 10px;
+}
+.graph-explorer__toolbar-group + .graph-explorer__toolbar-group::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 1px;
+  background: var(--td-component-stroke);
+}
+.graph-explorer__toolbar-group > * {
   flex-shrink: 0;
 }
 .graph-explorer__search {
-  flex: 0 1 200px;
+  flex: 0 1 220px;
   min-width: 120px;
 }
 .graph-explorer__stat {
@@ -5235,14 +5273,6 @@ onUnmounted(() => {
 
 .graph-explorer__layout {
   width: 132px;
-}
-
-.graph-explorer__version {
-  white-space: nowrap;
-}
-
-.graph-explorer__build {
-  margin-left: auto;
 }
 
 .graph-explorer__main {
