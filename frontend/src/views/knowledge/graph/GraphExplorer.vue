@@ -258,6 +258,36 @@
 
     <!-- 右侧常驻信息栏：统计 / 打分 / 选中详情（含 AI 辅助审核） -->
     <aside class="graph-explorer__sidebar">
+      <!-- 右侧栏两个视图：属性详情（选中节点/边自动切换）与概览（统计/过滤/分析/评分）。
+           对齐 graph-builder 的「属性面板常驻」定位：不再把 6 块内容竖着叠在一起。 -->
+      <div
+        class="graph-explorer__inspector-tabs"
+        role="tablist"
+        :aria-label="t('knowledgeEditor.graphExplorer.inspectorAria')"
+      >
+        <button
+          type="button"
+          role="tab"
+          class="graph-explorer__inspector-tab"
+          :class="{ 'is-active': inspectorTab === 'detail' }"
+          :aria-selected="inspectorTab === 'detail'"
+          @click="inspectorTab = 'detail'"
+        >
+          {{ t('knowledgeEditor.graphExplorer.inspectorDetail') }}
+          <span class="graph-explorer__inspector-tab-dot" :class="{ 'is-on': hasSelection }" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="graph-explorer__inspector-tab"
+          :class="{ 'is-active': inspectorTab === 'overview' }"
+          :aria-selected="inspectorTab === 'overview'"
+          @click="inspectorTab = 'overview'"
+        >
+          {{ t('knowledgeEditor.graphExplorer.inspectorOverview') }}
+        </button>
+      </div>
+      <template v-if="inspectorTab === 'overview'">
       <!-- 统计 + 类型过滤一体化（graph-builder 同款）：
            每种节点/边类型一行（复选框 + 色点 + 名称 + 数量），取消勾选即从画布折叠该类型 -->
       <div class="graph-explorer__panel">
@@ -506,21 +536,29 @@
         </template>
         <p v-else-if="!sidebarScoreLoading" class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.scoreEmpty') }}</p>
       </div>
+      </template>
 
+      <template v-else>
       <!-- 选中详情：节点（编辑/浏览）或边 -->
       <div v-if="selectedNode" class="graph-explorer__panel graph-explorer__panel--detail">
-        <div class="graph-explorer__detail-head">
-          <span class="graph-explorer__detail-dot" :style="{ background: nodeColor(selectedNode.type) }" />
-          <span class="graph-explorer__detail-name">{{ selectedNode.name }}</span>
-          <t-tag size="small" variant="light">{{ nodeTypeDisplay(selectedNode.type) }}</t-tag>
+        <div class="graph-explorer__detail-top">
+          <span class="graph-explorer__detail-kicker">
+            <span class="graph-explorer__detail-kicker-dot" :style="{ background: nodeColor(selectedNode.type) }" />
+            {{ t('knowledgeEditor.graphExplorer.detailNodeProps') }}
+          </span>
           <button type="button" class="graph-explorer__detail-close" :aria-label="t('common.close')" @click="selectedNode = null">
             <t-icon name="close" size="14px" />
           </button>
         </div>
-        <!-- 头部元信息：ID + 类型描述（对齐 graph-builder PropertyPanel 的 ID/来源行） -->
+        <div class="graph-explorer__detail-title-row">
+          <h3 class="graph-explorer__detail-name" :title="selectedNode.name">{{ selectedNode.name }}</h3>
+          <t-tag size="small" variant="light">{{ nodeTypeDisplay(selectedNode.type) }}</t-tag>
+        </div>
+        <!-- 头部元信息：ID + 角色 + 关联数（对齐 graph-builder PropertyPanel 的 ID/来源行） -->
         <div class="graph-explorer__detail-id">
-          ID：{{ selectedNode.id }}
-          <span v-if="nodeRoleOf(selectedNode)">{{ ' · ' + nodeRoleOf(selectedNode) }}</span>
+          <span class="graph-explorer__detail-id-code" :title="selectedNode.id">{{ selectedNode.id }}</span>
+          <span v-if="nodeRoleOf(selectedNode)" class="graph-explorer__detail-id-role">{{ nodeRoleOf(selectedNode) }}</span>
+          <span class="graph-explorer__detail-id-count">{{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}</span>
         </div>
         <p v-if="nodeTypeDesc(selectedNode.type)" class="graph-explorer__detail-typedesc">{{ nodeTypeDesc(selectedNode.type) }}</p>
         <template v-if="editMode && editingNode">
@@ -760,9 +798,6 @@
               </div>
             </template>
           </div>
-          <p class="graph-explorer__detail-meta">
-            {{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}
-          </p>
           <!-- 上游取证：同一节点在**已发布版本**里的字段与关联边。
                画布是草稿、这里是已发布版本，两者可能不一致，所以独立成入口而不是覆盖上面的数据 -->
           <div class="graph-explorer__ai-review">
@@ -838,21 +873,39 @@
       </div>
 
       <!-- 选中边详情 -->
-      <div v-else-if="selectedEdge" class="graph-explorer__panel">
-        <div class="graph-explorer__detail-head">
-          <t-icon name="link" size="14px" class="graph-explorer__detail-dot-icon" />
-          <span class="graph-explorer__detail-name">{{ edgeTypeDisplay(selectedEdge.type) }}</span>
-          <t-tag size="small" variant="light">{{ t('knowledgeEditor.graphExplorer.detailEdge') }}</t-tag>
-          <button type="button" class="graph-explorer__detail-close" @click="selectedEdge = null">
+      <div v-else-if="selectedEdge" class="graph-explorer__panel graph-explorer__panel--detail">
+        <div class="graph-explorer__detail-top">
+          <span class="graph-explorer__detail-kicker">
+            <span class="graph-explorer__detail-kicker-line" :style="{ background: edgeTypeColor(selectedEdge.type) }" />
+            {{ t('knowledgeEditor.graphExplorer.detailEdgeProps') }}
+          </span>
+          <button type="button" class="graph-explorer__detail-close" :aria-label="t('common.close')" @click="selectedEdge = null">
             <t-icon name="close" size="14px" />
           </button>
         </div>
-        <div class="graph-explorer__detail-id">ID：{{ selectedEdge.id }} · {{ selectedEdge.type }}</div>
+        <div class="graph-explorer__detail-title-row">
+          <h3 class="graph-explorer__detail-name" :title="edgeTypeDisplay(selectedEdge.type)">{{ edgeTypeDisplay(selectedEdge.type) }}</h3>
+          <t-tag size="small" variant="light">{{ t('knowledgeEditor.graphExplorer.detailEdge') }}</t-tag>
+        </div>
+        <div class="graph-explorer__detail-id">
+          <span class="graph-explorer__detail-id-code" :title="selectedEdge.id">{{ selectedEdge.id }}</span>
+          <span class="graph-explorer__detail-id-role">{{ selectedEdge.type }}</span>
+        </div>
         <p v-if="edgeTypeDesc(selectedEdge.type)" class="graph-explorer__detail-typedesc">{{ edgeTypeDesc(selectedEdge.type) }}</p>
         <div class="graph-explorer__detail-endpoints">
-          <span class="graph-explorer__endpoint" :title="selectedEdge.source">{{ nodeName(selectedEdge.source) }}</span>
+          <button
+            type="button"
+            class="graph-explorer__endpoint"
+            :title="selectedEdge.source"
+            @click="focusNode(selectedEdge.source)"
+          >{{ nodeName(selectedEdge.source) }}</button>
           <t-icon name="arrow-right" size="14px" class="graph-explorer__endpoint-arrow" />
-          <span class="graph-explorer__endpoint" :title="selectedEdge.target">{{ nodeName(selectedEdge.target) }}</span>
+          <button
+            type="button"
+            class="graph-explorer__endpoint"
+            :title="selectedEdge.target"
+            @click="focusNode(selectedEdge.target)"
+          >{{ nodeName(selectedEdge.target) }}</button>
         </div>
 
         <!-- 编辑模式：改关系类型 / schema 字段编辑 / 删除边 -->
@@ -999,10 +1052,20 @@
         </template>
       </div>
 
-      <!-- 未选中提示 -->
-      <div v-else class="graph-explorer__panel graph-explorer__panel--empty">
-        <p class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.selectHint') }}</p>
+      <!-- 属性详情空态（graph-builder PropertyPanel 空态同款：图标 + 标题 + 操作提示） -->
+      <div v-else class="graph-explorer__panel graph-explorer__panel--empty graph-explorer__detail-empty">
+        <span class="graph-explorer__detail-empty-icon" aria-hidden="true">
+          <t-icon name="link" size="22px" />
+        </span>
+        <p class="graph-explorer__detail-empty-title">{{ t('knowledgeEditor.graphExplorer.detailEmptyTitle') }}</p>
+        <p class="graph-explorer__detail-empty-desc">{{ t('knowledgeEditor.graphExplorer.detailEmptyDesc') }}</p>
+        <ul class="graph-explorer__detail-empty-tips">
+          <li>{{ t('knowledgeEditor.graphExplorer.detailEmptyTip1') }}</li>
+          <li>{{ t('knowledgeEditor.graphExplorer.detailEmptyTip2') }}</li>
+          <li>{{ t('knowledgeEditor.graphExplorer.detailEmptyTip3') }}</li>
+        </ul>
       </div>
+      </template>
     </aside>
     </div>
 
@@ -2002,6 +2065,14 @@ const layoutMode = ref<LayoutMode>('hierarchical');
 const searchText = ref('');
 const selectedNode = ref<{ id: string; name: string; type: string; description?: string; props?: Record<string, unknown> } | null>(null);
 const selectedEdge = ref<{ id: string; type: string; source: string; target: string; props?: Record<string, unknown> } | null>(null);
+/** 右侧栏视图：属性详情（选中节点/边自动切换）与概览（统计/过滤/分析/评分）。
+ *  对齐 graph-builder PropertyPanel 的「属性常驻」定位：选中即看属性，取消选中回概览。 */
+const inspectorTab = ref<'detail' | 'overview'>('overview');
+const hasSelection = computed(() => !!(selectedNode.value || selectedEdge.value));
+watch(hasSelection, sel => {
+  if (sel) inspectorTab.value = 'detail';
+  else if (inspectorTab.value === 'detail') inspectorTab.value = 'overview';
+});
 
 const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
 // 404 未建图时 loadError 承载「尚未构建图谱」文案；该状态展示引导式空态而非错误态
@@ -3059,7 +3130,9 @@ const levelColor = (type?: string) => LEVEL_COLORS[levelOfType(type)] as string;
 const LEVEL_RADIUS = [20, 15, 11, 9] as const;
 const levelRadius = (type?: string, degree = 0) => {
   const base = LEVEL_RADIUS[levelOfType(type)] as number;
-  return base + (degree >= 4 ? Math.min(8, Math.sqrt(degree) * 1.8) : 0);
+  // 对齐 graph-builder 的度数映射（8 + degree*1.5，封顶 28）：枢纽足够醒目，
+  // 叶子同时受层级下限约束，不会缩成看不见的小点
+  return Math.max(base * 0.7, Math.min(28, 8 + degree * 1.5));
 };
 /** 给层级色加透明度：枢纽节点的同色柔光，避免再引入第 5 种色相 */
 const withAlpha = (hex: string, alpha: number) => {
@@ -3156,33 +3229,34 @@ const toCanvasPayload = (doc: GraphDocument) => {
         domain: nodeTypeLabel(type),
         color: {
           background: c,
-          border: '#ffffff',
+          /* graph-builder 同款实心色块：描边同背景色，选中/悬停的深色描边才显得干净，
+             不再给每个节点套一圈白边（浅色点阵背景上白边会让节点像"贴纸"） */
+          border: c,
           highlight: { background: c, border: '#1F2329' },
-          hover: { background: c, border: '#ffffff' },
+          hover: { background: c, border: c },
         },
         borderWidth: 2,
         borderWidthSelected: 3,
         size: levelRadius(type, degree),
         shadow: {
           enabled: true,
-          color: degree >= 4 ? withAlpha(c, 0.28) : 'rgba(15,23,42,0.10)',
-          size: degree >= 4 ? 18 : 6,
+          color: degree >= 4 ? withAlpha(c, 0.24) : 'rgba(15,23,42,0.18)',
+          size: degree >= 4 ? 16 : 8,
           x: 0,
-          y: degree >= 4 ? 0 : 2,
+          y: 2,
         },
-        /* 渐进呈现（G6 设计指引：先概览、再放大看细节）：
-           默认只显示结构节点标签，叶子标签在放大到一定比例后由画布自动补上；
-           fullLabel 始终保留，供搜索、详情、放大显示使用。 */
         /* 保存过的手动布局位置：重载后还原，不然用户整理的布局一次刷新就没了 */
         ...(((n as any).x !== undefined && (n as any).y !== undefined)
           ? { x: Number((n as any).x), y: Number((n as any).y) }
           : {}),
-        label: level <= 2 ? name : '',
+        /* 所有节点都带基础标签：默认「显示全部标签」开启时叶子也有名字（graph-builder 同款），
+           关闭后由画布按缩放级别自动收敛为结构节点标签。 */
+        label: name,
         font: {
-          color: level <= 2 ? '#1F2329' : '#475569',
-          size: level === 0 ? 20 : level === 1 ? 17 : 15,
-          face: 'inherit', strokeWidth: 5, strokeColor: '#ffffff',
-          vadjust: level === 0 ? 4 : 3,
+          color: level <= 2 ? '#1F2329' : '#334155',
+          size: level === 0 ? 15 : 13,
+          face: 'inherit', strokeWidth: 3, strokeColor: '#ffffff',
+          vadjust: level === 0 ? 3 : 2,
         },
         title: String(n.description || n.name || n.id || ''),
         props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
@@ -3203,9 +3277,9 @@ const toCanvasPayload = (doc: GraphDocument) => {
       label: '',
       title: String(e.type ?? 'related_to'),
       color: { color: edgeTypeColor(e.type), highlight: '#6E9BE8', hover: '#6E9BE8', opacity: 0.9 },
-      width: String(e.type ?? 'has_child') === 'has_child' ? 1.2 : 1.6,
+      width: String(e.type ?? 'has_child') === 'has_child' ? 0.9 : 1.35,
       font: { size: 11, color: '#6B7280', strokeWidth: 3, strokeColor: '#ffffff' },
-      arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+      arrows: { to: { enabled: true, scaleFactor: 0.35 } },
       smooth: { enabled: true, type: 'continuous' },
       // 边的 schema 字段随画布透传，保存草稿时带回
       props: ((e as any).props && typeof (e as any).props === 'object' ? (e as any).props : {}) as Record<string, unknown>,
@@ -3623,7 +3697,7 @@ const toggleStructureOnly = () => {
   pushFilter();
 };
 /** 标签密度：auto=概览时只显示结构节点、放大后自动补齐叶子；all=强制全显 */
-const showAllLabels = ref(false);
+const showAllLabels = ref(true);
 const setShowAllLabels = (v: boolean) => {
   showAllLabels.value = v;
   post({ type: 'setShowLabels', mode: v ? 'all' : 'auto' });
@@ -5400,6 +5474,52 @@ onUnmounted(() => {
     scroll-behavior: auto !important;
   }
 }
+/* 右侧栏视图切换：属性详情 / 概览（分段控件，选中态浮起为白卡片） */
+.graph-explorer__inspector-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--td-bg-color-component);
+  border-radius: var(--app-radius-md, 8px);
+}
+.graph-explorer__inspector-tab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--app-radius-sm, 6px);
+  background: transparent;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.graph-explorer__inspector-tab:hover {
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__inspector-tab.is-active {
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.graph-explorer__inspector-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--td-brand-color);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.graph-explorer__inspector-tab-dot.is-on {
+  opacity: 1;
+}
 .graph-explorer__panel {
   flex: 0 0 auto;
   border: 1px solid var(--td-component-stroke);
@@ -5418,6 +5538,55 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   min-height: 80px;
+}
+/* 属性详情空态：图标 + 标题 + 说明 + 操作提示（对齐 graph-builder PropertyPanel 空态） */
+.graph-explorer__detail-empty {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 30px 20px;
+}
+.graph-explorer__detail-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: var(--td-bg-color-component);
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__detail-empty-title {
+  margin: 0;
+  font-size: var(--app-text-base);
+  font-weight: 600;
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__detail-empty-desc {
+  margin: 0;
+  max-width: 240px;
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__detail-empty-tips {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--app-text-xs);
+  line-height: 1.6;
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__detail-empty-tips li::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--td-brand-color);
+  font-weight: 700;
 }
 .graph-explorer__panel-title {
   margin: 0;
@@ -5791,12 +5960,34 @@ onUnmounted(() => {
   white-space: pre-wrap;
 }
 /* 对齐 graph-builder：ID/来源行、类型描述、阶段分组折叠、空值占位、raw 原始块 */
+/* 详情元信息条：ID（等宽）/ 角色 / 关联数，弱化但成组可扫读（graph-builder ID 行同款） */
 .graph-explorer__detail-id {
-  font-size: var(--app-text-xs);
-  color: var(--td-text-color-placeholder);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  margin: 0 0 8px;
+  border-radius: var(--app-radius-sm, 6px);
+  background: var(--td-bg-color-component);
+  font-size: 11.5px;
   line-height: 1.5;
-  margin: -2px 0 6px;
+  color: var(--td-text-color-secondary);
   overflow-wrap: anywhere;
+}
+.graph-explorer__detail-id-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--td-text-color-primary);
+  word-break: break-all;
+}
+.graph-explorer__detail-id-role {
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__detail-id-count {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--td-text-color-placeholder);
 }
 .graph-explorer__detail-typedesc {
   margin: 0 0 8px;
@@ -6280,18 +6471,57 @@ onUnmounted(() => {
   z-index: 5;
 }
 
-.graph-explorer__detail-head {
+/* 属性详情头部（对齐 graph-builder PropertyPanel：小标 → 标题+类型 → ID 元信息） */
+.graph-explorer__detail-top {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  min-width: 0;
-  padding: 0 0 10px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid var(--td-component-stroke);
+  margin-bottom: 6px;
 }
-.graph-explorer__detail-head .graph-explorer__detail-name {
+.graph-explorer__detail-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--td-text-color-placeholder);
+}
+.graph-explorer__detail-kicker-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.graph-explorer__detail-kicker-line {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.graph-explorer__detail-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.graph-explorer__detail-title-row .graph-explorer__detail-name {
   flex: 1;
   min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.graph-explorer__detail-title-row .t-tag {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 .graph-explorer__detail-close {
   flex-shrink: 0;
@@ -6604,10 +6834,19 @@ aside :deep(.t-select) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--app-text-sm);
+  font-family: inherit;
+  line-height: 1.5;
   color: var(--td-text-color-primary);
   background: var(--td-bg-color-secondarycontainer);
   border-radius: var(--app-radius-sm);
+  border: 1px solid transparent;
   padding: 2px 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.graph-explorer__endpoint:hover {
+  border-color: var(--td-brand-color);
+  background: var(--td-bg-color-container-hover);
 }
 .graph-explorer__endpoint-arrow {
   color: var(--td-text-color-placeholder);

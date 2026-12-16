@@ -259,7 +259,7 @@
   {
     "container_name": "weknora-graph-preview-frontend",
     "source_inspect_file": "weknora-graph-preview-frontend.json",
-    "image": "weknora-frontend-progress:v48",
+    "image": "weknora-frontend-progress:v50",
     "command": null,
     "entrypoint": [
       "/docker-entrypoint.sh"

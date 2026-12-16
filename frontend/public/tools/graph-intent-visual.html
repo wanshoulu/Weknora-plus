@@ -16,7 +16,7 @@
    让内嵌画布跟随 WeKnora 的明暗主题与品牌主色（--td-brand-color-* 绿系），不再写死白底黑字。 */
 :root{
   --vt-bg:#ffffff;--vt-text:#1f2329;--vt-text-secondary:#475569;--vt-muted:#8c959e;
-  --vt-canvas-bg:#fafbfc;--vt-canvas-dot:#e3e8ef;--vt-border:#e7e9ec;
+  --vt-canvas-bg:#ffffff;--vt-canvas-dot:#eef1f5;--vt-border:#e7e9ec;
   --vt-side-bg:#f7f8fa;--vt-panel-bg:rgba(255,255,255,.96);--vt-panel-shadow:0 8px 24px rgba(15,23,42,.18);
   --vt-control-bg:#f7f8fa;--vt-control-hover:#f2f3f5;
   --vt-accent:#06b04d;--vt-accent-soft:#e8f9ef;--vt-accent-border:#a9e6c3;--vt-accent-text:#067f3c;
@@ -630,19 +630,23 @@ function graphItems(){
     if (n.nodeType === 'action') return showActions;
     if (n.nodeType === 'scene') return showScenes;
     return true;
-  }).map(n => Object.assign({}, n, {
-    /* structuralLabel 保留父页下发的「分级标签」（叶子为空）；fullLabel 恒为全名。
-       概览显示 structuralLabel，放大/全显模式显示 fullLabel。 */
-    structuralLabel: n.label || '',
+  }).map(n => {
+    /* structuralLabel 只给结构节点（ROOT/DOMAIN/CATEGORY，level<=2）保留标签；
+       叶子（level>=3）在「自动」模式下留空，放大后再补齐。fullLabel 恒为全名。
+       父页现在给所有节点下发 label=name，所以这里必须按 level 重新计算结构标签。 */
+    var structural = (n.level === undefined || n.level <= 2) ? (n.label || '') : '';
+    return Object.assign({}, n, {
+    structuralLabel: structural,
     baseBorder: (n.borderWidth === undefined ? 2 : n.borderWidth),
-    label: showAll ? (n.fullLabel || n.label || '') : (n.label || ''),
+    label: showAll ? (n.fullLabel || n.label || '') : structural,
     /* 父页保存的手动布局坐标必须传到画布：缺了这一步，所有节点都以 vis
        默认的 (0,0) 起步，一旦物理被关闭就会全部叠在原点上（整图变成一坨），
        而用户手动摆好的位置在刷新后也会丢失。0,0 视为"没有坐标"。 */
     ...((typeof n.x === 'number' && typeof n.y === 'number' && (n.x !== 0 || n.y !== 0))
       ? { x: n.x, y: n.y }
       : {})
-  }));
+    });
+  });
 
   const nodeIdSet = new Set(ns.map(n => n.id));
   let es = graphData.graph.edges
@@ -942,7 +946,7 @@ function applyLod(){
          1.35x 后约 10px，近景恢复原字号，避免放大后字大得喧宾夺主。 */
       var font = n.baseFont ? Object.assign({}, n.baseFont) : undefined;
       if (font && typeof font.size === 'number') {
-        font.size = Math.round(font.size * (lod === 1 ? 1.35 : lod === 0 ? 1.1 : 1));
+        font.size = Math.round(font.size * (lod === 1 ? 1.5 : lod === 0 ? 1.1 : 1));
       }
       return {
         id: n.id,
@@ -1027,7 +1031,8 @@ function clearFocusHighlight(){
         id: n.id,
         opacity: 1,
         borderWidth: (n.baseBorder === undefined ? 2 : n.baseBorder),
-        color: Object.assign({}, n.color, { border: '#ffffff' })
+        /* 还原为节点自身背景色（实心色块无白边），不能固定写 '#ffffff' */
+        color: Object.assign({}, n.color, { border: (n.color && n.color.background) || '#ffffff' })
       };
     }));
   } catch(_) {}
@@ -1340,7 +1345,7 @@ function mount(){
       if (window.__dragHl && window.__dragHl.length) {
         var restore = window.__dragHl.map(function (id) {
           var n3 = nodes.get(id);
-          return n3 ? { id: id, borderWidth: n3.borderWidth, color: Object.assign({}, n3.color, { border: '#ffffff' }) } : null;
+          return n3 ? { id: id, borderWidth: n3.borderWidth, color: Object.assign({}, n3.color, { border: (n3.color && n3.color.background) || '#ffffff' }) } : null;
         }).filter(Boolean);
         if (restore.length) nodes.update(restore);
         window.__dragHl = null;
