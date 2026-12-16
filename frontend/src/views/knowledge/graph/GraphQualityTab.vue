@@ -775,6 +775,31 @@ const applyImportSource = async () => {
   }
 };
 
+/**
+ * 进入质检页静默回显上次评分——消除「每次进来都空白」。
+ *
+ * 后端 scan 走 digest 缓存（QualityScanCache）+ LLM 磁盘缓存（quality/llm-cache/），
+ * 图谱未变时重扫不会真调模型，等价于读回 quality/scans/latest.json。
+ * 与 runScan 的区别：不弹成功提示、不覆盖 lastScanAt 的「手动运行」语义。
+ * 历史持久化（graph_quality_scans）尚未上线，首屏以 latest.json 为准。
+ */
+const loadLatestScan = async () => {
+  if (!kbId.value || report.value || scanning.value) return;
+  scanning.value = true;
+  try {
+    const res = await post<{ success?: boolean; data?: QualityScanReport }>(
+      `/api/v1/graph-builder/kbs/${kbId.value}/quality-scan`,
+      {},
+      { timeout: 120000 },
+    );
+    if (res?.data) report.value = res.data;
+  } catch {
+    // 首屏回显失败保持安静：用户仍可手动点「运行评分」，不弹错误打断
+  } finally {
+    scanning.value = false;
+  }
+};
+
 const runScan = async () => {
   if (!kbId.value || scanning.value) return;
   scanning.value = true;
@@ -907,7 +932,10 @@ const loadDomains = async () => {
     domainGraph.value = null;
   }
 };
-onMounted(loadDomains);
+onMounted(() => {
+  loadDomains();
+  loadLatestScan();
+});
 /** 域子图：域节点 + 从域沿 has_child 可达的全部后代 + 相关边 */
 const buildScopeDocument = () => {
   const g = domainGraph.value;

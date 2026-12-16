@@ -40,6 +40,24 @@ test('卸载时收尾 SSE 流与增强轮询', () => {
   assert.match(script, /if \(\+\+ticks > 100\)/, '轮询必须有上限')
 })
 
+// ── 进入质检页必须自动回显上次评分（消除空白首屏）──
+//
+// 整改前 onMounted 只调 loadDomains（拉域列表），report 仅在用户点「运行评分」
+// 后才被赋值 ⇒ 每次进 tab=quality 都是空白。后端 latest.json 已落盘完整报告，
+// 且 scan 走 digest 缓存 + LLM 磁盘缓存（不会真调模型），故进页面静默重扫一次
+// 等价于回显上次结果。历史持久化尚未上线（graph_quality_scans 编译失败未入库），
+// 故当前以 latest.json 为准，首屏必须有内容。
+test('进入质检页自动回显上次评分（消除空白首屏）', () => {
+  assert.match(script, /const loadLatestScan\s*=\s*async/, '必须有静默加载函数')
+  assert.match(script, /onMounted\(\(\) => \{[\s\S]*?loadLatestScan\(\)[\s\S]*?\}\)|onMounted\([\s\S]{0,80}loadLatestScan/,
+    'onMounted 必须触发自动回显')
+  // 静默语义：不弹成功提示；已有报告不重复拉取
+  const fn = script.slice(script.indexOf('const loadLatestScan'), script.indexOf('const runScan'))
+  assert.doesNotMatch(fn, /MessagePlugin\.success/, '自动回显不得弹「评分完成」提示')
+  assert.match(fn, /report\.value/, '必须回填 report')
+  assert.match(fn, /quality-scan/, '必须走既有 quality-scan 路由（不新增后端）')
+})
+
 test('结果按来源分层且错误帧不会误报通过', () => {
   assert.match(script, /mapAuditFinding\(f, 'deterministic'\)/, '确定性发现须标记来源')
   assert.match(script, /mapAuditFinding\(f, 'semantic'\)/, '语义发现须标记来源')
