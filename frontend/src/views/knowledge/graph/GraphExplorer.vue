@@ -1839,8 +1839,28 @@ const openEntityDetail = async (nodeId: string) => {
  * focusNode 对不在 graphDoc 里的节点是静默无反应的，所以这里先自己查一遍，
  * 查不到就明说「该节点只在已发布版本里，草稿中没有」，不让用户以为按钮坏了。
  */
+/** 跨 tab 定位挂起目标：GraphExplorer 随 tab 切换重新挂载时，graphDoc（异步 loadGraph）
+ *  和画布 iframe（graphReady 握手）都未就绪，此刻定位必然失败。挂起后由两个信号触发
+ *  重试——loadGraph 成功落 graphDoc、frameReady 置 true——两条件齐了才真正执行。 */
+const pendingLocate = ref<{ kind: 'node' | 'edge'; id: string } | null>(null);
+watch(frameReady, ready => {
+  if (ready && pendingLocate.value && graphDoc.value) {
+    const p = pendingLocate.value;
+    pendingLocate.value = null;
+    if (p.kind === 'node') locateInCanvas(p.id);
+    else locateEdgeInCanvas(p.id);
+  }
+});
+
 const locateInCanvas = (nodeId: string) => {
-  const inDraft = graphDoc.value?.nodes.some((n) => n.id === nodeId);
+  // 质检页跨 tab 定位时本组件刚随 tab 切换重新挂载：graphDoc 异步加载中、iframe
+  // 未 ready，此刻查「在不在草稿」必然查空 → 误报「只在已发布版本」（12-17 00:45 实测，
+  // 节点其实就在草稿里）。挂起目标待文档+画布就绪后重试；真正加载完还找不到才提示。
+  if (!graphDoc.value || !frameReady.value) {
+    pendingLocate.value = { kind: 'node', id: nodeId };
+    return;
+  }
+  const inDraft = graphDoc.value.nodes.some((n) => n.id === nodeId);
   if (!inDraft) {
     MessagePlugin.warning(t('knowledgeEditor.graphExplorer.contentNotInDraft', { id: nodeId }));
     return;
@@ -1852,7 +1872,12 @@ const locateInCanvas = (nodeId: string) => {
 /** 质检明细「定位边」：草稿里没有该边就明确提示，不让用户以为按钮坏了。
  *  focusNode 只聚焦节点，边走 highlightElements(edges) + 画布侧 selectEdge。 */
 const locateEdgeInCanvas = (edgeId: string) => {
-  const edge = graphDoc.value?.edges.find((e) => e.id === edgeId);
+  // 与 locateInCanvas 同一个竞态：跨 tab 定位时文档/画布可能还没就绪，挂起重试
+  if (!graphDoc.value || !frameReady.value) {
+    pendingLocate.value = { kind: 'edge', id: edgeId };
+    return;
+  }
+  const edge = graphDoc.value.edges.find((e) => e.id === edgeId);
   if (!edge) {
     MessagePlugin.warning(t('knowledgeEditor.graphExplorer.edgeNotInDraft', { id: edgeId }));
     return;
@@ -3351,6 +3376,14 @@ const loadGraph = async () => {
         .catch(() => {/* 保持默认配色 */});
     }
     sendGraph(doc);
+    // 文档就绪：若画布已 ready 且有跨 tab 挂起的定位，立刻补执行（画布未 ready
+    // 的场景由 frameReady 的 watch 兜底，两个信号后到者触发）
+    if (pendingLocate.value && frameReady.value) {
+      const p = pendingLocate.value;
+      pendingLocate.value = null;
+      if (p.kind === 'node') locateInCanvas(p.id);
+      else locateEdgeInCanvas(p.id);
+    }
   } catch (error) {
     // 整条加载链兜底：映射/投递任一异常都以错误占位呈现，画布不再静默空白
     console.error('[GraphExplorer] loadGraph failed:', error);

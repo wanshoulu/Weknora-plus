@@ -221,3 +221,22 @@ test('一键修复链路：生成提议/轮询/逐条决策/应用落地，且 a
   assert.match(script, /commitDecisions\(\)[\s\S]{0,80}applyReview\(/, '应用前必须先落盘决策')
   assert.match(src, /setDecision\(item\.proposalId, 'accept'\)[\s\S]{0,600}setDecision\(item\.proposalId, 'skip'\)/, '必须有逐条 accept/reject/skip 交互')
 })
+
+// ── 定位竞态：跨 tab 定位时 GraphExplorer 刚重新挂载，graphDoc/画布未就绪，
+//    12-17 00:45 实测节点明明在草稿里却误报「只在已发布版本」。挂起-重试钉死。──
+const explorerSrc = readFileSync(join(here, 'GraphExplorer.vue'), 'utf8')
+
+test('跨 tab 定位必须等 graphDoc+画布就绪，加载完成才允许判「不在草稿」', () => {
+  assert.match(explorerSrc, /const pendingLocate = ref<\{ kind: 'node' \| 'edge'; id: string \} \| null>\(null\)/,
+    '必须有挂起定位目标的状态')
+  assert.match(explorerSrc, /if \(!graphDoc\.value \|\| !frameReady\.value\) \{[\s\S]{0,120}pendingLocate\.value = \{ kind: 'node', id: nodeId \}/,
+    '节点定位在文档/画布未就绪时必须挂起而不是误报')
+  assert.match(explorerSrc, /if \(!graphDoc\.value \|\| !frameReady\.value\) \{[\s\S]{0,120}pendingLocate\.value = \{ kind: 'edge', id: edgeId \}/,
+    '边定位同样挂起')
+  assert.match(explorerSrc, /watch\(frameReady, ready => \{[\s\S]{0,400}locateInCanvas\(p\.id\)[\s\S]{0,80}locateEdgeInCanvas\(p\.id\)/,
+    '画布就绪信号必须触发挂起定位重试')
+  assert.match(explorerSrc, /sendGraph\(doc\);[\s\S]{0,600}if \(pendingLocate\.value && frameReady\.value\)/,
+    'loadGraph 成功路径必须补执行挂起定位（画布先 ready 的时序）')
+  // 判「不在草稿」必须在就绪检查之后（防止有人把提示挪回前面）
+  assert.match(explorerSrc, /const inDraft = graphDoc\.value\.nodes\.some/, '就绪后必须非空断言查草稿')
+})
