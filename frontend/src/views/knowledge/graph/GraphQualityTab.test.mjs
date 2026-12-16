@@ -58,6 +58,39 @@ test('进入质检页自动回显上次评分（消除空白首屏）', () => {
   assert.match(fn, /quality-scan/, '必须走既有 quality-scan 路由（不新增后端）')
 })
 
+// ── 内容审核打分 + 历史回显（用户拍板：100 分起按严重度扣分，下限 0）──
+//
+// 整改前 audit 视图的 deepAuditStarted/issues/lastAuditAt 全是纯内存 ref，刷新即归零，
+// 回到「尚未运行审核」空态；且 audit 视图根本没有分数概念（只有问题清单）。
+// 磁盘仅 2G 无法重建 app(2.02G)+gb(436MB) 大镜像做服务端落盘，故历史走 localStorage
+// 按 kbId 隔离持久化，打分纯前端算，零后端改动。
+test('内容审核打分：100 分起按严重度扣分，下限 0，口径可见', () => {
+  assert.match(script, /const auditScore\s*=\s*computed/, '必须有打分 computed')
+  const fn = script.slice(script.indexOf('const AUDIT_SCORE_BASE'), script.indexOf('const auditScoreGrade'))
+  assert.match(fn, /const AUDIT_SCORE_BASE\s*=\s*100/, '必须从 100 分起算')
+  assert.match(fn, /error\s*:\s*\d+/, 'error 必须有独立扣分权重')
+  assert.match(fn, /warning\s*:\s*\d+/, 'warning 必须有独立扣分权重')
+  assert.match(fn, /info\s*:\s*\d+/, 'info 必须有独立扣分权重')
+  assert.match(fn, /Math\.max\(0,/, '下限必须截断到 0（不得出现负分）')
+  assert.match(fn, /deepAuditIssues\.value/, '必须基于本轮审核发现计分')
+  assert.match(template, /auditScore/, 'audit 视图必须渲染分数')
+  assert.match(template, /auditScoreFormula/, '必须向用户展示扣分口径（机制名>形容词）')
+})
+
+test('审核历史按 kbId 持久化到 localStorage 并可回显', () => {
+  assert.match(script, /AUDIT_HISTORY_KEY/, '必须有固定的存储键')
+  assert.match(script, /localStorage\.setItem\(\s*AUDIT_HISTORY_KEY/, '审核完成必须写历史')
+  assert.match(script, /localStorage\.getItem\(\s*AUDIT_HISTORY_KEY/, '进页面必须读历史')
+  assert.match(script, /\[kbId\.value\]|\[kbId\]/, '历史必须按 kbId 隔离（不得跨库串味）')
+  // 写历史必须在审核 finally 之后（结果已定型），读历史必须在 onMounted
+  const hist = script.slice(script.indexOf('const saveAuditHistory'))
+  assert.match(hist, /scanId|Date\.now\(\)/, '每条历史必须有可区分的时间戳/ID')
+  assert.match(script, /onMounted\(\(\) => \{[\s\S]*?restoreAuditHistory\(\)/, 'onMounted 必须触发历史回显')
+  assert.match(script, /const restoreAuditHistory/, '必须有回显函数')
+  assert.match(template, /auditHistory/, 'audit 视图必须渲染历史列表')
+  assert.match(template, /restoreAuditHistory\(h\)/, '点击历史项必须能回显该次结果')
+})
+
 test('结果按来源分层且错误帧不会误报通过', () => {
   assert.match(script, /mapAuditFinding\(f, 'deterministic'\)/, '确定性发现须标记来源')
   assert.match(script, /mapAuditFinding\(f, 'semantic'\)/, '语义发现须标记来源')

@@ -90,6 +90,44 @@
       <span class="graph-quality__hint"><t-icon name="info-circle" size="12px" /> {{ t('knowledgeEditor.graphQuality.scopeTip') }}</span>
     </div>
 
+    <!-- 内容审核打分 + 历史（用户拍板：100 分起按严重度扣分，下限 0） -->
+    <template v-if="activeView === 'audit'">
+      <div v-if="deepAuditStarted" class="graph-quality__audit-score">
+        <div class="graph-quality__audit-score-ring" :class="'is-' + auditScoreGrade.toLowerCase()">
+          <span class="graph-quality__audit-score-num">{{ auditScore }}</span>
+        </div>
+        <div class="graph-quality__audit-score-info">
+          <p class="graph-quality__audit-score-title">
+            {{ t('knowledgeEditor.graphQuality.auditScoreTitle') }}
+            <span class="graph-quality__audit-score-grade" :class="'is-' + auditScoreGrade.toLowerCase()">{{ auditScoreGrade }}</span>
+          </p>
+          <p class="graph-quality__audit-score-formula">{{ auditScoreFormula }}</p>
+          <p class="graph-quality__audit-score-note">{{ t('knowledgeEditor.graphQuality.auditScoreNote') }}</p>
+        </div>
+      </div>
+      <div v-if="auditHistory.length" class="graph-quality__audit-history">
+        <p class="graph-quality__audit-history-title">
+          {{ t('knowledgeEditor.graphQuality.auditHistoryTitle') }}
+          <t-tag size="small" variant="light">{{ auditHistory.length }}</t-tag>
+          <span class="graph-quality__audit-history-local">{{ t('knowledgeEditor.graphQuality.auditHistoryLocal') }}</span>
+        </p>
+        <div class="graph-quality__audit-history-list">
+          <button
+            v-for="h in auditHistory"
+            :key="h.at"
+            type="button"
+            class="graph-quality__audit-history-item"
+            :class="{ 'is-current': lastAuditAt === new Date(Number(h.at)).toLocaleString() }"
+            @click="restoreAuditHistory(h)"
+          >
+            <span class="graph-quality__audit-history-score" :class="'is-' + (h.grade || '').toLowerCase()">{{ h.score }}</span>
+            <span class="graph-quality__audit-history-when">{{ new Date(Number(h.at)).toLocaleString() }}</span>
+            <span class="graph-quality__audit-history-meta">{{ t('knowledgeEditor.graphQuality.auditHistoryMeta', { n: h.issues?.length ?? 0, scope: h.scope ? (auditScopeOptions.find(o => o.value === h.scope)?.label || h.scope) : t('knowledgeEditor.graphQuality.scopeAll') }) }}</span>
+          </button>
+        </div>
+      </div>
+    </template>
+
     <!-- 长任务进度 -->
     <div v-if="activeView === 'audit' && deepAuditing" class="graph-quality__progress">
       <t-loading size="small" />
@@ -935,6 +973,7 @@ const loadDomains = async () => {
 onMounted(() => {
   loadDomains();
   loadLatestScan();
+  restoreAuditHistory();
 });
 /** 域子图：域节点 + 从域沿 has_child 可达的全部后代 + 相关边 */
 const buildScopeDocument = () => {
@@ -1103,7 +1142,10 @@ const startDeepAudit = async () => {
     deepAuditing.value = false;
     deepAuditStep.value = '';
     deepAuditAbort = null;
-    if (!deepAuditFailed.value) lastAuditAt.value = nowLabel();
+    if (!deepAuditFailed.value) {
+      lastAuditAt.value = nowLabel();
+      saveAuditHistory();
+    }
   }
 };
 
@@ -1133,6 +1175,92 @@ const severityLabel = (s?: string) => ({
   error: t('knowledgeEditor.graphQuality.sevError'),
   warning: t('knowledgeEditor.graphQuality.sevWarning'),
 }[s || ''] || t('knowledgeEditor.graphQuality.sevInfo'));
+
+/* ---------- 内容审核打分 + 历史回显（用户拍板口径）----------
+ * 规则评分（score 视图）有服务端 latest.json，内容审核（audit 视图）此前只有内存 ref，
+ * 刷新即归零且没有分数概念。这里按用户拍板的口径补上：100 分起，按严重度扣分，下限 0。
+ * 扣分权重 error/warning/info 见 AUDIT_SCORE_DEDUCT，口径逐字展示给用户（auditScoreFormula）。
+ * 历史存 localStorage 按 kbId 隔离——服务端落盘需重建 app(2.02G)+gb(436MB)，
+ * 当前磁盘 2.0G 不支持；本地历史的限制（不跨设备/清缓存会丢）在文案里如实标注。 */
+const AUDIT_SCORE_BASE = 100;
+const AUDIT_SCORE_DEDUCT: Record<string, number> = { error: 20, warning: 8, info: 2 };
+const auditScoreFormula = computed(() => t('knowledgeEditor.graphQuality.auditScoreFormula', {
+  base: AUDIT_SCORE_BASE,
+  error: AUDIT_SCORE_DEDUCT.error,
+  warning: AUDIT_SCORE_DEDUCT.warning,
+  info: AUDIT_SCORE_DEDUCT.info,
+}));
+const auditScore = computed(() => {
+  let score = AUDIT_SCORE_BASE;
+  for (const issue of deepAuditIssues.value) {
+    score -= AUDIT_SCORE_DEDUCT[issue.severity || 'info'] ?? AUDIT_SCORE_DEDUCT.info;
+  }
+  return Math.max(0, score);
+});
+const auditScoreGrade = computed(() => {
+  const s = auditScore.value;
+  return s >= 90 ? 'A' : s >= 75 ? 'B' : s >= 60 ? 'C' : s >= 40 ? 'D' : 'E';
+});
+
+interface AuditHistoryItem {
+  at: string;
+  score: number;
+  grade: string;
+  issues: DeepAuditIssue[];
+  summary: AuditSummary | null;
+  warnings: string[];
+  failed: boolean;
+  scope: string;
+}
+const AUDIT_HISTORY_KEY = 'weknora_graph_audit_history_v1';
+const auditHistory = ref<AuditHistoryItem[]>([]);
+const readAuditHistory = (): Record<string, AuditHistoryItem[]> => {
+  try {
+    const raw = localStorage.getItem(AUDIT_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+const saveAuditHistory = () => {
+  if (!kbId.value || deepAuditFailed.value) return;
+  const all = readAuditHistory();
+  const list = Array.isArray(all[kbId.value]) ? all[kbId.value] : [];
+  const item: AuditHistoryItem = {
+    at: Date.now().toString(),
+    score: auditScore.value,
+    grade: auditScoreGrade.value,
+    issues: deepAuditIssues.value.map(i => ({ ...i })),
+    summary: deepAuditSummary.value ? { ...deepAuditSummary.value } : null,
+    warnings: [...deepAuditWarnings.value],
+    failed: false,
+    scope: auditScope.value,
+  };
+  // 去重：同一毫秒的重复保存（如 SSE 重放）只留一条
+  const next = [item, ...list.filter(h => h.at !== item.at)].slice(0, 20);
+  all[kbId.value] = next;
+  try {
+    localStorage.setItem(AUDIT_HISTORY_KEY, JSON.stringify(all));
+    auditHistory.value = next;
+  } catch {
+    // 存储超限（配额满/隐私模式）不阻断审核本身，仅不写历史
+  }
+};
+const restoreAuditHistory = (picked?: AuditHistoryItem) => {
+  if (!kbId.value) return;
+  const list = readAuditHistory()[kbId.value] || [];
+  auditHistory.value = Array.isArray(list) ? list : [];
+  const target = picked || auditHistory.value[0];
+  if (!target) return;
+  deepAuditIssues.value = (target.issues || []).map(i => ({ ...i }));
+  deepAuditSummary.value = target.summary ? { ...target.summary } : null;
+  deepAuditWarnings.value = [...(target.warnings || [])];
+  deepAuditFailed.value = !!target.failed;
+  deepAuditStarted.value = true;
+  lastAuditAt.value = new Date(Number(target.at)).toLocaleString();
+  auditScope.value = target.scope || '';
+};
 const categoryLabel = (raw: string) => {
   const map: Record<string, string> = {
     near_duplicate_description: t('knowledgeEditor.graphQuality.catSimilar'),
@@ -2071,6 +2199,69 @@ loadIgnores();
   font-size: var(--app-text-2xs);
   color: var(--td-text-color-placeholder);
 }
+
+/* ---------- 内容审核打分 + 历史 ---------- */
+.graph-quality__audit-score {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-4);
+  padding: var(--app-space-3) var(--app-space-4);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+  border: 1px solid var(--td-component-stroke);
+}
+.graph-quality__audit-score-ring {
+  flex: 0 0 auto;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 4px solid var(--td-success-color);
+  color: var(--td-success-color);
+  &.is-b { border-color: var(--td-warning-color); color: var(--td-warning-color); }
+  &.is-c, &.is-d, &.is-e { border-color: var(--td-error-color); color: var(--td-error-color); }
+}
+.graph-quality__audit-score-num { font-size: 22px; font-weight: 700; line-height: 1; }
+.graph-quality__audit-score-info { min-width: 0; }
+.graph-quality__audit-score-title {
+  margin: 0 0 2px;
+  font-size: var(--app-text-base);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.graph-quality__audit-score-grade { margin-left: var(--app-space-2); font-weight: 700; color: var(--td-success-color); &.is-b { color: var(--td-warning-color); } &.is-c, &.is-d, &.is-e { color: var(--td-error-color); } }
+.graph-quality__audit-score-formula { margin: 0; font-size: var(--app-text-sm); color: var(--td-text-color-secondary); }
+.graph-quality__audit-score-note { margin: 2px 0 0; font-size: var(--app-text-xs); color: var(--td-text-color-placeholder); }
+.graph-quality__audit-history { margin-top: var(--app-space-3); }
+.graph-quality__audit-history-title {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin: 0 0 var(--app-space-2);
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.graph-quality__audit-history-local { margin-left: auto; font-size: var(--app-text-xs); font-weight: 400; color: var(--td-text-color-placeholder); }
+.graph-quality__audit-history-list { display: flex; flex-wrap: wrap; gap: var(--app-space-2); }
+.graph-quality__audit-history-item {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: var(--app-space-2) var(--app-space-3);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+  cursor: pointer;
+  text-align: left;
+  &:hover { border-color: var(--td-brand-color); }
+  &.is-current { border-color: var(--td-brand-color); background: var(--td-brand-color-1); }
+}
+.graph-quality__audit-history-score { font-size: var(--app-text-base); font-weight: 700; color: var(--td-success-color); &.is-b { color: var(--td-warning-color); } &.is-c, &.is-d, &.is-e { color: var(--td-error-color); } }
+.graph-quality__audit-history-when { font-size: var(--app-text-xs); color: var(--td-text-color-primary); }
+.graph-quality__audit-history-meta { font-size: var(--app-text-xs); color: var(--td-text-color-placeholder); }
 
 /* ---------- 长任务进度 ---------- */
 .graph-quality__progress {
