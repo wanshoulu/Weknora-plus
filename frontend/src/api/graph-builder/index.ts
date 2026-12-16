@@ -774,3 +774,121 @@ export async function resolveEntities(
   }
   return result;
 }
+
+/* ── 一键修复：LLM 提议 → 逐条决策 → 落地草稿 ──────────────────────
+ * 后端 graph-builder 已有完整链路，app 网关透传以下 4 个 action：
+ *   enhance-start（异步提议）→ enhance-task（轮询）→ review-decide → review-apply。
+ * 契约以 graph-builder ReviewStore/EnhanceProposals 为准，字段逐字对应。 */
+
+/** 一条修复提议（review session 的 item） */
+export interface ReviewItem {
+  proposalId: string;
+  taskId?: string;
+  task?: string;
+  title?: string;
+  layer?: string;
+  action: string;
+  field?: string;
+  target?: Record<string, unknown>;
+  ruleIds?: string[];
+  ruleCodes?: string[];
+  current?: unknown;
+  proposed?: unknown;
+  source?: string;
+  confidence?: number;
+  auto?: boolean;
+  evidence?: string;
+  problems?: Array<Record<string, unknown>>;
+  status: string;
+  decision: 'pending' | 'accepted' | 'rejected' | 'edited' | 'skipped';
+  editedValue?: unknown;
+  note?: string;
+  apply?: Record<string, unknown>;
+}
+
+/** 修复提议任务启动响应 */
+export interface EnhanceStartResult {
+  taskId: string;
+  status: string;
+}
+
+/** 任务轮询响应：running 时只有状态，done 时带 reviewId/proposals */
+export interface EnhanceTaskResult {
+  status: string;
+  reviewId?: string;
+  proposalId?: string;
+  proposals?: ReviewItem[];
+  summary?: Record<string, unknown>;
+  progress?: Record<string, unknown>;
+  error?: string;
+}
+
+/** 启动异步修复提议生成（不写图谱） */
+export async function startEnhanceProposals(
+  kbId: string,
+  options: { severity?: string[]; ruleId?: string[] } = {},
+): Promise<EnhanceStartResult> {
+  const body: Record<string, unknown> = { ...options };
+  const res = await post<{ success?: boolean; data?: EnhanceStartResult }>(
+    `${BASE}/kbs/${kbId}/enhance-start`,
+    body,
+    { timeout: 120000 },
+  );
+  const result = res?.data;
+  if (!result || typeof result !== 'object' || !result.taskId) {
+    throw new Error('invalid enhance-start payload');
+  }
+  return result;
+}
+
+/** 轮询提议任务（返回进行中状态或完成的提议列表） */
+export async function getEnhanceTask(
+  kbId: string,
+  taskId: string,
+): Promise<EnhanceTaskResult> {
+  const res = await get<{ success?: boolean; data?: EnhanceTaskResult }>(
+    `${BASE}/kbs/${kbId}/enhance-task/${encodeURIComponent(taskId)}`,
+    { timeout: 60000 },
+  );
+  const result = res?.data;
+  if (!result || typeof result !== 'object') {
+    throw new Error('invalid enhance-task payload');
+  }
+  return result;
+}
+
+/** 逐条决策：accept/reject/edit/skip（只改内存会话，save=true 时落盘会话，不改图谱） */
+export async function decideReview(
+  kbId: string,
+  reviewId: string,
+  decisions: Array<{ proposalId: string; action: string; value?: unknown; note?: string }>,
+): Promise<Record<string, unknown>> {
+  const res = await post<{ success?: boolean; data?: Record<string, unknown> }>(
+    `${BASE}/kbs/${kbId}/review-decide`,
+    { reviewId, decisions },
+    { timeout: 60000 },
+  );
+  const result = res?.data;
+  if (!result || typeof result !== 'object') {
+    throw new Error('invalid review-decide payload');
+  }
+  return result;
+}
+
+/** 落地：把已接受/编辑的提议写回源表与图谱草稿（唯一写操作，UI 必须二次确认） */
+export async function applyReview(
+  kbId: string,
+  reviewId: string,
+  save = true,
+): Promise<{ saved?: boolean; reviewId?: string; document?: Record<string, unknown>; summary?: Record<string, unknown> }> {
+  const res = await post<{ success?: boolean; data?: Record<string, unknown> }>(
+    `${BASE}/kbs/${kbId}/review-apply`,
+    { reviewId, save },
+    { timeout: 120000 },
+  );
+  const result = res?.data;
+  if (!result || typeof result !== 'object') {
+    throw new Error('invalid review-apply payload');
+  }
+  return result;
+}

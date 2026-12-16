@@ -70,7 +70,14 @@ const graphVersionsRef = ref<InstanceType<typeof GraphVersionsTab> | null>(null)
 const onQualityLocate = (nodeId: string) => {
   activeKbTab.value = 'graph';
   nextTick(() => {
-    graphExplorerRef.value?.focusNode(nodeId);
+    graphExplorerRef.value?.locateInCanvas(nodeId);
+  });
+};
+/** 质检明细「定位边」：切到图谱 tab 后走健壮版定位（草稿里没有该边会提示） */
+const onQualityLocateEdge = (edgeId: string) => {
+  activeKbTab.value = 'graph';
+  nextTick(() => {
+    graphExplorerRef.value?.locateEdgeInCanvas(edgeId);
   });
 };
 /** 图谱侧栏「查看质检详情」：切到质检 tab（与 onQualityLocate 对称的反向切换；
@@ -2618,6 +2625,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           :knowledge-base-id="kbId"
           :can-edit="canEdit"
           @locate="onQualityLocate"
+          @locate-edge="onQualityLocateEdge"
           @graph-mutated="onGraphMutated"
         />
         <GraphEvolutionTab

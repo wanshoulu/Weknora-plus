@@ -1849,6 +1849,30 @@ const locateInCanvas = (nodeId: string) => {
   focusNode(nodeId);
 };
 
+/** 质检明细「定位边」：草稿里没有该边就明确提示，不让用户以为按钮坏了。
+ *  focusNode 只聚焦节点，边走 highlightElements(edges) + 画布侧 selectEdge。 */
+const locateEdgeInCanvas = (edgeId: string) => {
+  const edge = graphDoc.value?.edges.find((e) => e.id === edgeId);
+  if (!edge) {
+    MessagePlugin.warning(t('knowledgeEditor.graphExplorer.edgeNotInDraft', { id: edgeId }));
+    return;
+  }
+  contentDrawerVisible.value = false;
+  post({ type: 'clearHighlights' });
+  post({
+    type: 'highlightElements',
+    nodes: [
+      { id: edge.source, color: HIGHLIGHT_COLOR, borderWidth: 3 },
+      { id: edge.target, color: HIGHLIGHT_COLOR, borderWidth: 3 },
+    ],
+    edges: [{ id: edgeId, color: HIGHLIGHT_COLOR }],
+  });
+  // 画布侧聚焦边中点 + 选中（画布自身上报 edgeSelected 同步侧栏，这里也同步一份避免延迟）
+  post({ type: 'focusEdge', edgeId });
+  // graphDoc 的边类型不含 props，侧栏详情只展示 id/type/两端，不强行带 props
+  selectedEdge.value = { id: edge.id, type: edge.type, source: edge.source, target: edge.target };
+};
+
 /** 侧栏「已发布版本取证」：对当前选中节点拉一次上游详情 */
 const loadDetailForSelected = async () => {
   const id = selectedNode.value?.id;
@@ -4534,7 +4558,7 @@ const nodeTypeColors = computed<Record<string, string>>(() => {
 });
 
 
-defineExpose({ reload: loadGraph, focusNode });
+defineExpose({ reload: loadGraph, focusNode, locateInCanvas, locateEdgeInCanvas });
 
 /* ---------- 搜索高亮 ---------- */
 const matchedIds = computed(() => {

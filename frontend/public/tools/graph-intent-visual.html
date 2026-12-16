@@ -154,6 +154,14 @@ function handleMessage(e) {
       }
       try { network.selectNodes([msg.nodeId]); } catch(_) {}
     }
+  } else if (msg.type === 'focusEdge' && msg.edgeId) {
+    if (network) {
+      /* 质检明细「定位边」：平滑聚焦到边的中点并选中它。
+         vis focus 接受边 id；selectEdges 让边在画布上高亮，同时上报给父页同步侧栏。 */
+      try { network.focus(msg.edgeId, { scale: 1.15, animation: true }); } catch(_) {}
+      try { network.selectEdges([msg.edgeId]); } catch(_) {}
+      try { selectEdge(msg.edgeId); } catch(_) {}
+    }
   } else if (msg.type === 'setReadOnly') {
     readOnlyMode = !!msg.enabled;
     // 只读时强制退出连线模式，避免残留高亮等待源节点

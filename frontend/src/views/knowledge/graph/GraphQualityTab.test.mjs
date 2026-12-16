@@ -10,8 +10,11 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'GraphQualityTab.vue'), 'utf8')
+const here = dirname(fileURLToPath(import.meta.url))
+const src = readFileSync(join(here, 'GraphQualityTab.vue'), 'utf8')
 const script = src.split('<script setup lang="ts">')[1]?.split('</script>')[0] ?? ''
+// 定位 handler 落在父组件 KnowledgeBase.vue（emit → 切 tab → GraphExplorer）
+const parentSrc = readFileSync(join(here, '..', 'KnowledgeBase.vue'), 'utf8')
 
 test('SSE 请求复用统一鉴权口径（Authorization + X-Tenant-ID + 401 刷新）', () => {
   const sse = script.slice(script.indexOf('const sseHeaders'), script.indexOf('const startDeepAudit'))
@@ -195,4 +198,26 @@ test('导入源表链路：入口 + rows 校验 + saveGraphDraft(sourceModel)', 
   assert.match(script, /saveGraphDraft\(/, '必须经 saveGraphDraft 持久化')
   assert.match(script, /sourceModel: importSourceModel\.value/, '调用必须携带 sourceModel 字段')
   assert.match(script, /fetchGraphDocument\(/, '保存时必须回拉当前草稿图（素材挂图上，不覆盖图）')
+})
+
+// ── 定位：节点 + 边 + 失败提示（用户实测「定位不到具体节点或边」）──
+test('明细定位同时支持节点与边，且经健壮版 locateInCanvas 给出失败提示', () => {
+  assert.match(script, /\(e: 'locateEdge', edgeId: string\): void/, '必须暴露 locateEdge 事件')
+  assert.match(script, /edgeIds: Array\.isArray\(f\.edge_ids\)/, 'mapAuditFinding 必须解析后端下发的 edge_ids')
+  assert.match(script, /edgeId: f\.target\?\.edgeId/, '规则评分 finding 的 target.edgeId 不能丢')
+  assert.match(script, /edgeId: d\.edgeIds\?\.\[0\]/, 'AI finding 的边要进入明细行')
+  assert.match(src, /v-if="row\.edgeId"[\s\S]{0,200}locateEdge/, '明细表格必须给边渲染定位按钮')
+  assert.match(parentSrc, /locateInCanvas\(nodeId\)/, '父组件 onQualityLocate 必须走健壮版（草稿无此节点时提示）')
+})
+
+// ── 一键修复：提议 → 逐条决策 → 应用（写操作二次确认）──
+test('一键修复链路：生成提议/轮询/逐条决策/应用落地，且 apply 需二次确认', () => {
+  assert.match(script, /startEnhanceProposals\(/, '必须有生成提议入口')
+  assert.match(script, /getEnhanceTask\(/, '必须轮询异步任务')
+  assert.match(script, /decideReview\(/, '必须提交逐条决策')
+  assert.match(script, /applyReview\(kbId/, '必须调用应用落地')
+  assert.match(script, /DialogPlugin\.confirm\(\{[\s\S]{0,400}repairApplyConfirm/, '应用前必须二次确认（写操作）')
+  assert.match(script, /emit\('graph-mutated'\)/, '落地后必须通知父组件刷新画布与版本')
+  assert.match(script, /commitDecisions\(\)[\s\S]{0,80}applyReview\(/, '应用前必须先落盘决策')
+  assert.match(src, /setDecision\(item\.proposalId, 'accept'\)[\s\S]{0,600}setDecision\(item\.proposalId, 'skip'\)/, '必须有逐条 accept/reject/skip 交互')
 })

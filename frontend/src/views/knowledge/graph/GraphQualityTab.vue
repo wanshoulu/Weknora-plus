@@ -138,6 +138,67 @@
         </div>
         <p v-else class="graph-quality__audit-history-empty">{{ t('knowledgeEditor.graphQuality.auditHistoryEmpty') }}</p>
       </div>
+
+      <!-- 一键修复：生成提议 → 逐条决策 → 落地草稿（写操作需二次确认） -->
+      <div class="graph-quality__repair">
+        <div class="graph-quality__repair-head">
+          <button type="button" class="graph-quality__repair-toggle" @click="repairOpen = !repairOpen">
+            <t-icon :name="repairOpen ? 'chevron-up' : 'chevron-down'" size="14px" />
+            {{ t('knowledgeEditor.graphQuality.repairTitle') }}
+          </button>
+          <t-button
+            v-if="!repairItems.length && !repairProposing"
+            size="small"
+            variant="outline"
+            :disabled="!canEdit || !kbId"
+            :loading="repairProposing"
+            @click="startRepair"
+          >
+            {{ t('knowledgeEditor.graphQuality.repairStart') }}
+          </t-button>
+          <t-button
+            v-if="repairItems.length && !repairDone"
+            size="small"
+            theme="warning"
+            :disabled="!canEdit || repairApplying || acceptedCount === 0"
+            :loading="repairApplying"
+            @click="applyRepair"
+          >
+            {{ t('knowledgeEditor.graphQuality.repairApply', { n: acceptedCount }) }}
+          </t-button>
+        </div>
+        <p class="graph-quality__repair-tip">{{ t('knowledgeEditor.graphQuality.repairTip') }}</p>
+        <div v-if="repairOpen" class="graph-quality__repair-body">
+          <p v-if="repairProposing" class="graph-quality__repair-progress">
+            <t-loading size="small" /> {{ repairStep }}
+          </p>
+          <p v-if="repairError" class="graph-quality__repair-error">{{ repairError }}</p>
+          <p v-if="repairDone" class="graph-quality__repair-done">{{ t('knowledgeEditor.graphQuality.repairApplied') }}</p>
+          <template v-if="repairItems.length">
+            <p class="graph-quality__repair-summary">
+              {{ t('knowledgeEditor.graphQuality.repairFound', { n: repairItems.length }) }}
+            </p>
+            <div v-for="item in repairItems" :key="item.proposalId" class="graph-quality__repair-item" :class="{ 'is-skipped': decisionOf(item.proposalId) === 'reject' || decisionOf(item.proposalId) === 'skip' }">
+              <div class="graph-quality__repair-item-top">
+                <t-tag size="small" variant="light">{{ item.action }}</t-tag>
+                <span class="graph-quality__repair-item-title">{{ item.title || item.task || item.proposalId }}</span>
+              </div>
+              <p v-if="item.problems?.length" class="graph-quality__repair-item-why">{{ (item.problems[0] as Record<string, unknown>).message || (item.problems[0] as Record<string, unknown>).title }}</p>
+              <p class="graph-quality__repair-item-change">
+                <span class="graph-quality__repair-current">{{ item.current === undefined || item.current === null ? '—' : JSON.stringify(item.current) }}</span>
+                <t-icon name="arrow-right" size="12px" />
+                <span class="graph-quality__repair-proposed">{{ item.proposed === undefined || item.proposed === null ? '—' : JSON.stringify(item.proposed) }}</span>
+              </p>
+              <div class="graph-quality__repair-item-decisions">
+                <button type="button" :class="['graph-quality__repair-dec', { 'is-on': decisionOf(item.proposalId) === 'accept' }]" @click="setDecision(item.proposalId, 'accept')">{{ t('knowledgeEditor.graphQuality.repairAccept') }}</button>
+                <button type="button" :class="['graph-quality__repair-dec', { 'is-on': decisionOf(item.proposalId) === 'reject' }]" @click="setDecision(item.proposalId, 'reject')">{{ t('knowledgeEditor.graphQuality.repairReject') }}</button>
+                <button type="button" :class="['graph-quality__repair-dec', { 'is-on': decisionOf(item.proposalId) === 'skip' }]" @click="setDecision(item.proposalId, 'skip')">{{ t('knowledgeEditor.graphQuality.repairSkip') }}</button>
+              </div>
+            </div>
+          </template>
+          <p v-else-if="!repairProposing && !repairError" class="graph-quality__repair-empty">{{ t('knowledgeEditor.graphQuality.repairEmpty') }}</p>
+        </div>
+      </div>
     </template>
 
     <!-- 长任务进度 -->
@@ -198,7 +259,10 @@
         </template>
         <template #operator="{ row }">
           <t-button v-if="row.nodeId" size="small" variant="text" theme="primary" @click="emit('locate', row.nodeId)">
-            {{ t('knowledgeEditor.graphQuality.locate') }}
+            {{ t('knowledgeEditor.graphQuality.locateNode') }}
+          </t-button>
+          <t-button v-if="row.edgeId" size="small" variant="text" theme="primary" @click="emit('locateEdge', row.edgeId)">
+            {{ t('knowledgeEditor.graphQuality.locateEdge') }}
           </t-button>
           <t-button
             v-if="row.finding"
@@ -490,9 +554,14 @@ import {
   resolveEntities,
   fetchGraphDocument,
   saveGraphDraft,
+  startEnhanceProposals,
+  getEnhanceTask,
+  decideReview,
+  applyReview,
   type EntityMerge,
   type FillGapEntry,
   type WholeGraphSaveOutcome,
+  type ReviewItem,
 } from '@/api/graph-builder';
 
 const props = defineProps<{ knowledgeBaseId: string; canEdit?: boolean }>();
@@ -500,6 +569,8 @@ const props = defineProps<{ knowledgeBaseId: string; canEdit?: boolean }>();
 const canEdit = computed(() => props.canEdit !== false);
 const emit = defineEmits<{
   (e: 'locate', nodeId: string): void;
+  /** 边定位：上游 finding 同时给 node_ids/edge_ids，明细里可点边直接高亮 */
+  (e: 'locateEdge', edgeId: string): void;
   /** 整图修复写回草稿后通知父组件刷新画布与版本列表（与 graph-saved 同义） */
   (e: 'graph-mutated'): void;
 }>();
@@ -516,6 +587,8 @@ interface QualityFinding {
   suggestion?: string;
   target?: { nodeId?: string; edgeId?: string } | null;
 }
+/** 一条明细可定位的目标：节点 id 与边 id 可同时存在，UI 分别给「定位」按钮 */
+interface LocateTarget { nodeId?: string; edgeId?: string }
 interface QualityDimension {
   key?: string;
   name?: string;
@@ -913,6 +986,8 @@ interface DeepAuditIssue {
   message?: string;
   suggestion?: string;
   nodeId?: string;
+  /** 后端 schema 同时下发 edge_ids，历史版本前端丢弃了，这里补齐 */
+  edgeIds?: string[];
   source: AuditSource;
 }
 interface AuditSummary {
@@ -952,6 +1027,7 @@ const mapAuditFinding = (f: Record<string, unknown>, source: AuditSource): DeepA
   message: String(f.issue || f.message || f.title || ''),
   suggestion: String(f.suggestion || ''),
   nodeId: Array.isArray(f.node_ids) ? String(f.node_ids[0] || '') : String(f.nodeId || ''),
+  edgeIds: Array.isArray(f.edge_ids) ? (f.edge_ids as unknown[]).map(String).filter(Boolean) : [],
   source,
 });
 const asFindingArray = (v: unknown): Record<string, unknown>[] =>
@@ -1181,6 +1257,7 @@ interface IssueRow {
   severity: string;
   severityLabel: string;
   nodeId?: string;
+  edgeId?: string;
   finding?: QualityFinding;
 }
 const severityLabel = (s?: string) => ({
@@ -1273,6 +1350,130 @@ const restoreAuditHistory = (picked?: AuditHistoryItem) => {
   lastAuditAt.value = new Date(Number(target.at)).toLocaleString();
   auditScope.value = target.scope || '';
 };
+
+/* ===== 一键修复：提议 → 逐条决策 → 落地草稿 =====
+ * 后端已有完整链路（app 网关透传），这里只做 UI 编排。
+ * 安全约束：生成提议/决策都不写图谱；只有 applyReview 是写操作，且必须二次确认。 */
+type RepairDecisions = Record<string, { action: 'accept' | 'reject' | 'edit' | 'skip'; value?: unknown }>;
+const repairOpen = ref(false);          // 修复面板展开
+const repairProposing = ref(false);     // 生成提议中（轮询）
+const repairApplying = ref(false);      // 落地中
+const repairStep = ref('');             // 进度提示
+const repairTaskId = ref('');
+const repairReviewId = ref('');
+const repairItems = ref<ReviewItem[]>([]);
+const repairDecisions = ref<RepairDecisions>({});
+const repairError = ref('');
+const repairDone = ref(false);          // 本轮已落地
+let repairPollTimer: ReturnType<typeof setTimeout> | null = null;
+
+const resetRepair = () => {
+  repairProposing.value = false;
+  repairApplying.value = false;
+  repairStep.value = '';
+  repairTaskId.value = '';
+  repairReviewId.value = '';
+  repairItems.value = [];
+  repairDecisions.value = {};
+  repairError.value = '';
+  repairDone.value = false;
+  if (repairPollTimer) { clearTimeout(repairPollTimer); repairPollTimer = null; }
+};
+const decisionOf = (id: string): 'accept' | 'reject' | 'edit' | 'skip' =>
+  repairDecisions.value[id]?.action || 'accept';
+const setDecision = (id: string, action: 'accept' | 'reject' | 'edit' | 'skip') => {
+  repairDecisions.value = { ...repairDecisions.value, [id]: { ...(repairDecisions.value[id] || {}), action } };
+};
+const acceptedCount = computed(() => repairItems.value.filter(i => decisionOf(i.proposalId) === 'accept' || decisionOf(i.proposalId) === 'edit').length);
+
+/** 启动修复提议生成（只读，不改图谱），然后轮询直到完成 */
+const startRepair = async () => {
+  if (!kbId.value || !canEdit.value || repairProposing.value) return;
+  resetRepair();
+  repairOpen.value = true;
+  repairProposing.value = true;
+  repairStep.value = t('knowledgeEditor.graphQuality.repairProposing');
+  try {
+    const started = await startEnhanceProposals(kbId.value);
+    repairTaskId.value = started.taskId;
+    const poll = async (attempt: number) => {
+      try {
+        const task = await getEnhanceTask(kbId.value, repairTaskId.value);
+        repairStep.value = task.progress
+          ? t('knowledgeEditor.graphQuality.repairProposingStep', { step: String(task.progress.stage || task.progress.message || '') })
+          : t('knowledgeEditor.graphQuality.repairProposing');
+        const status = String(task.status || '').toLowerCase();
+        const isDone = status === 'done' || status === 'completed' || status === 'success' || !!task.reviewId;
+        if (isDone) {
+          if (task.error) throw new Error(String(task.error));
+          repairReviewId.value = task.reviewId || '';
+          const items = task.proposals || [];
+          repairItems.value = items;
+          // 默认全部 accept，用户可逐条改；auto=false 的项默认 skip（需人工填值）
+          const dec: RepairDecisions = {};
+          items.forEach(i => { dec[i.proposalId] = { action: i.auto === false ? 'skip' : 'accept' }; });
+          repairDecisions.value = dec;
+          repairProposing.value = false;
+          return;
+        }
+        if (status === 'failed' || status === 'error') throw new Error(String(task.error || 'proposal task failed'));
+        if (attempt >= 60) throw new Error(t('knowledgeEditor.graphQuality.repairTimeout'));
+        repairPollTimer = setTimeout(() => { void poll(attempt + 1); }, 2000);
+      } catch (e) {
+        repairProposing.value = false;
+        repairError.value = (e as { message?: string })?.message || String(e);
+      }
+    };
+    await poll(0);
+  } catch (e) {
+    repairProposing.value = false;
+    repairError.value = (e as { message?: string })?.message || String(e);
+  }
+};
+
+/** 逐条决策先落盘会话（不改图谱），供 apply 读取 */
+const commitDecisions = async (): Promise<boolean> => {
+  if (!kbId.value || !repairReviewId.value) return false;
+  const decisions = repairItems.value.map(i => {
+    const d = repairDecisions.value[i.proposalId] || { action: 'accept' as const };
+    return { proposalId: i.proposalId, action: d.action, ...(d.value !== undefined ? { value: d.value } : {}) };
+  });
+  await decideReview(kbId.value, repairReviewId.value, decisions);
+  return true;
+};
+
+/** 应用落地：唯一写操作，必须二次确认 */
+const applyRepair = async () => {
+  if (!kbId.value || !repairReviewId.value || !canEdit.value || repairApplying.value) return;
+  const doApply = async () => {
+    repairApplying.value = true;
+    repairError.value = '';
+    try {
+      await commitDecisions();
+      await applyReview(kbId.value!, repairReviewId.value, true);
+      repairDone.value = true;
+      MessagePlugin.success(t('knowledgeEditor.graphQuality.repairApplied'));
+      emit('graph-mutated');
+      // 落地后自动重扫，刷新评分/明细（走 digest 缓存，图谱变了会真重算）
+      report.value = null;
+      void loadLatestScan();
+    } catch (e) {
+      repairError.value = (e as { message?: string })?.message || String(e);
+      MessagePlugin.error(repairError.value);
+    } finally {
+      repairApplying.value = false;
+    }
+  };
+  const dialog = DialogPlugin.confirm({
+    header: t('knowledgeEditor.graphQuality.repairApplyTitle'),
+    body: t('knowledgeEditor.graphQuality.repairApplyConfirm', { n: acceptedCount.value }),
+    confirmBtn: { content: t('knowledgeEditor.graphQuality.repairApplyOk'), theme: 'warning' },
+    cancelBtn: t('common.cancel'),
+    theme: 'warning',
+    onConfirm: () => { dialog.destroy(); void doApply(); },
+    onCancel: () => { dialog.destroy(); },
+  });
+};
 const categoryLabel = (raw: string) => {
   const map: Record<string, string> = {
     near_duplicate_description: t('knowledgeEditor.graphQuality.catSimilar'),
@@ -1317,6 +1518,7 @@ const allIssues = computed<IssueRow[]>(() => [
       severity: f.severity || 'info',
       severityLabel: severityLabel(f.severity),
       nodeId: f.target?.nodeId,
+      edgeId: f.target?.edgeId,
       finding: f,
     };
   }),
@@ -1331,6 +1533,7 @@ const allIssues = computed<IssueRow[]>(() => [
     severity: d.severity || 'info',
     severityLabel: severityLabel(d.severity),
     nodeId: d.nodeId,
+    edgeId: d.edgeIds?.[0],
   })),
 ]);
 const displayIssues = computed<IssueRow[]>(() => {
@@ -2274,6 +2477,30 @@ loadIgnores();
 .graph-quality__audit-history-score { font-size: var(--app-text-base); font-weight: 700; color: var(--td-success-color); &.is-b { color: var(--td-warning-color); } &.is-c, &.is-d, &.is-e { color: var(--td-error-color); } }
 .graph-quality__audit-history-when { font-size: var(--app-text-xs); color: var(--td-text-color-primary); }
 .graph-quality__audit-history-meta { font-size: var(--app-text-xs); color: var(--td-text-color-placeholder); }
+
+/* ---------- 一键修复面板 ---------- */
+.graph-quality__repair { margin-top: var(--app-space-3); border: 1px solid var(--td-component-stroke); border-radius: var(--app-radius-md, 6px); padding: var(--app-space-3); }
+.graph-quality__repair-head { display: flex; align-items: center; gap: var(--app-space-2); }
+.graph-quality__repair-toggle { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; font-size: var(--app-text-base); font-weight: 600; color: var(--td-text-color-primary); cursor: pointer; }
+.graph-quality__repair-head > .t-button { margin-left: auto; }
+.graph-quality__repair-tip { margin: 4px 0 0; font-size: var(--app-text-xs); color: var(--td-text-color-placeholder); }
+.graph-quality__repair-body { margin-top: var(--app-space-2); }
+.graph-quality__repair-progress { display: flex; align-items: center; gap: 6px; font-size: var(--app-text-sm); color: var(--td-text-color-secondary); }
+.graph-quality__repair-error { font-size: var(--app-text-sm); color: var(--td-error-color); }
+.graph-quality__repair-done { font-size: var(--app-text-sm); color: var(--td-success-color); }
+.graph-quality__repair-summary { font-size: var(--app-text-sm); color: var(--td-text-color-secondary); margin: 6px 0; }
+.graph-quality__repair-empty { font-size: var(--app-text-sm); color: var(--td-text-color-placeholder); }
+.graph-quality__repair-item { border: 1px solid var(--td-component-stroke); border-radius: 4px; padding: var(--app-space-2); margin-bottom: var(--app-space-2); }
+.graph-quality__repair-item.is-skipped { opacity: 0.55; }
+.graph-quality__repair-item-top { display: flex; align-items: center; gap: 6px; }
+.graph-quality__repair-item-title { font-size: var(--app-text-sm); font-weight: 500; }
+.graph-quality__repair-item-why { margin: 4px 0; font-size: var(--app-text-xs); color: var(--td-text-color-secondary); }
+.graph-quality__repair-item-change { display: flex; align-items: center; gap: 6px; font-size: var(--app-text-xs); flex-wrap: wrap; }
+.graph-quality__repair-current { color: var(--td-error-color); word-break: break-all; }
+.graph-quality__repair-proposed { color: var(--td-success-color); word-break: break-all; }
+.graph-quality__repair-item-decisions { display: flex; gap: 4px; margin-top: 6px; }
+.graph-quality__repair-dec { font-size: var(--app-text-xs); padding: 2px 10px; border: 1px solid var(--td-component-stroke); border-radius: 3px; background: var(--td-bg-color-container); color: var(--td-text-color-secondary); cursor: pointer; }
+.graph-quality__repair-dec.is-on { border-color: var(--td-brand-color); color: var(--td-brand-color); background: var(--td-brand-color-light); }
 
 /* ---------- 长任务进度 ---------- */
 .graph-quality__progress {
