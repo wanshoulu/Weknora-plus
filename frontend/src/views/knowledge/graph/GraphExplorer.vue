@@ -217,8 +217,36 @@
         :src="canvasUrl"
         :title="t('knowledgeEditor.graphExplorer.tabGraph')"
       />
+      <!-- 画布内工作台标识（左下）与操作提示（右下）；不拦截画布交互 -->
+      <div v-if="!loadError && nodeCount > 0" class="graph-explorer__canvas-badge" aria-hidden="true">
+        <t-icon name="link" size="14px" />
+        <span>{{ t('knowledgeEditor.graphExplorer.workbenchBadge') }}</span>
+      </div>
+      <div v-if="!loadError && nodeCount > 0" class="graph-explorer__canvas-hints" aria-hidden="true">
+        <span>{{ t('knowledgeEditor.graphExplorer.hintPan') }}</span>
+        <span>{{ t('knowledgeEditor.graphExplorer.hintZoom') }}</span>
+        <span>{{ t('knowledgeEditor.graphExplorer.hintSelect') }}</span>
+      </div>
+      <!-- 未建图：空态给出明确的下一步（开始构建 / 重新加载） -->
+      <div v-if="loadError && graphNotBuilt" class="graph-explorer__load-error is-empty-state">
+        <span class="graph-explorer__empty-icon">
+          <t-icon name="link" size="30px" />
+        </span>
+        <p class="graph-explorer__empty-title">{{ t('knowledgeEditor.graphExplorer.emptyTitle') }}</p>
+        <p class="graph-explorer__load-error-text">{{ loadError }}</p>
+        <div class="graph-explorer__empty-actions">
+          <t-button theme="primary" size="small" @click="openBuildDrawer">
+            <template #icon><t-icon name="add" /></template>
+            {{ t('knowledgeEditor.graphExplorer.buildButton') }}
+          </t-button>
+          <t-button size="small" variant="outline" @click="loadGraph">
+            <template #icon><t-icon name="refresh" /></template>
+            {{ t('knowledgeEditor.graphExplorer.retryLoad') }}
+          </t-button>
+        </div>
+      </div>
       <!-- 加载失败占位：任何环节出错都不允许画布静默空白 -->
-      <div v-if="loadError" class="graph-explorer__load-error">
+      <div v-else-if="loadError" class="graph-explorer__load-error">
         <t-icon name="error-circle" size="28px" />
         <p class="graph-explorer__load-error-text">{{ loadError }}</p>
         <t-button size="small" variant="outline" @click="loadGraph">
@@ -1976,6 +2004,8 @@ const selectedNode = ref<{ id: string; name: string; type: string; description?:
 const selectedEdge = ref<{ id: string; type: string; source: string; target: string; props?: Record<string, unknown> } | null>(null);
 
 const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
+// 404 未建图时 loadError 承载「尚未构建图谱」文案；该状态展示引导式空态而非错误态
+const graphNotBuilt = computed(() => loadError.value === t('knowledgeEditor.graphExplorer.graphNotBuilt'));
 const nodeName = (id: string) => graphDoc.value?.nodes.find(n => n.id === id)?.name || id;
 
 /* ---------- 图分析（对齐 graph-builder：6 类图算法，纯本地计算） ---------- */
@@ -6118,6 +6148,8 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   border-top: 1px solid var(--td-border-level-1-color);
+  background:
+    radial-gradient(circle at 1px 1px, var(--td-border-level-1-color) 1px, transparent 0) 0 0 / 22px 22px;
 }
 
 .graph-explorer__frame {
@@ -6125,6 +6157,63 @@ onUnmounted(() => {
   height: 100%;
   border: none;
   display: block;
+}
+
+.graph-explorer__canvas-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--td-border-level-1-color);
+  background: var(--td-bg-color-container);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
+  color: var(--td-text-color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.94;
+  pointer-events: none;
+
+  .t-icon {
+    color: var(--td-brand-color);
+  }
+}
+
+.graph-explorer__canvas-hints {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--td-border-level-1-color);
+  background: var(--td-bg-color-container);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
+  color: var(--td-text-color-secondary);
+  font-size: 11px;
+  opacity: 0.94;
+  pointer-events: none;
+
+  span + span::before {
+    content: '·';
+    margin-right: 10px;
+    color: var(--td-text-color-secondary);
+  }
+}
+
+@media (max-width: 900px) {
+  .graph-explorer__canvas-hints {
+    display: none;
+  }
 }
 
 .graph-explorer__load-error {
@@ -6143,6 +6232,39 @@ onUnmounted(() => {
 .graph-explorer__load-error-text {
   margin: 0;
   font-size: var(--app-text-md);
+}
+
+.graph-explorer__load-error.is-empty-state {
+  background:
+    radial-gradient(circle at 50% 38%, rgb(7 192 202 / 8%), transparent 55%),
+    var(--td-bg-color-container);
+}
+
+.graph-explorer__empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  border: 1px dashed var(--td-brand-color-3, var(--td-border-level-2-color));
+  background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+  color: var(--td-brand-color);
+}
+
+.graph-explorer__empty-title {
+  margin: 0;
+  font-size: var(--app-text-lg);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.graph-explorer__empty-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .graph-explorer__detail {

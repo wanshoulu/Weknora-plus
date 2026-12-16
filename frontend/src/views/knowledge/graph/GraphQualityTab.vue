@@ -3,13 +3,18 @@
     <!-- 页头：标题 + 规则集徽标 + 一句话说明；右侧只读标识与「设置与诊断」入口 -->
     <div class="graph-quality__head">
       <div class="graph-quality__head-main">
-        <p class="graph-quality__title">
-          {{ t('knowledgeEditor.graphQuality.panelTitle') }}
-          <span v-if="report?.score?.rulesVersion" class="graph-quality__title-chip">
-            {{ t('knowledgeEditor.graphQuality.rulesVersionLabel', { version: report.score.rulesVersion }) }}
-          </span>
-        </p>
-        <p class="graph-quality__subtitle">{{ t('knowledgeEditor.graphQuality.panelDesc') }}</p>
+        <span class="graph-quality__head-icon">
+          <t-icon name="chart-bar" size="20px" />
+        </span>
+        <div class="graph-quality__head-text">
+          <p class="graph-quality__title">
+            {{ t('knowledgeEditor.graphQuality.panelTitle') }}
+            <span v-if="report?.score?.rulesVersion" class="graph-quality__title-chip">
+              {{ t('knowledgeEditor.graphQuality.rulesVersionLabel', { version: report.score.rulesVersion }) }}
+            </span>
+          </p>
+          <p class="graph-quality__subtitle">{{ t('knowledgeEditor.graphQuality.panelDesc') }}</p>
+        </div>
       </div>
       <div class="graph-quality__head-actions">
         <t-tag v-if="!canEdit" size="small" variant="light">{{ t('knowledgeEditor.graphQuality.readOnly') }}</t-tag>
@@ -2163,12 +2168,36 @@ loadIgnores();
 /* ---------- 页头 ---------- */
 .graph-quality__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--app-space-3);
   flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--td-border-level-1-color);
+  border-radius: var(--app-radius-lg);
+  background:
+    linear-gradient(110deg, rgb(7 192 202 / 7%), transparent 42%),
+    var(--td-bg-color-container);
 }
 .graph-quality__head-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.graph-quality__head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--app-radius-md);
+  background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+  color: var(--td-brand-color);
+}
+.graph-quality__head-text {
   min-width: 0;
   flex: 1;
 }

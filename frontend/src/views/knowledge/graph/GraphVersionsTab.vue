@@ -1,5 +1,26 @@
 <template>
   <div class="graph-versions">
+    <div class="graph-versions__head">
+      <div class="graph-versions__head-main">
+        <span class="graph-versions__head-icon">
+          <t-icon name="history" size="20px" />
+        </span>
+        <div class="graph-versions__head-text">
+          <h3 class="graph-versions__title">{{ $t('graphExplorer.versions.title') }}</h3>
+          <p class="graph-versions__subtitle">{{ $t('graphExplorer.versions.subtitle') }}</p>
+        </div>
+      </div>
+      <div class="graph-versions__head-stats">
+        <div class="graph-versions__stat">
+          <span class="graph-versions__stat-num">{{ versions.length }}</span>
+          <span class="graph-versions__stat-label">{{ $t('graphExplorer.versions.statTotal') }}</span>
+        </div>
+        <div class="graph-versions__stat is-published">
+          <span class="graph-versions__stat-num">{{ publishedCount }}</span>
+          <span class="graph-versions__stat-label">{{ $t('graphExplorer.versions.statPublished') }}</span>
+        </div>
+      </div>
+    </div>
     <div class="graph-versions__toolbar">
       <t-tag v-if="demo" size="small" theme="warning" variant="light">
         {{ $t('graphExplorer.demoBadge') }}
@@ -354,6 +375,7 @@ const demoEnabled = isGraphDemoEnabled(import.meta.env.VITE_GRAPH_DEMO_MODE);
 const publishing = ref(false);
 const rollbacking = ref('');
 const versions = ref<GraphVersion[]>([]);
+const publishedCount = computed(() => versions.value.filter((v) => v.status === 'published').length);
 
 const columns = [
   { colKey: 'version', title: t('graphExplorer.versions.colVersion'), width: 110 },
@@ -797,6 +819,88 @@ const openDeployPreview = async () => {
   padding: 12px 16px;
   min-height: 0;
   overflow: auto;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border: 1px solid var(--td-border-level-1-color);
+    border-radius: var(--app-radius-lg);
+    background:
+      linear-gradient(110deg, rgb(7 192 202 / 7%), transparent 42%),
+      var(--td-bg-color-container);
+  }
+
+  &__head-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  &__head-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 38px;
+    height: 38px;
+    border-radius: var(--app-radius-md);
+    background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+    color: var(--td-brand-color);
+  }
+
+  &__head-text {
+    min-width: 0;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: var(--app-text-md);
+    font-weight: 600;
+    color: var(--td-text-color-primary);
+  }
+
+  &__subtitle {
+    margin: 2px 0 0;
+    font-size: var(--app-text-sm);
+    line-height: 1.5;
+    color: var(--td-text-color-secondary);
+  }
+
+  &__head-stats {
+    display: inline-flex;
+    gap: 18px;
+    flex-shrink: 0;
+  }
+
+  &__stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+
+    &.is-published .graph-versions__stat-num {
+      color: var(--td-brand-color);
+    }
+  }
+
+  &__stat-num {
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--td-text-color-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__stat-label {
+    font-size: 11px;
+    color: var(--td-text-color-secondary);
+  }
 
   &__toolbar {
     display: flex;

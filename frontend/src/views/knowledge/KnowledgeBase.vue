@@ -190,6 +190,23 @@ const kbViewTabs = computed(() => {
 const shownKbTab = computed<KbTab>(() =>
   kbViewTabs.value.some((tab) => tab.key === activeKbTab.value) ? activeKbTab.value : 'documents',
 )
+// 非 native 图谱库用「图谱知识流水线」阶段条替代标题行里的紧凑 tab 控件，
+// 让文档 → 图谱 → 版本 → 质检 → 演化这条工具链在界面上可见。
+const showGraphPipeline = computed(() => isGraphKB.value && !isNativeGraphKB.value)
+const activePipelineIndex = computed(() =>
+  Math.max(0, kbViewTabs.value.findIndex((tab) => tab.key === shownKbTab.value)),
+)
+const pipelineStepDesc = (key: KbTab) => {
+  const g = 'knowledgeEditor.graphExplorer'
+  const map: Partial<Record<KbTab, string>> = {
+    documents: t(`${g}.pipelineDocuments`),
+    graph: t(`${g}.pipelineGraph`),
+    versions: t(`${g}.pipelineVersions`),
+    quality: t(`${g}.pipelineQuality`),
+    evolve: t(`${g}.pipelineEvolve`),
+  }
+  return map[key] || ''
+}
 const onWikiStatusChange = (payload: { pendingTasks: number; isActive: boolean; pendingIssues: number }) => {
   wikiStatus.value = payload
 }
@@ -2549,8 +2566,8 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                   {{ kbInfo.name }}
                 </template>
               </button>
-              <t-icon name="chevron-right" class="breadcrumb-separator" />
-              <div class="kb-view-tabs" role="tablist" :aria-label="$t('knowledgeEditor.wikiBrowser.viewTabs')">
+              <t-icon v-if="!showGraphPipeline" name="chevron-right" class="breadcrumb-separator" />
+              <div v-if="!showGraphPipeline" class="kb-view-tabs" role="tablist" :aria-label="$t('knowledgeEditor.wikiBrowser.viewTabs')">
                 <t-tooltip v-for="tab in kbViewTabs" :key="tab.key" :content="tab.tip" placement="bottom">
                   <button type="button" role="tab" class="kb-view-tab"
                     :class="{ active: shownKbTab === tab.key, indexing: tab.indexing }"
@@ -2589,6 +2606,40 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           </p>
         </div>
       </div>
+
+      <!-- 图谱知识流水线：文档 → 图谱 → 版本 → 质检 → 演化，阶段导航常驻可见 -->
+      <nav
+        v-if="showGraphPipeline"
+        class="graph-pipeline"
+        :aria-label="$t('knowledgeEditor.graphExplorer.pipelineAria')"
+      >
+        <div class="graph-pipeline__lead">
+          <span class="graph-pipeline__eyebrow">
+            <t-icon name="link" size="16px" />
+            {{ $t('knowledgeEditor.graphExplorer.pipelineLabel') }}
+          </span>
+        </div>
+        <ol class="graph-pipeline__steps">
+          <li v-for="(tab, idx) in kbViewTabs" :key="tab.key" class="graph-pipeline__item">
+            <button
+              type="button"
+              class="graph-pipeline__step"
+              :class="{ 'is-active': shownKbTab === tab.key, 'is-passed': idx < activePipelineIndex }"
+              :aria-current="shownKbTab === tab.key ? 'step' : undefined"
+              @click="activeKbTab = tab.key"
+            >
+              <span class="graph-pipeline__index">{{ String(idx + 1).padStart(2, '0') }}</span>
+              <span class="graph-pipeline__body">
+                <span class="graph-pipeline__label">{{ tab.label }}</span>
+                <span class="graph-pipeline__desc">{{ pipelineStepDesc(tab.key) }}</span>
+              </span>
+            </button>
+            <span v-if="idx < kbViewTabs.length - 1" class="graph-pipeline__connector" aria-hidden="true">
+              <t-icon name="chevron-right" size="14px" />
+            </span>
+          </li>
+        </ol>
+      </nav>
 
       <!-- Wiki Browser / Graph (shown when wiki or graph tab is active) -->
       <div v-if="isWiki && (activeKbTab === 'wiki' || activeKbTab === 'graph')" class="wiki-main-area">
@@ -3024,6 +3075,162 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
   &__indicator {
     display: inline-flex;
     color: var(--td-brand-color);
+  }
+}
+
+/* 图谱知识流水线阶段条 */
+.graph-pipeline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--td-border-level-1-color);
+  border-radius: var(--app-radius-lg);
+  background:
+    linear-gradient(110deg, rgb(7 192 202 / 7%), transparent 42%),
+    var(--td-bg-color-container);
+
+  &__lead {
+    display: flex;
+    align-items: center;
+    height: 40px;
+    padding-right: 12px;
+    border-right: 1px solid var(--td-border-level-1-color);
+    flex-shrink: 0;
+  }
+
+  &__eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    font-size: var(--app-text-sm);
+    font-weight: 600;
+    color: var(--td-brand-color);
+  }
+
+  &__steps {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-x: auto;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    flex: 1 1 0;
+    min-width: 132px;
+  }
+
+  &__step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    height: 42px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: var(--app-radius-md);
+    background: transparent;
+    color: var(--td-text-color-primary);
+    font-family: var(--app-font-family);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease;
+
+    &:hover {
+      background: var(--td-bg-color-secondarycontainer);
+    }
+
+    &.is-active {
+      border-color: var(--td-brand-color-3, var(--td-border-level-2-color));
+      background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+      box-shadow: inset 3px 0 0 var(--td-brand-color);
+
+      .graph-pipeline__index {
+        background: var(--td-brand-color);
+        color: var(--td-text-color-anti);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--app-focus-border);
+      outline-offset: 1px;
+    }
+  }
+
+  &__index {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-secondary);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  &__label {
+    font-size: var(--app-text-base);
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  &__desc {
+    font-size: 11px;
+    line-height: 14px;
+    color: var(--td-text-color-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__connector {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: 0 1px;
+    color: var(--td-text-color-secondary);
+    opacity: 0.6;
+  }
+}
+
+@media (max-width: 900px) {
+  .graph-pipeline {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+
+    &__lead {
+      height: auto;
+      padding-right: 0;
+      border-right: none;
+    }
+
+    &__desc {
+      display: none;
+    }
   }
 }
 

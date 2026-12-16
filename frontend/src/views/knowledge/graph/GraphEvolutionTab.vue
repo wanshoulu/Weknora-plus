@@ -3,20 +3,25 @@
     <!-- ============ 区0 页头：状态 + 下一步动作（决策卡压成一行） ============ -->
     <div class="graph-evolution__head">
       <div class="graph-evolution__head-main">
-        <p class="graph-evolution__title">
-          {{ t('knowledgeEditor.graphEvolution.title') }}
-          <t-tag v-if="run" size="small" :theme="runStatusTone(run.status)" variant="light">
-            {{ run.status }}
-          </t-tag>
-          <t-tag v-if="run?.stop_reason" size="small" :theme="stopReasonTone(run.stop_reason)" variant="light-outline">
-            {{ run.stop_reason }}
-          </t-tag>
-        </p>
-        <p class="graph-evolution__next">
-          <t-icon name="info-circle" size="14px" />
-          <span>{{ nextStepText.label }}</span>
-          <em>{{ nextStepText.hint }}</em>
-        </p>
+        <span class="graph-evolution__head-icon">
+          <t-icon name="chart-line" size="20px" />
+        </span>
+        <div class="graph-evolution__head-text">
+          <p class="graph-evolution__title">
+            {{ t('knowledgeEditor.graphEvolution.title') }}
+            <t-tag v-if="run" size="small" :theme="runStatusTone(run.status)" variant="light">
+              {{ run.status }}
+            </t-tag>
+            <t-tag v-if="run?.stop_reason" size="small" :theme="stopReasonTone(run.stop_reason)" variant="light-outline">
+              {{ run.stop_reason }}
+            </t-tag>
+          </p>
+          <p class="graph-evolution__next">
+            <t-icon name="info-circle" size="14px" />
+            <span>{{ nextStepText.label }}</span>
+            <em>{{ nextStepText.hint }}</em>
+          </p>
+        </div>
       </div>
       <div class="graph-evolution__head-actions">
         <t-select
@@ -1193,12 +1198,36 @@ onUnmounted(stopPolling);
 /* ---------- 区0 页头 ---------- */
 .graph-evolution__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--app-space-3);
   flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--td-border-level-1-color);
+  border-radius: var(--app-radius-lg);
+  background:
+    linear-gradient(110deg, rgb(7 192 202 / 7%), transparent 42%),
+    var(--td-bg-color-container);
 }
 .graph-evolution__head-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.graph-evolution__head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--app-radius-md);
+  background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+  color: var(--td-brand-color);
+}
+.graph-evolution__head-text {
   min-width: 0;
   flex: 1;
 }
