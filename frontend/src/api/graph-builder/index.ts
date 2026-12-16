@@ -350,14 +350,25 @@ export interface GraphSaveDraftResult {
 /**
  * 画布编辑保存：把当前画布全量图（节点/关系，含 props 原始字段）写入
  * graph-builder 草稿。同步覆盖草稿，上一版草稿自动归档进 draft-history。
+ *
+ * sourceModel（可选）：源表模型（人工校订的评分素材）。上游把它存为草稿
+ * .source.json，quality-scan 的 resolveContext 按优先级 request > staged >
+ * draft > derived 拾取，从而解锁 recall/semantic 两维计分（derived 源表
+ * 不计分，是「100/A 假满分」的根因）。必须是 JSON 对象，非对象会被
+ * Go 层 400 拒绝。
  */
+export interface SaveGraphDraftOptions {
+  sourceModel?: Record<string, unknown>;
+}
+
 export async function saveGraphDraft(
   kbId: string,
   doc: { nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>> },
+  options?: SaveGraphDraftOptions,
 ): Promise<GraphSaveDraftResult> {
   const res = await post<{ success?: boolean; data?: GraphSaveDraftResult }>(
     `${BASE}/kbs/${kbId}/save-draft`,
-    doc,
+    { ...doc, ...(options?.sourceModel ? { sourceModel: options.sourceModel } : {}) },
     { timeout: 60000 },
   );
   const result = res?.data;

@@ -35,6 +35,9 @@
       <t-button v-if="activeView === 'score'" theme="primary" size="small" :loading="scanning" :disabled="!canEdit || !kbId" @click="runScan">
         <template #icon><t-icon name="chart-bar" /></template>{{ t('knowledgeEditor.graphQuality.runScan') }}
       </t-button>
+      <t-button v-if="activeView === 'score'" variant="outline" size="small" :disabled="!canEdit || !kbId" @click="openImportSource">
+        <template #icon><t-icon name="upload" /></template>{{ t('knowledgeEditor.graphQuality.importSource') }}
+      </t-button>
       <t-button v-if="activeView === 'audit'" theme="primary" size="small" :loading="deepAuditing" :disabled="!canEdit || !kbId" @click="startDeepAudit">
         <template #icon><t-icon name="robot" /></template>{{ t('knowledgeEditor.graphQuality.deepAudit') }}
       </t-button>
@@ -43,6 +46,26 @@
       </t-button>
       <span class="graph-quality__action-meta">{{ actionMeta }}</span>
     </div>
+
+    <!-- 导入源表：把人工校订的源表模型存为草稿评分素材，解锁内容完整性/语义充分性两维 -->
+    <t-dialog
+      v-model:visible="importSourceVisible"
+      :header="t('knowledgeEditor.graphQuality.importSourceTitle')"
+      :confirm-btn="{ content: t('knowledgeEditor.graphQuality.importSourceConfirm'), loading: importSourceApplying, disabled: !importSourceValid }"
+      :cancel-btn="t('common.cancel')"
+      width="560px"
+      @confirm="applyImportSource"
+    >
+      <p class="graph-quality__import-hint">{{ t('knowledgeEditor.graphQuality.importSourceHint') }}</p>
+      <t-textarea
+        v-model="importSourceText"
+        class="graph-quality__import-area"
+        :placeholder="t('knowledgeEditor.graphQuality.importSourcePlaceholder')"
+        :autosize="{ minRows: 8, maxRows: 14 }"
+        spellcheck="false"
+      />
+      <p v-if="importSourceError" class="graph-quality__import-error">{{ importSourceError }}</p>
+    </t-dialog>
 
     <!-- 结论条：结论只属于当前视图，不再被上一次检查的结论覆盖 -->
     <div class="graph-quality__status" :class="statusTone">
@@ -415,6 +438,8 @@ import { post, get, refreshAccessTokenShared } from '@/utils/request';
 import {
   fillGaps,
   resolveEntities,
+  fetchGraphDocument,
+  saveGraphDraft,
   type EntityMerge,
   type FillGapEntry,
   type WholeGraphSaveOutcome,
@@ -685,6 +710,70 @@ const ignoreColumns = computed(() => [
 const isFindingIgnored = (row: QualityFinding) =>
   !!ignores.value?.activeFindingIds?.includes(row.id)
   || !!ignores.value?.activeRuleIds?.includes(row.ruleId || '');
+
+/** ===== 导入源表（评分素材持久化）===== */
+/** 对话框可见性 */
+const importSourceVisible = ref(false);
+/** 粘贴的 JSON 文本 */
+const importSourceText = ref('');
+/** 应用中（保存草稿 + 自动重跑评分） */
+const importSourceApplying = ref(false);
+/** 解析结果：合法时为对象，否则 null */
+const importSourceModel = computed<Record<string, unknown> | null>(() => {
+  const raw = importSourceText.value.trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+});
+/** rows 数组且非空才算可用素材（上游 SourceModel.normalize 要求 rows） */
+const importSourceValid = computed(() => {
+  const m = importSourceModel.value;
+  if (!m) return false;
+  return Array.isArray(m.rows) && (m.rows as unknown[]).length > 0;
+});
+const importSourceError = computed(() => {
+  const raw = importSourceText.value.trim();
+  if (!raw) return '';
+  if (!importSourceModel.value) return t('knowledgeEditor.graphQuality.importSourceBadJson');
+  if (!importSourceValid.value) return t('knowledgeEditor.graphQuality.importSourceNoRows');
+  return '';
+});
+const openImportSource = () => {
+  importSourceText.value = '';
+  importSourceVisible.value = true;
+};
+/**
+ * 应用导入：拉当前草稿图 + sourceModel 一起 save-draft（Go 层透传给上游
+ * /save，上游存为 .source.json），成功后自动重跑评分让两维立刻计分。
+ * 图数据原样回写——只添素材，不动图本身。
+ */
+const applyImportSource = async () => {
+  if (!kbId.value || !importSourceModel.value || importSourceApplying.value) return;
+  importSourceApplying.value = true;
+  try {
+    const doc = await fetchGraphDocument(kbId.value);
+    if (!doc.nodes?.length && !doc.edges?.length) {
+      throw new Error(t('knowledgeEditor.graphQuality.importSourceNoGraph'));
+    }
+    await saveGraphDraft(kbId.value, {
+      nodes: doc.nodes as Array<Record<string, unknown>>,
+      edges: doc.edges as Array<Record<string, unknown>>,
+    }, { sourceModel: importSourceModel.value });
+    importSourceVisible.value = false;
+    MessagePlugin.success(t('knowledgeEditor.graphQuality.importSourceDone'));
+    // 素材变了，评分立即刷新——用户点导入就是为了让两维计分
+    runScan();
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.importSourceFailed'));
+  } finally {
+    importSourceApplying.value = false;
+  }
+};
 
 const runScan = async () => {
   if (!kbId.value || scanning.value) return;
@@ -1616,6 +1705,22 @@ loadIgnores();
   gap: var(--app-space-3);
   flex-wrap: wrap;
 }
+.graph-quality__import-hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--td-text-color-secondary);
+}
+.graph-quality__import-area :deep(textarea) {
+  font-family: var(--td-font-family-code, monospace);
+  font-size: 12px;
+}
+.graph-quality__import-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--td-error-color);
+}
+
 .graph-quality__action-meta {
   font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
