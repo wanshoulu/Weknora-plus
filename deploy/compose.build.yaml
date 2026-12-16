@@ -1,0 +1,22 @@
+# 构建态覆盖：只在存在源码树的机器上用，与运行态编排叠加：
+#   docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build app frontend
+#   docker build -f graph-builder/Dockerfile -t graph-builder:latest graph-builder
+#
+# 产出后把镜像送到目标机：
+#   docker save <image...> | gzip | ssh <host> 'gunzip | docker load'
+#
+# ★ 下面的 context 是运行机 192.144.137.185 上的历史绝对路径
+#   （/home/ubuntu/weknora-graph-src/WeKnora）。在其他机器上 build 时需按本机源码树
+#   位置改写 context，或改用相对路径（本仓库根即 WeKnora 源码树）。
+#   此文件按运行机原件逐字入库，以保证部署知识不丢；它是参考件而非可直接执行的通用件。
+#
+# 注意：graph-builder 与 intent-engine 不在本覆盖文件里，各自用其目录内 Dockerfile 单独 build。
+services:
+  frontend:
+    build:
+      context: /home/ubuntu/weknora-graph-src/WeKnora/frontend
+      dockerfile: Dockerfile.dist
+  app:
+    build:
+      context: /home/ubuntu/weknora-graph-src/WeKnora
+      dockerfile: Dockerfile.app.graph

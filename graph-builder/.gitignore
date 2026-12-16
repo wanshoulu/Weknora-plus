@@ -46,4 +46,3 @@ logs/
 # 原仓库靠 .git/info/exclude 忽略，但 exclude 不随 git subtree 迁移，
 # 故在此 tracked .gitignore 中显式声明，使所有 clone 都受保护。
 gb-runtime.env
-settings.xml
