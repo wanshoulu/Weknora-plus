@@ -902,6 +902,13 @@ public class OrgGraphService {
             throw new GraphBuilderException(ErrorCodes.ASSET_NAME_EMPTY, "名称不能为空", 400);
         }
         registry.updateMetadata(assetId, name, description);
+        // 切换模板：从模板库取 schema，按注册时的同一套校验整形后原子覆盖资产快照。
+        // 草稿/版本文件不动——下一次 build 会全量重建草稿，历史版本仍按旧 schema 保留。
+        String templateKey = payload.has("templateKey") ? JsonValues.trimmedField(payload, "templateKey") : "";
+        if (!templateKey.isEmpty()) {
+            JsonNode template = registry.prepareTemplate(registry.loadTemplateByKey(templateKey));
+            assetStore.saveTemplate(registry.resolveStrict(assetId), template);
+        }
         ObjectNode result = Json.obj();
         result.put("assetId", assetId);
         result.put("updated", true);

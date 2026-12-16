@@ -230,7 +230,7 @@ public class AssetRegistryStore {
     }
 
     /** 注册时的模板整形：结构自检 + starter_graph 置空 + 保证通过模板校验器。 */
-    private ObjectNode prepareTemplate(JsonNode template) {
+    public ObjectNode prepareTemplate(JsonNode template) {
         if (!JsonValues.isObject(template)) {
             throw new GraphBuilderException(ErrorCodes.TEMPLATE_INVALID, "模板必须是 JSON 对象", 400);
         }

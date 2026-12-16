@@ -1047,7 +1047,7 @@
     "property_sections": [
       {
         "key": "structure",
-        "label": "结构阶段",
+        "label": "基本信息",
         "fields": {
           "ROOT": [
             "title",
@@ -1082,7 +1082,7 @@
       },
       {
         "key": "binding",
-        "label": "绑定阶段",
+        "label": "业务绑定",
         "fields": {
           "DOMAIN": [
             "menu",
@@ -1106,7 +1106,7 @@
       },
       {
         "key": "semantics",
-        "label": "语义阶段",
+        "label": "意图场景",
         "fields": {
           "LEAF": [
             "scenes"

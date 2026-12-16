@@ -222,6 +222,11 @@ public class AssetStore {
 
     // ── 模板 / 版本 / 草稿 ──
 
+    /** 切换资产模板：原子覆盖私有模板快照，草稿与历史版本保持不变。 */
+    public void saveTemplate(AssetDefinition asset, JsonNode template) {
+        writeJson(asset.templatePath(), template);
+    }
+
     public JsonNode loadTemplate(AssetDefinition asset) {
         JsonNode template = Json.readIfExists(asset.templatePath());
         if (template == null) {
