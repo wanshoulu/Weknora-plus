@@ -41,3 +41,9 @@ data/vector-qa/
 logs/
 *.log
 *.hprof
+
+# ── 运行时凭据与构建配置：含 LLM/Neo4j 真实密钥，绝不入库 ──
+# 原仓库靠 .git/info/exclude 忽略，但 exclude 不随 git subtree 迁移，
+# 故在此 tracked .gitignore 中显式声明，使所有 clone 都受保护。
+gb-runtime.env
+settings.xml
