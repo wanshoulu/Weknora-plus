@@ -11,6 +11,7 @@
 *_secret
 *.key
 *.crt
+*.env
 
 # IDE和编辑器文件
 *.swp
@@ -39,7 +40,7 @@ data/weknora.db-wal
 data/weknora.db-shm
 skills-lock.json
 
-web/
+/web/
 
 **/__pycache__
 /scripts/scale_dev_jobs.sh
