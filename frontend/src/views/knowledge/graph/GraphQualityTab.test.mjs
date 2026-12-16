@@ -77,6 +77,17 @@ test('内容审核打分：100 分起按严重度扣分，下限 0，口径可�
   assert.match(template, /auditScoreFormula/, '必须向用户展示扣分口径（机制名>形容词）')
 })
 
+test('内容审核容器无条件显示：未审核也要有引导态（防止整块消失被误认没做）', () => {
+  const auditTpl = template.slice(template.indexOf('内容审核打分 + 历史'), template.indexOf('长任务进度'))
+  // 容器本身不带 v-if；内部才按 deepAuditStarted / auditHistory.length 切分支
+  assert.match(auditTpl, /class="graph-quality__audit-score">/, '打分卡容器必须无条件渲染')
+  assert.doesNotMatch(auditTpl, /class="graph-quality__audit-score"[^>]*v-if/, '打分卡容器不得整体 v-if 隐藏')
+  assert.match(auditTpl, /graph-quality__audit-score-idle/, '必须有未审核引导态')
+  assert.match(auditTpl, /auditScoreIdle/, '引导态文案必须可见')
+  assert.match(auditTpl, /class="graph-quality__audit-history">/, '历史列表容器必须无条件渲染')
+  assert.match(auditTpl, /auditHistoryEmpty/, '无历史时必须有空态引导文案')
+})
+
 test('审核历史按 kbId 持久化到 localStorage 并可回显', () => {
   assert.match(script, /AUDIT_HISTORY_KEY/, '必须有固定的存储键')
   assert.match(script, /localStorage\.setItem\(\s*AUDIT_HISTORY_KEY/, '审核完成必须写历史')

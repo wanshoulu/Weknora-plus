@@ -90,28 +90,39 @@
       <span class="graph-quality__hint"><t-icon name="info-circle" size="12px" /> {{ t('knowledgeEditor.graphQuality.scopeTip') }}</span>
     </div>
 
-    <!-- 内容审核打分 + 历史（用户拍板：100 分起按严重度扣分，下限 0） -->
+    <!-- 内容审核打分 + 历史（用户拍板：100 分起按严重度扣分，下限 0）
+         容器无条件显示：未审核时展示引导态（含扣分口径），避免整块消失被误认为「没做」 -->
     <template v-if="activeView === 'audit'">
-      <div v-if="deepAuditStarted" class="graph-quality__audit-score">
-        <div class="graph-quality__audit-score-ring" :class="'is-' + auditScoreGrade.toLowerCase()">
-          <span class="graph-quality__audit-score-num">{{ auditScore }}</span>
-        </div>
-        <div class="graph-quality__audit-score-info">
-          <p class="graph-quality__audit-score-title">
-            {{ t('knowledgeEditor.graphQuality.auditScoreTitle') }}
-            <span class="graph-quality__audit-score-grade" :class="'is-' + auditScoreGrade.toLowerCase()">{{ auditScoreGrade }}</span>
-          </p>
-          <p class="graph-quality__audit-score-formula">{{ auditScoreFormula }}</p>
-          <p class="graph-quality__audit-score-note">{{ t('knowledgeEditor.graphQuality.auditScoreNote') }}</p>
+      <div class="graph-quality__audit-score">
+        <template v-if="deepAuditStarted">
+          <div class="graph-quality__audit-score-ring" :class="'is-' + auditScoreGrade.toLowerCase()">
+            <span class="graph-quality__audit-score-num">{{ auditScore }}</span>
+          </div>
+          <div class="graph-quality__audit-score-info">
+            <p class="graph-quality__audit-score-title">
+              {{ t('knowledgeEditor.graphQuality.auditScoreTitle') }}
+              <span class="graph-quality__audit-score-grade" :class="'is-' + auditScoreGrade.toLowerCase()">{{ auditScoreGrade }}</span>
+            </p>
+            <p class="graph-quality__audit-score-formula">{{ auditScoreFormula }}</p>
+            <p class="graph-quality__audit-score-note">{{ t('knowledgeEditor.graphQuality.auditScoreNote') }}</p>
+          </div>
+        </template>
+        <div v-else class="graph-quality__audit-score-idle">
+          <t-icon name="robot" size="22px" />
+          <div>
+            <p class="graph-quality__audit-score-title">{{ t('knowledgeEditor.graphQuality.auditScoreTitle') }}</p>
+            <p class="graph-quality__audit-score-formula">{{ auditScoreFormula }}</p>
+            <p class="graph-quality__audit-score-note">{{ t('knowledgeEditor.graphQuality.auditScoreIdle') }}</p>
+          </div>
         </div>
       </div>
-      <div v-if="auditHistory.length" class="graph-quality__audit-history">
+      <div class="graph-quality__audit-history">
         <p class="graph-quality__audit-history-title">
           {{ t('knowledgeEditor.graphQuality.auditHistoryTitle') }}
           <t-tag size="small" variant="light">{{ auditHistory.length }}</t-tag>
           <span class="graph-quality__audit-history-local">{{ t('knowledgeEditor.graphQuality.auditHistoryLocal') }}</span>
         </p>
-        <div class="graph-quality__audit-history-list">
+        <div v-if="auditHistory.length" class="graph-quality__audit-history-list">
           <button
             v-for="h in auditHistory"
             :key="h.at"
@@ -125,6 +136,7 @@
             <span class="graph-quality__audit-history-meta">{{ t('knowledgeEditor.graphQuality.auditHistoryMeta', { n: h.issues?.length ?? 0, scope: h.scope ? (auditScopeOptions.find(o => o.value === h.scope)?.label || h.scope) : t('knowledgeEditor.graphQuality.scopeAll') }) }}</span>
           </button>
         </div>
+        <p v-else class="graph-quality__audit-history-empty">{{ t('knowledgeEditor.graphQuality.auditHistoryEmpty') }}</p>
       </div>
     </template>
 
