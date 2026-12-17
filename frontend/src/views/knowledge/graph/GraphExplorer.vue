@@ -36,6 +36,11 @@
           <template #icon><t-icon name="chart-bubble" /></template>
         </t-button>
       </t-tooltip>
+      <t-tooltip v-if="isNative" :content="t('knowledgeEditor.entityGraph.refresh')">
+        <t-button variant="text" size="small" :loading="nativeLoading" :aria-label="t('knowledgeEditor.entityGraph.refresh')" @click="loadNativeGraph">
+          <template #icon><t-icon name="refresh" /></template>
+        </t-button>
+      </t-tooltip>
       </div>
       <div class="graph-explorer__toolbar-group graph-explorer__toolbar-group--status">
       <span class="graph-explorer__stat">
@@ -57,6 +62,15 @@
       <t-tooltip :content="t('knowledgeEditor.graphExplorer.demoTip')">
         <t-tag v-if="demoMode" size="small" theme="warning" variant="light">
           {{ t('knowledgeEditor.graphExplorer.demoBadge') }}
+        </t-tag>
+      </t-tooltip>
+      <t-tag v-if="isNative && nativeGraph?.truncated" size="small" theme="warning" variant="light">
+        {{ t('knowledgeEditor.entityGraph.truncatedTip', { n: nodeCount }) }}
+      </t-tag>
+      <t-tooltip v-if="nativeShowPartial" :content="nativePartialTip">
+        <t-tag size="small" theme="danger" variant="light">
+          <template #icon><t-icon name="error-circle" /></template>
+          {{ t('knowledgeEditor.entityGraph.partialFailed', { n: nativeGraph?.build_failed_docs ?? 0 }) }}
         </t-tag>
       </t-tooltip>
       </div>
@@ -121,7 +135,7 @@
         </t-tag>
       </template>
       <t-button
-        v-if="draftArchivedCount > 0"
+        v-if="!isNative && draftArchivedCount > 0"
         size="small"
         variant="outline"
         class="graph-explorer__history-btn"
@@ -154,7 +168,7 @@
         </t-button>
       </t-tooltip>
       <!-- 内容浏览：读已发布版本（与画布草稿可能不一致），支持搜索/类型筛选/分页 -->
-      <t-tooltip :content="t('knowledgeEditor.graphExplorer.contentButtonTip')">
+      <t-tooltip v-if="!isNative" :content="t('knowledgeEditor.graphExplorer.contentButtonTip')">
         <t-button
           variant="text"
           size="small"
@@ -165,7 +179,7 @@
           <template #icon><t-icon name="search" /></template>
         </t-button>
       </t-tooltip>
-      <t-button theme="primary" size="small" class="graph-explorer__build" @click="openBuildDrawer">
+      <t-button v-if="!isNative" theme="primary" size="small" class="graph-explorer__build" @click="openBuildDrawer">
         <template #icon><t-icon name="add" /></template>
         {{ t('knowledgeEditor.graphExplorer.buildButton') }}
       </t-button>
@@ -253,6 +267,53 @@
           <template #icon><t-icon name="refresh" /></template>
           {{ t('knowledgeEditor.graphExplorer.retryLoad') }}
         </t-button>
+      </div>
+      <!-- native 实体图：加载中 / 构建态（未构建、构建中、全部失败可重解析、已抽取但无实体） -->
+      <div v-if="isNative && nativeLoading && nodeCount === 0" class="graph-explorer__load-error">
+        <t-loading show size="28px" :text="t('knowledgeEditor.entityGraph.loading')" />
+      </div>
+      <div v-else-if="isNative && !nativeLoading && !loadError && nodeCount === 0" class="graph-explorer__load-error is-empty-state graph-explorer__native-state">
+        <template v-if="nativeBuildStatus === 'failed'">
+          <span class="graph-explorer__empty-icon"><t-icon name="error-circle" size="30px" /></span>
+          <p class="graph-explorer__empty-title">{{ t('knowledgeEditor.entityGraph.failedTitle') }}</p>
+          <p class="graph-explorer__load-error-text">{{ t('knowledgeEditor.entityGraph.failedDesc') }}</p>
+          <p v-if="nativeGraph?.build_reason" class="graph-explorer__native-reason">{{ nativeGraph.build_reason }}</p>
+          <div v-if="nativeFailedDocs.length" class="graph-explorer__native-failed">
+            <div v-for="f in nativeFailedDocs" :key="f.knowledge_id" class="graph-explorer__native-failed-item">
+              <div class="graph-explorer__native-failed-main">
+                <span class="graph-explorer__native-failed-title" :title="f.title">{{ f.title || f.knowledge_id }}</span>
+                <span v-if="f.reason" class="graph-explorer__native-failed-reason" :title="f.reason">{{ f.reason }}</span>
+              </div>
+              <t-button size="small" variant="outline" :loading="nativeReparseIds.has(f.knowledge_id)" @click="reparseNativeDoc(f.knowledge_id)">
+                {{ t('knowledgeEditor.entityGraph.reparseDoc') }}
+              </t-button>
+            </div>
+            <p v-if="nativeMoreFailed > 0" class="graph-explorer__native-more">
+              {{ t('knowledgeEditor.entityGraph.failedMore', { n: nativeMoreFailed }) }}
+            </p>
+          </div>
+        </template>
+        <template v-else-if="nativeBuildStatus === 'running'">
+          <t-loading show size="28px" />
+          <p class="graph-explorer__empty-title">{{ t('knowledgeEditor.entityGraph.runningTitle') }}</p>
+          <p class="graph-explorer__load-error-text">{{ t('knowledgeEditor.entityGraph.runningDesc') }}</p>
+        </template>
+        <template v-else-if="nativeBuildStatus === 'empty'">
+          <span class="graph-explorer__empty-icon"><t-icon name="chart-bubble" size="30px" /></span>
+          <p class="graph-explorer__empty-title">{{ t('knowledgeEditor.entityGraph.emptyTitle') }}</p>
+          <p class="graph-explorer__load-error-text">{{ t('knowledgeEditor.entityGraph.emptyExtractedDesc') }}</p>
+        </template>
+        <template v-else>
+          <span class="graph-explorer__empty-icon"><t-icon name="chart-bubble" size="30px" /></span>
+          <p class="graph-explorer__empty-title">{{ t('knowledgeEditor.entityGraph.emptyTitle') }}</p>
+          <p class="graph-explorer__load-error-text">{{ t('knowledgeEditor.entityGraph.emptyDesc') }}</p>
+        </template>
+        <div class="graph-explorer__empty-actions">
+          <t-button size="small" variant="outline" @click="loadNativeGraph">
+            <template #icon><t-icon name="refresh" /></template>
+            {{ t('knowledgeEditor.entityGraph.retry') }}
+          </t-button>
+        </div>
       </div>
     </div>
 
@@ -442,6 +503,7 @@
            四维业务口径 结构完整性/内容完整性/语义充分性/图联通性（commit 196ddf4 产品口径），
            总分同质检 Tab 的诚实分算法（未评估维度按 0 分计入）；评分动作与细分指标在质检 Tab，
            「查看质检详情」跳转过去。 -->
+      <template v-if="!isNative">
       <div class="graph-explorer__panel">
         <div class="graph-explorer__panel-head">
           <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.scoreTitle') }}</p>
@@ -537,6 +599,7 @@
         <p v-else-if="!sidebarScoreLoading" class="graph-explorer__panel-empty">{{ t('knowledgeEditor.graphExplorer.scoreEmpty') }}</p>
       </div>
       </template>
+      </template>
 
       <template v-else>
       <!-- 选中详情：节点（编辑/浏览）或边 -->
@@ -555,13 +618,13 @@
           <h3 class="graph-explorer__detail-name" :title="selectedNode.name">{{ selectedNode.name }}</h3>
         </div>
         <!-- 头部元信息：ID + 角色 + 关联数（对齐 graph-builder PropertyPanel 的 ID/来源行） -->
-        <div class="graph-explorer__detail-id">
+        <div v-if="!isNative" class="graph-explorer__detail-id">
           <span class="graph-explorer__detail-id-tag">ID</span>
           <span class="graph-explorer__detail-id-code" :title="selectedNode.id">{{ selectedNode.id }}</span>
           <span v-if="nodeRoleOf(selectedNode)" class="graph-explorer__detail-id-role">{{ nodeRoleOf(selectedNode) }}</span>
           <span class="graph-explorer__detail-id-count">{{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}</span>
         </div>
-        <template v-if="editMode && editingNode">
+        <template v-if="!isNative && editMode && editingNode">
           <!-- schema 驱动表单：按模板 node_types[].fields 渲染（enum 下拉 / tags 逗号输入 / multiline 多行）
                graph-builder PropertyPanel 同款：AI 审核建议内联到对应字段下方 -->
           <div
@@ -659,7 +722,7 @@
             </t-popconfirm>
           </div>
         </template>
-        <template v-else>
+        <template v-else-if="!isNative">
           <!-- schema 字段全量展示（对齐 graph-builder templateToEditorSchema：
                阶段分组 property_sections + 未声明字段进「✨ 类型专属分组」，不排除任何字段；
                scenes 在所属分组内渲染 SceneView 卡片 = BlockField case 'scenes' 同款） -->
@@ -875,6 +938,42 @@
             <pre class="graph-explorer__raw-pre">{{ rawNodeJson(selectedNode) }}</pre>
           </details>
         </template>
+        <!-- native 实体图：只读属性（连接数 / 来源分块 / 属性 / 关联关系 / 原始数据） -->
+        <template v-else>
+          <div class="graph-explorer__detail-props">
+            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.detailProps') }}</p>
+            <dl class="graph-explorer__props-table">
+              <dt>{{ t('knowledgeEditor.entityGraph.detailDegree') }}</dt>
+              <dd>{{ nativeNodeDegree(selectedNode) }}</dd>
+              <dt>{{ t('knowledgeEditor.entityGraph.detailChunks') }}</dt>
+              <dd>{{ nativeNodeChunks(selectedNode) }}</dd>
+            </dl>
+            <div v-if="nativeNodeAttributes(selectedNode).length" class="graph-explorer__tag-editor">
+              <span v-for="tg in nativeNodeAttributes(selectedNode)" :key="tg" class="graph-explorer__tag-item">{{ tg }}</span>
+            </div>
+          </div>
+          <div v-if="nodeNeighbors(selectedNode.id).length" class="graph-explorer__neighbors">
+            <p class="graph-explorer__neighbors-head">
+              <span class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.entityGraph.detailRelations') }}</span>
+              <span class="graph-explorer__neighbors-count">{{ nodeNeighbors(selectedNode.id).length }}</span>
+            </p>
+            <button
+              v-for="nb in nodeNeighbors(selectedNode.id)"
+              :key="nb.id + ':' + nb.edgeType"
+              type="button"
+              class="graph-explorer__neighbor-row"
+              @click="focusNode(nb.id)"
+            >
+              <span class="graph-explorer__neighbor-arrow" :title="nb.direction">{{ nb.direction === 'out' ? '→' : '←' }}</span>
+              <span class="graph-explorer__neighbor-name">{{ nb.name }}</span>
+              <span class="graph-explorer__neighbor-type">{{ nb.edgeType }}</span>
+            </button>
+          </div>
+          <details class="graph-explorer__detail-group graph-explorer__raw">
+            <summary class="graph-explorer__detail-group-title">{{ t('knowledgeEditor.graphExplorer.detailRaw') }}</summary>
+            <pre class="graph-explorer__raw-pre">{{ rawNodeJson(selectedNode) }}</pre>
+          </details>
+        </template>
       </div>
 
       <!-- 选中边详情 -->
@@ -892,7 +991,7 @@
         <div class="graph-explorer__detail-title-row">
           <h3 class="graph-explorer__detail-name" :title="edgeTypeDisplay(selectedEdge.type)">{{ edgeTypeDisplay(selectedEdge.type) }}</h3>
         </div>
-        <div class="graph-explorer__detail-id">
+        <div v-if="!isNative" class="graph-explorer__detail-id">
           <span class="graph-explorer__detail-id-tag">ID</span>
           <span class="graph-explorer__detail-id-code" :title="selectedEdge.id">{{ selectedEdge.id }}</span>
           <span class="graph-explorer__detail-id-role">{{ selectedEdge.type }}</span>
@@ -1023,7 +1122,7 @@
           </div>
           <!-- 边的 AI 辅助审核（后端 node-review 原生支持 kind:edge）：
                按当前边类型的全部模板字段发起审核，建议卡内联到对应字段下方 -->
-          <div class="graph-explorer__detail-actions graph-explorer__detail-actions--single">
+          <div v-if="!isNative" class="graph-explorer__detail-actions graph-explorer__detail-actions--single">
             <t-button
               class="graph-explorer__detail-action-btn"
               size="small"
@@ -1036,7 +1135,7 @@
               {{ edgeReviewItems.length ? t('knowledgeEditor.graphExplorer.aiReReview') : t('knowledgeEditor.graphExplorer.aiReview') }}
             </t-button>
           </div>
-          <div class="graph-explorer__ai-review">
+          <div v-if="!isNative" class="graph-explorer__ai-review">
             <div v-if="edgeReviewRan && !edgeReviewRunning && !edgeReviewItems.length" class="graph-explorer__ai-clean">
               {{ t('knowledgeEditor.graphExplorer.aiAllClean') }}
             </div>
@@ -1728,7 +1827,16 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
-import { getKnowledgeDetailsCon, listKnowledgeFiles } from '@/api/knowledge-base';
+import {
+  getKnowledgeDetailsCon,
+  listKnowledgeFiles,
+  getKbEntityGraph,
+  reparseKnowledge,
+  type EntityGraphBuildFailure,
+  type EntityGraphBuildStatus,
+  type EntityGraphNode,
+  type EntityGraphResult,
+} from '@/api/knowledge-base';
 import { useUploadTasksStore } from '@/stores/uploadTasks';
 import { ROOT_FOLDER_PATH, buildUploadFileName } from '@/views/knowledge/folderTree';
 import { post as httpPost, get as httpGet } from '@/utils/request';
@@ -1791,7 +1899,8 @@ import DomainTreePanel from './DomainTreePanel.vue';
 import AiReviewCard from './AiReviewCard.vue';
 import SceneView from './SceneView.vue';
 
-const props = defineProps<{ knowledgeBaseId: string }>();
+const props = defineProps<{ knowledgeBaseId: string; native?: boolean }>();
+const isNative = computed(() => !!props.native);
 const router = useRouter();
 const route = useRoute();
 const { t, te } = useI18n();
@@ -2081,6 +2190,59 @@ watch(hasSelection, sel => {
   if (sel) inspectorTab.value = 'detail';
   else if (inspectorTab.value === 'detail') inspectorTab.value = 'overview';
 });
+
+/* ---------- native 实体图模式（图库 type=graph & graph_build_mode=native） ----------
+ * 与 graph-builder 模式共用同一套画布 / 左树 / 右侧属性面板 / 概览，差别只在数据源：
+ * 原生实体图来自 GET /knowledge-bases/{id}/entity-graph（只读），构建状态与失败文档
+ * 重解析直接在画布区呈现。 */
+const NATIVE_PALETTE = ['#531dab', '#722ed1', '#2f54eb', '#1677ff', '#13a8a8', '#d48806', '#eb2f96', '#7cb305', '#08979c', '#fa541c'];
+const nativeGraph = ref<EntityGraphResult | null>(null);
+const nativeLoading = ref(false);
+const nativeReparseIds = ref<Set<string>>(new Set());
+const nativeBuildStatus = computed<EntityGraphBuildStatus>(
+  () => (isNative.value ? (nativeGraph.value?.build_status ?? 'none') : 'none'),
+);
+const nativeFailedDocs = computed<EntityGraphBuildFailure[]>(
+  () => nativeGraph.value?.build_failures ?? [],
+);
+const nativeMoreFailed = computed(() =>
+  Math.max(0, (nativeGraph.value?.build_failed_docs ?? 0) - nativeFailedDocs.value.length),
+);
+const nativeShowPartial = computed(
+  () => isNative.value && (nativeGraph.value?.nodes.length ?? 0) > 0 && (nativeGraph.value?.build_failed_docs ?? 0) > 0,
+);
+const nativePartialTip = computed(() => {
+  const names = nativeFailedDocs.value.map(f => f.title || f.knowledge_id).slice(0, 3);
+  return t('knowledgeEditor.entityGraph.partialFailedTip', { docs: names.join('、') });
+});
+const nativeCategoryOf = (n: EntityGraphNode) =>
+  n.attributes?.length ? n.attributes[0] : t('knowledgeEditor.entityGraph.uncategorized');
+const nativeNodeDegree = (n: { props?: Record<string, unknown> }) => Number(n.props?.degree ?? 0) || 0;
+const nativeNodeChunks = (n: { props?: Record<string, unknown> }) => Number(n.props?.source_chunk_count ?? 0) || 0;
+const nativeNodeAttributes = (n: { props?: Record<string, unknown> }): string[] => {
+  const a = n.props?.attributes;
+  return Array.isArray(a) ? a.map(String) : [];
+};
+const mapNativeToDocument = (res: EntityGraphResult): GraphDocument => {
+  const nodes = (res.nodes || []).map(n => ({
+    id: n.name,
+    name: n.name,
+    type: nativeCategoryOf(n),
+    description: '',
+    props: {
+      attributes: n.attributes || [],
+      degree: n.degree ?? 0,
+      source_chunk_count: n.source_chunk_count ?? 0,
+    },
+  }));
+  const edges = (res.relations || []).map((r, i) => ({
+    id: `native-${i}`,
+    source: r.source,
+    target: r.target,
+    type: r.type,
+  }));
+  return { meta: {}, nodes, edges };
+};
 
 const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
 // 404 未建图时 loadError 承载「尚未构建图谱」文案；该状态展示引导式空态而非错误态
@@ -2421,6 +2583,7 @@ const topFindings = computed(() => {
 const problemsCount = computed(() => sidebarFindings.value.length);
 
 const loadSidebarScore = async () => {
+  if (isNative.value) return;
   if (!props.knowledgeBaseId || sidebarScoreLoading.value) return;
   sidebarScoreLoading.value = true;
   try {
@@ -3048,7 +3211,7 @@ watch([selectedNode, editMode], () => {
 const connectMode = ref(false);
 const dirty = ref(false);
 const savingDraft = ref(false);
-const canEditCanvas = computed(() => !demoMode.value && graphMeta.value.status === 'draft');
+const canEditCanvas = computed(() => !isNative.value && !demoMode.value && graphMeta.value.status === 'draft');
 
 const toggleEdit = () => {
   const next = !editMode.value;
@@ -3121,7 +3284,15 @@ const EDGE_TYPE_COLORS: Record<string, string> = {
   confusable_with: '#D9A15B',
   same_as: '#5AA7A0',
 };
-const edgeTypeColor = (type?: string) => EDGE_TYPE_COLORS[String(type || '')] || '#C3CCD9';
+/** native 实体图的关系类型配色：按频次排序后套用与 schema 边一致的语义色（结构灰 / 关联蓝 / 警示橙 / 等同青 …） */
+const NATIVE_EDGE_PALETTE = ['#C3CCD9', '#7FA8D9', '#D9A15B', '#5AA7A0', '#B37FEB', '#87C6A8', '#F0A5B8'];
+const nativeEdgeColor = reactive<Record<string, string>>({});
+const edgeTypeColor = (type?: string) => {
+  const k = String(type || '');
+  if (EDGE_TYPE_COLORS[k]) return EDGE_TYPE_COLORS[k];
+  if (isNative.value && nativeEdgeColor[k]) return nativeEdgeColor[k];
+  return '#C3CCD9';
+};
 /** 选中/搜索命中描边色：中性深色，不引入第 5 种色相破坏层级配色 */
 const HIGHLIGHT_COLOR = '#1F2329';
 const TYPE_LEVEL: Record<string, number> = {
@@ -3463,9 +3634,101 @@ onCanvasMessage(msg => {
   }
 });
 
+/* ---------- native 实体图加载（只读） ---------- */
+let nativeLoadSeq = 0;
+const loadNativeGraph = async () => {
+  loadError.value = '';
+  const seq = ++nativeLoadSeq;
+  nativeLoading.value = true;
+  try {
+    const res = await getKbEntityGraph(props.knowledgeBaseId, 300);
+    if (seq !== nativeLoadSeq) return;
+    nativeGraph.value = res;
+    // 类别按数量降序分配稳定色板：左右树、图例、画布同源
+    for (const key of Object.keys(assetTypeStyle)) delete assetTypeStyle[key];
+    const counts = new Map<string, number>();
+    for (const n of res.nodes || []) {
+      const cat = nativeCategoryOf(n);
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    }
+    [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .forEach(([cat], i) => {
+        assetTypeStyle[cat] = { color: NATIVE_PALETTE[i % NATIVE_PALETTE.length], label: cat };
+      });
+    for (const key of Object.keys(nativeEdgeColor)) delete nativeEdgeColor[key];
+    const edgeCounts = new Map<string, number>();
+    for (const r of res.relations || []) {
+      const t = String(r.type || '');
+      edgeCounts.set(t, (edgeCounts.get(t) || 0) + 1);
+    }
+    [...edgeCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .forEach(([t], i) => {
+        nativeEdgeColor[t] = NATIVE_EDGE_PALETTE[i % NATIVE_EDGE_PALETTE.length];
+      });
+    editMode.value = false;
+    connectMode.value = false;
+    dirty.value = false;
+    demoMode.value = false;
+    graphMeta.value = {};
+    selectedNode.value = null;
+    selectedEdge.value = null;
+    const doc = mapNativeToDocument(res);
+    graphDoc.value = doc;
+    sendGraph(doc);
+  } catch (e: any) {
+    if (seq !== nativeLoadSeq) return;
+    nativeGraph.value = null;
+    graphDoc.value = { meta: {}, nodes: [], edges: [] };
+    loadError.value = e?.message || t('knowledgeEditor.entityGraph.errorLoad');
+  } finally {
+    if (seq === nativeLoadSeq) nativeLoading.value = false;
+  }
+};
+const reparseNativeDoc = async (knowledgeId: string) => {
+  if (nativeReparseIds.value.has(knowledgeId)) return;
+  nativeReparseIds.value.add(knowledgeId);
+  try {
+    await reparseKnowledge(knowledgeId);
+    MessagePlugin.success(t('knowledgeEditor.entityGraph.reparseSubmitted'));
+    await loadNativeGraph();
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || t('knowledgeEditor.entityGraph.reparseFailed'));
+  } finally {
+    nativeReparseIds.value.delete(knowledgeId);
+  }
+};
+let nativePollTimer: ReturnType<typeof setInterval> | null = null;
+const stopNativePolling = () => {
+  if (nativePollTimer) {
+    clearInterval(nativePollTimer);
+    nativePollTimer = null;
+  }
+};
+watch(nativeBuildStatus, (status) => {
+  if (!isNative.value) return;
+  if (status === 'running' && !nativePollTimer) {
+    nativePollTimer = setInterval(() => {
+      if (nativeBuildStatus.value !== 'running') {
+        stopNativePolling();
+        return;
+      }
+      loadNativeGraph();
+    }, 10000);
+  } else if (status !== 'running') {
+    stopNativePolling();
+  }
+}, { immediate: true });
+onUnmounted(stopNativePolling);
+
 /* ---------- 数据加载：真实 API 优先，失败回退演示数据 ---------- */
 let graphLoadSeq = 0;
 const loadGraph = async () => {
+  if (isNative.value) {
+    await loadNativeGraph();
+    return;
+  }
   loadError.value = '';
   pendingPayload = null;
   const loadSeq = ++graphLoadSeq;
@@ -3972,6 +4235,7 @@ const restoreDraftSnapshot = async (file: string) => {
 
 // 靘默预取归档数（工具栏按钮触发条件）
 const prefetchDraftCount = async () => {
+  if (isNative.value) return;
   if (!props.knowledgeBaseId) return;
   try {
     const res = await httpGet<{ success?: boolean; data?: { items?: DraftHistoryItem[] } }>(
@@ -4733,9 +4997,12 @@ const loadTemplateLayout = async () => {
     templateLayout.value = null;
   }
 };
-onMounted(loadTemplateLayout);
-onMounted(loadTemplateEdgeTypes);
-onMounted(loadTemplateSchemas);
+onMounted(() => {
+  if (isNative.value) return;
+  loadTemplateLayout();
+  loadTemplateEdgeTypes();
+  loadTemplateSchemas();
+});
 
 /** 节点类型配色（侧栏统计/调色板共用） */
 const nodeTypeColors = computed<Record<string, string>>(() => {
@@ -7495,4 +7762,66 @@ aside :deep(.t-select) {
   gap: 8px;
 }
 .graph-explorer__content-locate { margin-top: 4px; }
+
+/* native 实体图空态 / 构建态 */
+.graph-explorer__native-state {
+  max-width: 520px;
+  text-align: center;
+  padding: 24px;
+  gap: 10px;
+}
+.graph-explorer__native-reason {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--td-bg-color-component);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+  max-width: 100%;
+  word-break: break-word;
+}
+.graph-explorer__native-failed {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+.graph-explorer__native-failed-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--td-border-level-1-color);
+  border-radius: 6px;
+  background: var(--td-bg-color-container);
+}
+.graph-explorer__native-failed-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.graph-explorer__native-failed-title {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-explorer__native-failed-reason {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-explorer__native-more {
+  margin: 0;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  text-align: center;
+}
 </style>

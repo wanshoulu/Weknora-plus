@@ -1620,6 +1620,7 @@ graphTemplate: {
       pipelineLabel: '图谱知识流水线',
       pipelineDocuments: '上传并解析源文档',
       pipelineGraph: '抽取实体关系、编辑画布与试问',
+      pipelineNativeGraph: 'LLM 自动抽取实体关系，按类型分色浏览（只读）',
       pipelineVersions: '对比、发布与回滚图谱版本',
       pipelineQuality: '评分、内容审核与发布门禁',
       pipelineEvolve: '基于证据运行演化候选',

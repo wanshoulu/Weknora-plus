@@ -18,7 +18,7 @@
 
 | 服务 | `compose.yaml` 声明 | 现役 `docker inspect`（权威） |
 |---|---|---|
-| frontend | `weknora-frontend-progress:v16` | `weknora-frontend-progress:v51` |
+| frontend | `weknora-frontend-progress:v16` | `weknora-frontend-progress:v55` |
 | app | `weknora-graph-app:stalefix` | `weknora-graph-app:stopfix228`（healthcheck=**null**，compose 里却写了 healthcheck） |
 | graph-builder | `graph-builder:latest` | `graph-builder:v20261211` |
 | intent-engine | `weknora-intent-engine:profile1` | `weknora-intent-engine:stopfix` |
@@ -79,7 +79,7 @@
 - env 一律走 `--env-file`，不要手敲 `-e`。
 - 旧容器下线用 **stop + rename 保留，不删**，以保留回滚能力。
 - 前端在 3.6G 内存的服务器上必须用 `NODE_OPTIONS=--max-old-space-size=3072 npm run build-only` 构建（默认约 1.8G 堆在 vite transform 阶段 OOM）。
-- 镜像 tag 迭代很快（前端已到 v51）。**swap 前必须 `docker inspect <容器> --format '{{.Config.Image}}'`**
+- 镜像 tag 迭代很快（前端已到 v55）。**swap 前必须 `docker inspect <容器> --format '{{.Config.Image}}'`**
   读现役 tag：若比你预期的新，说明有并发流水线在迭代，**默认放弃 swap 而非覆盖**。
 - 磁盘满会让 sshd 无法 fork（TCP 22 可 accept、ping 通，但 banner 握手超时）。带内路径全死时只能走
   云控制台 VNC。释放几百 MB 即恢复。

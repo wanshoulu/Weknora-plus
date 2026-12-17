@@ -1,4 +1,4 @@
-﻿[
+[
   {
     "container_name": "graph-builder",
     "source_inspect_file": "graph-builder.json",
@@ -259,7 +259,7 @@
   {
     "container_name": "weknora-graph-preview-frontend",
     "source_inspect_file": "weknora-graph-preview-frontend.json",
-    "image": "weknora-frontend-progress:v51",
+    "image": "weknora-frontend-progress:v55",
     "command": null,
     "entrypoint": [
       "/docker-entrypoint.sh"

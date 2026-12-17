@@ -58,7 +58,6 @@ import { useUploadTasksStore } from '@/stores/uploadTasks';
 import WikiBrowser from './wiki/WikiBrowser.vue';
 import GraphExplorer from './graph/GraphExplorer.vue';
 import GraphVersionsTab from './graph/GraphVersionsTab.vue';
-import EntityGraphTab from './graph/EntityGraphTab.vue';
 import GraphQualityTab from './graph/GraphQualityTab.vue';
 import GraphEvolutionTab from './graph/GraphEvolutionTab.vue';
 
@@ -190,9 +189,9 @@ const kbViewTabs = computed(() => {
 const shownKbTab = computed<KbTab>(() =>
   kbViewTabs.value.some((tab) => tab.key === activeKbTab.value) ? activeKbTab.value : 'documents',
 )
-// 非 native 图谱库用「图谱知识流水线」阶段条替代标题行里的紧凑 tab 控件，
-// 让文档 → 图谱 → 版本 → 质检 → 演化这条工具链在界面上可见。
-const showGraphPipeline = computed(() => isGraphKB.value && !isNativeGraphKB.value)
+// 图谱库统一用「图谱知识流水线」阶段条替代标题行里的紧凑 tab 控件，
+// 让文档 → 图谱 → 版本 → 质检 → 演化（native 为 文档 → 图谱）这条工具链在界面上可见。
+const showGraphPipeline = computed(() => isGraphKB.value)
 const activePipelineIndex = computed(() =>
   Math.max(0, kbViewTabs.value.findIndex((tab) => tab.key === shownKbTab.value)),
 )
@@ -200,7 +199,7 @@ const pipelineStepDesc = (key: KbTab) => {
   const g = 'knowledgeEditor.graphExplorer'
   const map: Partial<Record<KbTab, string>> = {
     documents: t(`${g}.pipelineDocuments`),
-    graph: t(`${g}.pipelineGraph`),
+    graph: isNativeGraphKB.value ? t(`${g}.pipelineNativeGraph`) : t(`${g}.pipelineGraph`),
     versions: t(`${g}.pipelineVersions`),
     quality: t(`${g}.pipelineQuality`),
     evolve: t(`${g}.pipelineEvolve`),
@@ -2650,16 +2649,12 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
 
       <!-- 知识图谱库：图谱 / 版本（native 模式实体图无画布与版本） -->
       <div v-if="isGraphKB && (activeKbTab === 'graph' || activeKbTab === 'versions' || activeKbTab === 'quality' || activeKbTab === 'evolve')" class="wiki-main-area">
-        <EntityGraphTab
-          v-if="isNativeGraphKB && activeKbTab === 'graph' && kbId"
-          :key="'entity-' + kbId"
-          :knowledge-base-id="kbId"
-        />
         <GraphExplorer
-          v-else-if="activeKbTab === 'graph' && kbId"
+          v-if="activeKbTab === 'graph' && kbId"
           :key="kbId"
           ref="graphExplorerRef"
           :knowledge-base-id="kbId"
+          :native="isNativeGraphKB"
           @graph-saved="onGraphMutated"
           @view-quality="onViewQuality"
         />

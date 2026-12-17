@@ -2240,6 +2240,7 @@ graphTemplate: {
       pipelineLabel: 'Knowledge graph pipeline',
       pipelineDocuments: 'Upload and parse source documents',
       pipelineGraph: 'Extract entities and relations, edit the canvas, run intent trials',
+      pipelineNativeGraph: 'LLM auto-extracts entities and relations for a read-only, type-colored view',
       pipelineVersions: 'Compare, publish, and roll back graph versions',
       pipelineQuality: 'Score, review content, and gate publication',
       pipelineEvolve: 'Run evolution candidates from evidence',
