@@ -124,17 +124,18 @@ export default defineConfig({
       },
       output: {
         manualChunks(id) {
-          if (!id.includes('node_modules')) return
-          if (id.includes('mermaid') || id.includes('/dagre') || id.includes('cytoscape')) {
-            return 'vendor-mermaid'
-          }
-          if (id.includes('marked') || id.includes('katex')) {
-            return 'vendor-markdown'
-          }
-          if (id.includes('highlight.js')) {
-            return 'vendor-highlight'
-          }
-        },
+            if (!id.includes('node_modules')) return
+            // Keep the Vue runtime out of the heavy optional vendor chunks:
+            // Rollup hoists shared deps (e.g. Vue runtime into vendor-highlight,
+            // DOMPurify into vendor-mermaid), which otherwise forces the entry
+            // to statically import those megabyte chunks on first paint.
+            if (/node_modules[/\\](vue|@vue|vue-router|pinia|vue-i18n|@intlify|vue-demi)[/\\]/.test(id)) {
+              return 'vendor-vue'
+            }
+            if (/node_modules[/\\]dompurify[/\\]/.test(id)) {
+              return 'vendor-dompurify'
+            }
+          },
       },
     },
   },
@@ -146,10 +147,13 @@ export default defineConfig({
   ],
   resolve: {
     dedupe: ['vue', 'vue-demi'],
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@vue-office/pptx': resolveVueOfficePptxEntry(),
-    },
+    alias: [
+      { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
+      { find: '@vue-office/pptx', replacement: resolveVueOfficePptxEntry() },
+      // Full highlight.js bundles 190+ language grammars; the UI only needs the
+      // common set. Keep CSS imports (highlight.js/styles/...) untouched.
+      { find: /^highlight\.js$/, replacement: 'highlight.js/lib/common' },
+    ],
   },
   server: {
     port: 5173,

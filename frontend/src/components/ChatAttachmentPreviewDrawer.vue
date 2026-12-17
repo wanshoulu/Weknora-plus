@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import DocumentPreview from '@/components/document-preview.vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
+const DocumentPreview = defineAsyncComponent(() => import('@/components/document-preview.vue'))
 import { useChatAttachmentPreviewDrawer } from '@/composables/useChatAttachmentPreviewDrawer'
 
 const drawer = useChatAttachmentPreviewDrawer()

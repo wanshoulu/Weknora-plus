@@ -1,8 +1,6 @@
 import { mermaidConfig } from './mermaidConfig'
 import type { Tokens } from 'marked'
-import hljs from 'highlight.js'
 import 'highlight.js/styles/github.css'
-import { openMermaidFullscreen } from '@/utils/mermaidViewer.ts'
 import {
   buildCodeBlockHtml,
   buildMermaidBlockHtml,
@@ -10,8 +8,6 @@ import {
   highlightCodeBlocksInContainer,
   syncMermaidExpandButtons,
 } from '@/utils/markdownEnhancements'
-
-hljs.registerAliases('mermaid', { languageName: 'plaintext' })
 
 let mermaidMod: typeof import('mermaid') | null = null
 let mermaidInitialized = false
@@ -32,20 +28,6 @@ function escapeHtml(text: string) {
     .replace(/"/g, '&quot;')
 }
 
-function highlightCode(text: string, lang?: string | null) {
-  const language = (lang || '').trim()
-  if (language && hljs.getLanguage(language)) {
-    try {
-      const result = hljs.highlight(text, { language })
-      return { html: result.value, language: result.language || language }
-    } catch {
-      // fall through
-    }
-  }
-  const auto = hljs.highlightAuto(text, language ? [language] : undefined)
-  return { html: auto.value, language: auto.language || language || 'plaintext' }
-}
-
 export const ensureMermaidInitialized = () => {
   if (!initPromise) {
     initPromise = (async () => {
@@ -64,13 +46,17 @@ let mermaidCount = 0
 
 export const createMermaidCodeRenderer = (idPrefix: string) => {
   return ({ text, lang }: Tokens.Code) => {
-    const { html: highlighted, language: highlightLang } = highlightCode(text, lang)
+    // Code highlighting is applied asynchronously after the HTML is mounted
+    // (see markdownEnhancements.highlightCodeBlocksInContainer), which keeps
+    // highlight.js out of the initial page bundle.
+    const highlighted = escapeHtml(text)
+    const highlightLang = (lang || '').trim() || 'plaintext'
     if (lang === 'mermaid') {
       const id = `${idPrefix}-${++mermaidCount}`
       const inner = `<code class="hljs language-${highlightLang}">${highlighted}</code>`
       return buildMermaidBlockHtml(inner, `id="${id}" data-mermaid="false"`)
     }
-    return buildCodeBlockHtml(lang || highlightLang, highlighted, highlightLang)
+    return buildCodeBlockHtml(highlightLang, highlighted, highlightLang)
   }
 }
 
@@ -116,13 +102,15 @@ export const renderMermaidInContainer = async (
 ) => {
   if (!rootElement) return
 
+  const mermaidElements = rootElement.querySelectorAll<HTMLElement>(
+    'pre[data-mermaid="false"], .chat-mermaid-block__canvas[data-mermaid="false"]',
+  )
+  if (!mermaidElements.length) return
+
   const mermaid = await getMermaid()
   ensureMermaidInitialized()
   await initPromise
 
-  const mermaidElements = rootElement.querySelectorAll<HTMLElement>(
-    'pre[data-mermaid="false"], .chat-mermaid-block__canvas[data-mermaid="false"]',
-  )
   for (const el of mermaidElements) {
     try {
       if (el.querySelector('svg')) {

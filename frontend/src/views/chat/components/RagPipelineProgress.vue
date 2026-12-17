@@ -28,6 +28,7 @@
                 <div class="action-title">
                   <ChatTimelineIcon class="action-title-icon" name="lightbulb" :active="true" />
                   <span class="action-name">{{ t('chat.preparingAnswer') }}</span>
+                  <span v-if="preWaitElapsedLabel" class="action-elapsed">{{ preWaitElapsedLabel }}</span>
                 </div>
               </div>
             </div>
@@ -73,6 +74,7 @@
                 <div class="action-title">
                   <ChatTimelineIcon class="action-title-icon" :name="step.iconName" :active="step.pending && !hasAnswer && !session?.is_completed" />
                   <span class="action-name" :class="{ 'is-running': step.pending }">{{ step.title }}</span>
+                  <span v-if="stepElapsedLabel(step)" class="action-elapsed">{{ stepElapsedLabel(step) }}</span>
                 </div>
               </div>
               <GraphIntentProgress
@@ -104,6 +106,7 @@
                 <div class="action-title">
                   <ChatTimelineIcon class="action-title-icon" name="lightbulb" :active="!waitStepStalled" />
                   <span class="action-name">{{ waitStepText }}</span>
+                  <span v-if="waitStepElapsedLabel" class="action-elapsed">{{ waitStepElapsedLabel }}</span>
                 </div>
               </div>
             </div>
@@ -121,6 +124,7 @@
                 <div class="action-title">
                   <ChatTimelineIcon class="action-title-icon" name="lightbulb" :active="thinkingActive" />
                   <span class="action-name">{{ t('agent.think') }}</span>
+                  <span v-if="thinkingElapsedLabel" class="action-elapsed">{{ thinkingElapsedLabel }}</span>
                 </div>
               </div>
               <div v-if="thinkingContent && thinkingExpanded" class="thinking-detail-content">
@@ -207,6 +211,7 @@
                   <div class="action-title">
                     <ChatTimelineIcon class="action-title-icon" :name="step.iconName" :active="step.pending && !hasAnswer && !session?.is_completed" />
                     <span class="action-name" :class="{ 'is-running': step.pending }">{{ step.title }}</span>
+                    <span v-if="stepElapsedLabel(step)" class="action-elapsed">{{ stepElapsedLabel(step) }}</span>
                   </div>
                 </div>
                 <GraphIntentProgress
@@ -235,6 +240,7 @@
                   <div class="action-title">
                     <ChatTimelineIcon class="action-title-icon" name="lightbulb" :active="thinkingActive" />
                     <span class="action-name">{{ t('agent.think') }}</span>
+                    <span v-if="thinkingElapsedLabel" class="action-elapsed">{{ thinkingElapsedLabel }}</span>
                   </div>
                 </div>
                 <div v-if="thinkingContent && thinkingExpanded" class="thinking-detail-content">
@@ -423,6 +429,7 @@ const steps = computed(() => {
         id: String(event.tool_call_id || `${toolName}-${event.timestamp || 0}`),
         toolName,
         pending,
+        startedAt: Number((event as Record<string, unknown>).timestamp || 0),
         // The intent pipeline renders as a component, not as a v-html summary:
         // it has four staged rows with their own inputs and outputs.
         isGraphIntent: isGraphIntentTool && !pending,
@@ -525,6 +532,77 @@ const isThinkingStreaming = computed(
     !hasAnswer.value &&
     !props.session?.is_completed,
 )
+
+const now = ref(Date.now())
+const mountedAt = Date.now()
+const preWaitStartedAt = ref(Date.now())
+const waitStartedAt = ref(Date.now())
+const thinkingStartedAt = ref(Date.now())
+
+const formatElapsed = (ms: number): string => {
+  if (!Number.isFinite(ms) || ms < 0) return '0s'
+  const seconds = Math.floor(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}m ${seconds % 60}s`
+}
+
+const elapsedLabel = (ms: number): string => {
+  if (!Number.isFinite(ms) || ms < 1000) return ''
+  return t('agentStream.toolStatus.elapsed', { duration: formatElapsed(ms) })
+}
+
+const stepElapsedLabel = (step: { pending?: boolean; startedAt?: number }): string => {
+  if (!step.pending) return ''
+  return elapsedLabel(Math.max(0, now.value - (step.startedAt || mountedAt)))
+}
+
+const preWaitElapsedLabel = computed(() =>
+  showPrePipelineWait.value ? elapsedLabel(Math.max(0, now.value - preWaitStartedAt.value)) : '',
+)
+
+const waitStepElapsedLabel = computed(() =>
+  showWaitStep.value ? elapsedLabel(Math.max(0, now.value - waitStartedAt.value)) : '',
+)
+
+const thinkingElapsedLabel = computed(() =>
+  thinkingActive.value ? elapsedLabel(Math.max(0, now.value - thinkingStartedAt.value)) : '',
+)
+
+const hasLiveTimer = computed(() => {
+  if (hasAnswer.value || props.session?.is_completed) return false
+  return (
+    showPrePipelineWait.value ||
+    showWaitStep.value ||
+    thinkingActive.value ||
+    steps.value.some((step) => step.pending)
+  )
+})
+
+let liveTicker: ReturnType<typeof setInterval> | null = null
+watch(hasLiveTimer, (active) => {
+  if (active) {
+    now.value = Date.now()
+    if (!liveTicker) {
+      liveTicker = setInterval(() => {
+        now.value = Date.now()
+      }, 1000)
+    }
+  } else if (liveTicker) {
+    clearInterval(liveTicker)
+    liveTicker = null
+  }
+}, { immediate: true })
+
+watch(showPrePipelineWait, (active) => {
+  if (active) preWaitStartedAt.value = Date.now()
+})
+watch(showWaitStep, (active) => {
+  if (active) waitStartedAt.value = Date.now()
+})
+watch(showThinkingStep, (active) => {
+  if (active) thinkingStartedAt.value = Date.now()
+})
 
 // Memory alone is enough to render: a plain-chat answer that used memory still
 // needs somewhere to say so.
@@ -631,6 +709,10 @@ watch(thinkingExpanded, (expanded) => {
 })
 
 onBeforeUnmount(() => {
+  if (liveTicker) {
+    clearInterval(liveTicker)
+    liveTicker = null
+  }
   waitController.dispose()
 })
 </script>
@@ -929,6 +1011,15 @@ onBeforeUnmount(() => {
   .action-pending .action-name {
     color: var(--agent-step-color);
   }
+}
+
+.action-elapsed {
+  flex-shrink: 0;
+  margin-left: 4px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 640px) {

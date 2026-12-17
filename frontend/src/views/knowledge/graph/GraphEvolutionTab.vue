@@ -205,7 +205,7 @@
       <!-- 题库派生 -->
       <div class="graph-evolution__dataset">
         <div class="graph-evolution__dataset-bar">
-          <t-button theme="default" size="small" :loading="deriving" :disabled="deriving || isLive" @click="onDerive">
+          <t-button theme="default" size="small" :loading="deriving" :disabled="!canEdit || deriving || isLive" @click="onDerive">
             <template #icon><t-icon name="view-list" /></template>
             {{ t('knowledgeEditor.graphEvolution.deriveDataset') }}
           </t-button>
@@ -963,7 +963,7 @@ const loadCapabilities = async () => {
 };
 
 const onDerive = async () => {
-  if (!kbId.value || deriving.value) return;
+  if (!kbId.value || deriving.value || !canEdit.value) return;
   deriving.value = true;
   error.value = '';
   try {
@@ -1107,23 +1107,34 @@ const onExport = async () => {
 /* ---------------------------------------------------------------- polling */
 let timer: ReturnType<typeof setInterval> | null = null;
 
+let pollInFlightTask = '';
 const pollOnce = async (withEvidence = false) => {
   const taskId = selectedTaskId.value || run.value?.task_id;
   if (!kbId.value || !taskId) return;
+  if (pollInFlightTask === taskId) return;
+  pollInFlightTask = taskId;
   try {
     const needEvidence = withEvidence || !!run.value?.evidence;
     const state = await pollEvolveRun(kbId.value, taskId, needEvidence);
+    // 轮询期间切换了历史任务：丢弃过期响应，不覆盖当前任务、不停止其轮询
+    if ((selectedTaskId.value || run.value?.task_id) !== taskId) return;
     run.value = state;
     error.value = '';
     // 终态时补取一次证据包（摘要与导出都要它）
     if (state.stage === 'terminal' && !state.evidence) {
-      run.value = await pollEvolveRun(kbId.value, taskId, true);
+      const full = await pollEvolveRun(kbId.value, taskId, true);
+      if ((selectedTaskId.value || run.value?.task_id) !== taskId) return;
+      run.value = full;
     }
     if (state.stage === 'terminal') stopPolling();
   } catch (e) {
-    // 404 = 记录已过期或应用重启（memory_only），如实报告不重试
+    // 404 = 记录已过期或应用重启（memory_only），如实报告不重试；
+    // 其他瞬态错误（超时/网络抖动）保留轮询，后端 goroutine 仍在跑，下一拍自动恢复
+    if ((selectedTaskId.value || run.value?.task_id) !== taskId) return;
     error.value = (e as { message?: string })?.message || t('knowledgeEditor.graphEvolution.pollFailed');
-    stopPolling();
+    if ((e as { status?: number })?.status === 404) stopPolling();
+  } finally {
+    if (pollInFlightTask === taskId) pollInFlightTask = '';
   }
 };
 
@@ -1143,8 +1154,9 @@ const loadRuns = async () => {
   try {
     const res = await listEvolveRuns(kbId.value);
     runs.value = res.runs ?? [];
-  } catch {
+  } catch (e) {
     runs.value = [];
+    error.value = (e as { message?: string })?.message || t('knowledgeEditor.graphEvolution.pollFailed');
   }
 };
 

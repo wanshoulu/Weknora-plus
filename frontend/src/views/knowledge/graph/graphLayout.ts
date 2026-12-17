@@ -10,6 +10,9 @@ const H_GAP = 32; // 兄弟节点水平间距
 const V_GAP = 48; // 层级垂直间距
 const MAX_PER_ROW = 8; // 高扇出分行：单行最多子节点数（避免一条水平长龙）
 const EXTRAS_PER_ROW = 10; // 底部支撑节点网格：单行最多节点数
+const RING_GAP = 190; // 径向环距（≥ 节点高 + 边穿过余量）
+const COL_GAP = 140; // 分栏横向间距（留出跨栏边的穿过空间）
+const CELL_V_GAP = 24; // 分栏内纵向间距
 
 /**
  * 径向布局（G6 radial 同款思路）：核心枢纽居中，其余按 BFS 深度成环——

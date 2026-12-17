@@ -1,7 +1,24 @@
 import i18n from '@/i18n';
-import hljs from 'highlight.js';
-import { openMermaidFullscreen } from '@/utils/mermaidViewer';
 import { copyToClipboard } from '@/utils/clipboard';
+
+type HljsApi = typeof import('highlight.js').default;
+
+let hljsPromise: Promise<HljsApi | null> | null = null;
+
+function loadHljs(): Promise<HljsApi | null> {
+  if (!hljsPromise) {
+    hljsPromise = import('highlight.js')
+      .then((mod) => mod.default)
+      .catch(() => null);
+  }
+  return hljsPromise;
+}
+
+function openMermaidViewer(svgHtml: string): void {
+  void import('@/utils/mermaidViewer')
+    .then(({ openMermaidFullscreen }) => openMermaidFullscreen(svgHtml))
+    .catch(() => {});
+}
 
 const ENHANCE_FLAG = 'data-markdown-enhancements';
 const boundMarkdownRoots = new WeakSet<HTMLElement>();
@@ -16,7 +33,7 @@ function getMermaidDiagramSvg(block: Element | null | undefined): SVGElement | n
 
 function openMermaidFromBlock(block: Element | null | undefined): void {
   const svg = getMermaidDiagramSvg(block);
-  if (svg) openMermaidFullscreen(svg.outerHTML);
+  if (svg) openMermaidViewer(svg.outerHTML);
 }
 
 export function syncMermaidExpandButtons(root: HTMLElement | null | undefined): void {
@@ -149,10 +166,19 @@ async function handleCodeCopy(btn: HTMLButtonElement): Promise<void> {
   }
 }
 
-export function highlightCodeBlocksInContainer(root: HTMLElement | null | undefined): void {
+export async function highlightCodeBlocksInContainer(root: HTMLElement | null | undefined): Promise<void> {
   if (!root) return;
 
-  root.querySelectorAll<HTMLElement>('.chat-code-block__pre code').forEach((codeEl) => {
+  const codeEls = [...root.querySelectorAll<HTMLElement>('.chat-code-block__pre code')].filter(
+    (codeEl) => !codeEl.querySelector('span[class^="hljs-"], span.hljs'),
+  );
+  if (!codeEls.length) return;
+
+  const hljs = await loadHljs();
+  if (!hljs) return;
+
+  codeEls.forEach((codeEl) => {
+    if (!codeEl.isConnected) return;
     if (codeEl.querySelector('span[class^="hljs-"], span.hljs')) return;
     const language = [...codeEl.classList]
       .find((cls) => cls.startsWith('language-'))
@@ -166,13 +192,17 @@ export function highlightCodeBlocksInContainer(root: HTMLElement | null | undefi
         // fall through
       }
     }
-    hljs.highlightElement(codeEl);
+    try {
+      hljs.highlightElement(codeEl);
+    } catch {
+      // Unknown/unregistered language in the light build: leave plain code.
+    }
   });
 }
 
 export function refreshMarkdownEnhancements(root: HTMLElement | null | undefined): void {
   if (!root) return;
-  highlightCodeBlocksInContainer(root);
+  void highlightCodeBlocksInContainer(root);
   syncMermaidExpandButtons(root);
 }
 
@@ -211,7 +241,7 @@ export function attachMarkdownEnhancementListeners(
       if (svg) {
         event.preventDefault();
         event.stopPropagation();
-        openMermaidFullscreen(svg.outerHTML);
+        openMermaidViewer(svg.outerHTML);
       }
     }
   };

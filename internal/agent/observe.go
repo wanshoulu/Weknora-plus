@@ -638,6 +638,15 @@ func buildRuntimeContextBlock(
 		sb.WriteString(indentLines(formatKnowledgeBaseList(kbs), "    "))
 		sb.WriteString("\n  </bound_knowledge_bases>\n")
 	}
+	if hasSpecializedRetrievalKB(kbs) {
+		sb.WriteString("  <retrieval_policy>\n" +
+			"    Graph/wiki retrieval is part of the knowledge bases' capabilities. " +
+			"Graph retrieval is automatically executed before your first round when a graph-enabled or intent-family graph KB is in scope; " +
+			"use its evidence for entity, relationship and multi-hop questions and call the graph tools seen in the tool list for follow-up probes. " +
+			"When a wiki-capable KB is in scope, wiki search is automatically executed; read matching pages with wiki_read_page and cite them. " +
+			"Document chunk results support the answer but do not replace graph/wiki evidence.\n" +
+			"  </retrieval_policy>\n")
+	}
 
 	if len(docs) > 0 {
 		sb.WriteString("  <pinned_documents scope=\"authoritative_for_this_turn\">\n")
@@ -668,6 +677,23 @@ func buildRuntimeContextBlock(
 
 	sb.WriteString("</runtime_context>")
 	return sb.String()
+}
+
+// hasSpecializedRetrievalKB reports whether any bound KB exposes graph, intent
+// graph or wiki retrieval, which smart reasoning retrieves before its first
+// model round.
+func hasSpecializedRetrievalKB(kbs []*KnowledgeBaseInfo) bool {
+	for _, kb := range kbs {
+		if kb == nil {
+			continue
+		}
+		for _, cap := range kb.Capabilities {
+			if cap == "graph" || cap == "graph_intent" || cap == "wiki" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // writeQuestionOrigin tells the model which source a picked suggested

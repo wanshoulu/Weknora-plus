@@ -176,13 +176,13 @@
  *     the header chevron). TDesign still emits update:visible=false after
  *     @close, so we swallow that one emit; the header X still closes all.
  */
-import { computed, onMounted, onUnmounted, ref, watch, reactive } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { downloadArtifact, listMessageArtifacts, type ArtifactMeta } from '@/api/chat'
 import { getFileIcon } from '@/utils/files'
 import { resolveFilePreviewExt } from '@/utils/filePreview'
-import DocumentPreview from '@/components/document-preview.vue'
+const DocumentPreview = defineAsyncComponent(() => import('@/components/document-preview.vue'))
 
 const LIST_WIDTH = 440
 const PREVIEW_WIDTH_KEY = 'weknora-chat-artifact-preview-width'

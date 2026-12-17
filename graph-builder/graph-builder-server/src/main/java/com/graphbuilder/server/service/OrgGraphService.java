@@ -430,8 +430,10 @@ public class OrgGraphService {
 
     public ObjectNode restoreDraft(String assetId, String file) {
         AssetDefinition asset = registry.resolve(assetId);
-        ObjectNode document = assetStore.loadDraftHistoryFile(asset, file);
         return assetStore.withLock(asset.assetId(), () -> {
+            // 归档/保存与历史快照读取放在同一把资产锁内：避免读取后被并发覆盖或裁剪，
+            // 也保证「先归档当前草稿再恢复」期间没有其他写者插入。
+            ObjectNode document = assetStore.loadDraftHistoryFile(asset, file);
             ObjectNode current = assetStore.loadDraft(asset);
             String archived = current == null ? null : assetStore.archiveDraft(asset, current);
             // 恢复动作本身不再重复归档（上面已归档当前草稿）

@@ -504,12 +504,10 @@ export const useSettingsStore = defineStore("settings", {
       }
       // 自定义智能体需要根据其配置来决定
       
-      // 切换智能体时重置知识库和文件选择状态
-      // 因为不同智能体关联的知识库不同，需要清空用户之前的选择
-      this.settings.selectedKnowledgeBases = [];
-      this.settings.selectedFiles = [];
-      this.settings.selectedFileKbMap = {};
-      this.settings.selectedTags = [];
+      // 切换智能体时保留用户已选的知识库、文件与标签范围：
+      // 新对话里用户手动选择的范围是显式约束，后端 resolveKnowledgeBases
+      // 让显式选择优先于智能体自身配置。这里不再清空，避免用户切个智能体
+      // 就丢掉刚选好的知识库。仅 MCP/技能按智能体重置。
       this.settings.selectedMCPServices = [];
       this.settings.selectedSkills = [];
       localStorage.setItem("WeKnora_settings", JSON.stringify(this.settings));

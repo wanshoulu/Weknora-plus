@@ -68,6 +68,22 @@ export function getCurrentLanguage(): string {
   return i18n.global.locale?.value || localStorage.getItem('locale') || 'zh-CN'
 }
 
+/**
+ * Build the same auth/tenant/language headers the axios instance injects, for
+ * callers that cannot use axios (SSE streams, binary downloads via fetch).
+ */
+export function getAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Accept-Language': getCurrentLanguage(),
+    ...extra,
+  };
+  const token = localStorage.getItem('weknora_token');
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const selectedTenantId = localStorage.getItem('weknora_selected_tenant_id');
+  if (selectedTenantId) headers['X-Tenant-ID'] = selectedTenantId;
+  return headers;
+}
+
 
 instance.interceptors.request.use(
   (config) => {

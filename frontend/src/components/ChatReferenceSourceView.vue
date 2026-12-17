@@ -63,10 +63,10 @@
 <script setup lang="ts">
 import { sourceImageDigest } from '@/utils/sourceImage'
 import { buildProtectedFileRequest, resolveProtectedFileAccess } from '@/utils/protectedFileAccess'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import DocumentPreview from '@/components/document-preview.vue'
+const DocumentPreview = defineAsyncComponent(() => import('@/components/document-preview.vue'))
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 import { getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
 import { useChatResourcesStore } from '@/stores/chatResources'

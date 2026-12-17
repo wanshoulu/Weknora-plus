@@ -89,6 +89,11 @@ const onGraphMutated = () => {
   graphVersionsRef.value?.refresh();
   graphExplorerRef.value?.reload();
 };
+// 画布自己保存/恢复草稿：GraphExplorer 已在本地刷新画布与版本头，
+// 父组件只需刷新版本列表，不能再 reload 画布（会重置编辑态并丢掉用户视野/选择）。
+const onGraphDraftSaved = () => {
+  graphVersionsRef.value?.refresh();
+};
 import ImageGallery from './gallery/ImageGallery.vue';
 import { getWikiStats } from '@/api/wiki';
 import {
@@ -1296,6 +1301,19 @@ watch(activeKbTab, (tab) => {
   }
   router.replace({ query })
 })
+
+// 切换知识库后，旧页签可能在新库不存在（如 schema 库的 quality → native 图谱库），
+// 回落到文档页签，避免内容区空白、标题高亮却指向文档。
+watch(
+  () => [kbId.value, kbInfo.value?.id, kbViewTabs.value.map(tab => tab.key).join('|')] as const,
+  () => {
+    if (!kbInfo.value || kbInfo.value.id !== kbId.value) return
+    if (!kbViewTabs.value.some(tab => tab.key === activeKbTab.value)) {
+      activeKbTab.value = 'documents'
+    }
+  },
+  { immediate: true },
+)
 
 watch(() => kbId.value, (newKbId, oldKbId) => {
   if (!newKbId) {
@@ -2655,7 +2673,8 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           ref="graphExplorerRef"
           :knowledge-base-id="kbId"
           :native="isNativeGraphKB"
-          @graph-saved="onGraphMutated"
+          :can-edit="canEdit"
+          @graph-saved="onGraphDraftSaved"
           @view-quality="onViewQuality"
         />
         <GraphVersionsTab
@@ -2663,6 +2682,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           :key="kbId"
           ref="graphVersionsRef"
           :knowledge-base-id="kbId"
+          :can-edit="canEdit"
           @rolled-back="onGraphMutated"
         />
         <GraphQualityTab

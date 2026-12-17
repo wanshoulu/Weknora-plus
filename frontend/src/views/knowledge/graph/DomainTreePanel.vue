@@ -43,7 +43,7 @@
           </div>
       </template>
       <!-- 其他未纳入骨架的节点（搜索命中等）按类型扶底分组 -->
-      <template v-if="!domainGroups.length && orphansByType.length">
+      <template v-if="orphansByType.length">
         <div v-for="g in orphansByType" :key="g.type" class="domain-tree__group">
           <p class="domain-tree__group-title">{{ g.label }}</p>
           <div
@@ -90,12 +90,11 @@ const toggle = (id: string) => {
 };
 const expandAll = () => { collapsedSet.value = new Set(); };
 const collapseAll = () => {
-  // 收起所有“有子的”行（保留根与一级展开）
+  // 保留根与一级展开：收起重级以下分支（depth >= 1 且有子）
   const next = new Set<string>();
   for (const [id, kids] of props.childrenOf) {
-    if (kids.length && !depthOf(id) || (kids.length && depthOf(id) > 0)) next.add(id);
+    if (kids.length && depthOf(id) >= 1) next.add(id);
   }
-  // 简化：收起除根以外所有分支
   collapsedSet.value = next;
 };
 const depthOf = (id: string): number => {
@@ -163,9 +162,8 @@ const domainGroups = computed<Array<{ domain: string; label: string; rows: TreeR
   return [{ domain: 'main', label: '', rows }];
 });
 
-/** 未纳入树骨架的节点按类型扶底 */
+/** 未纳入树骨架的节点按类型扶底（即使树存在，游离节点也要露出） */
 const orphansByType = computed(() => {
-  if (domainGroups.value.length) return [];
   const inTree = new Set<string>();
   for (const g of domainGroups.value) g.rows.forEach(r => inTree.add(r.id));
   const groups = new Map<string, { id: string; name: string; type: string }[]>();

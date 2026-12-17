@@ -150,7 +150,17 @@ func (p *PluginGraphIntentDirect) OnEvent(ctx context.Context,
 		return next()
 	}
 
-	answer := p.renderVerdict(ctx, chatManage)
+	answer, handled := p.renderVerdict(ctx, chatManage)
+	if !handled {
+		// Nothing in scope could be trialled by the intent engine, but there
+		// are (or may be) retrieval-capable KBs in the session. Hand the turn
+		// back to the ordinary pipeline instead of refusing: clear the direct
+		// flag first so the fallback handlers do not skip the normal answer.
+		chatManage.IntentDirectMode = false
+		logger.Infof(ctx, "[GraphIntentDirect] no trialled verdict for session %s; falling back to standard retrieval",
+			chatManage.SessionID)
+		return next()
+	}
 	p.emitAnswer(ctx, chatManage, answer)
 	// Short-circuit: the verdict is the answer. ErrSearchNothing routes the
 	// pipeline loop into the fallback handler, which intent-direct mode
@@ -329,13 +339,13 @@ func trialStatusText(status string) string {
 // graph KB in scope and relays the engine verdict.
 func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 	chatManage *types.ChatManage,
-) string {
+) (string, bool) {
 	query := strings.TrimSpace(chatManage.Query)
 	if rewritten := strings.TrimSpace(chatManage.RewriteQuery); rewritten != "" {
 		query = rewritten
 	}
 	if query == "" {
-		return "未能完成意图识别：本轮没有可用的问题文本。"
+		return "未能完成意图识别：本轮没有可用的问题文本。", true
 	}
 
 	// Clarification confirmation (stock choiceId branch): the chosen
@@ -346,7 +356,7 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 			var b strings.Builder
 			fmt.Fprintf(&b, "识别结果：**%s**（置信度 %d 分，命中）。您已确认该意图。\n判定依据：用户在澄清中确认了该意图。",
 				choice.Name, choice.Score)
-			return b.String()
+			return b.String(), true
 		}
 		// A real question clears the pending clarification.
 		clearClarifyCandidates(chatManage.SessionID)
@@ -355,12 +365,16 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 	var b strings.Builder
 	verdicts := 0
 	skippedNonIntent := 0
+	fallbackTargets := 0
 	for _, target := range chatManage.SearchTargets {
 		if target == nil || target.KnowledgeBaseID == "" {
 			continue
 		}
 		kb, err := p.inner.knowledgeBaseRepo.GetKnowledgeBaseByID(ctx, target.KnowledgeBaseID)
 		if err != nil || kb == nil || kb.Type != types.KnowledgeBaseTypeGraph {
+			// Non-graph KBs (documents, FAQ, wiki) are answered by the normal
+			// retrieval pipeline; they are a valid fallback, not an error.
+			fallbackTargets++
 			continue
 		}
 		// Family gate (same predicate the non-direct path uses): intent- and
@@ -372,12 +386,14 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 		strategy := kb.EffectiveGraphIntentStrategy()
 		if strategy == types.GraphIntentStrategyOff {
 			skippedNonIntent++
+			fallbackTargets++
 			logger.Debugf(ctx, "[GraphIntentDirect] kb=%s strategy=off, skipped", kb.ID)
 			continue
 		}
 		family := kb.GraphTemplateFamily()
 		if family != types.GraphTemplateFamilyIntent && family != types.GraphTemplateFamilyEntity {
 			skippedNonIntent++
+			fallbackTargets++
 			logger.Debugf(ctx, "[GraphIntentDirect] kb=%s family=%s strategy=%s, skipped",
 				kb.ID, family, strategy)
 			continue
@@ -393,17 +409,18 @@ func (p *PluginGraphIntentDirect) renderVerdict(ctx context.Context,
 		verdicts++
 	}
 	if verdicts == 0 {
-		// Distinguish "nothing eligible was selected" from "eligible KBs
-		// failed": the former is a configuration problem the user can fix
-		// (pick an intent-family graph KB), the latter is an outage the
-		// engine already logged. Conflating them sent users hunting for a
-		// broken engine when the real issue was an HR entity graph in scope.
-		if skippedNonIntent > 0 {
-			return fmt.Sprintf("未能完成意图识别：当前会话选中的 %d 个图谱库均非意图族图谱（实体族/通用族图谱由图检索回答，不适用意图引擎）。请为智能体选择基于意图模板构建的图谱库。", skippedNonIntent)
+		// Only refuse when every target was an eligible graph KB and the
+		// engine itself produced nothing (e.g. intent engine unavailable).
+		// When document/FAQ/wiki or non-intent graph KBs are in scope, let
+		// the standard pipeline answer with them instead of a hard refusal.
+		if fallbackTargets > 0 || len(chatManage.SearchTargets) == 0 {
+			logger.Infof(ctx, "[GraphIntentDirect] 0 verdicts for session %s (skipped=%d fallbackTargets=%d); falling back to standard retrieval",
+				chatManage.SessionID, skippedNonIntent, fallbackTargets)
+			return "", false
 		}
-		return "未能完成意图识别：当前会话没有可用的意图图谱知识库（需要 schema 模式的图谱库且意图策略未关闭），或意图引擎暂不可用。"
+		return "未能完成意图识别：当前会话选中的图谱库均未能完成意图试算，或意图引擎暂不可用。", true
 	}
-	return b.String()
+	return b.String(), true
 }
 
 // trialKB runs one KB trial and relays the engine verdict verbatim: the

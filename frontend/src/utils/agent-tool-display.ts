@@ -184,6 +184,85 @@ export function getKnowledgeSearchSummaryHtml(
   return t('agentStream.search.foundResults', { count: `<strong>${count}</strong>` })
 }
 
+export function getGraphQuerySummaryHtml(
+  t: ComposerTranslation,
+  toolData: Record<string, unknown> | null | undefined,
+): string {
+  if (!toolData) return ''
+
+  const results = toolData.results
+  const chunkCount = (Array.isArray(results) ? results.length : 0) || Number(toolData.count) || 0
+  const relations = toolData.relations
+  let relationCount = Array.isArray(relations) ? relations.length : 0
+  if (!relationCount) {
+    relationCount = Number(
+      toolData.relation_count ?? toolData.relations_count ?? toolData.total_relations ?? 0,
+    ) || 0
+  }
+
+  if (chunkCount === 0 && relationCount === 0) {
+    return t('agentStream.search.noResults')
+  }
+  if (chunkCount > 0 && relationCount > 0) {
+    return t('agentStream.toolStatus.graphQuerySummary', {
+      chunks: `<strong>${chunkCount}</strong>`,
+      relations: `<strong>${relationCount}</strong>`,
+    })
+  }
+  if (relationCount > 0) {
+    return t('agentStream.toolStatus.graphQuerySummaryRelations', {
+      relations: `<strong>${relationCount}</strong>`,
+    })
+  }
+  return t('agentStream.toolStatus.graphQuerySummaryChunks', {
+    chunks: `<strong>${chunkCount}</strong>`,
+  })
+}
+
+export function getWikiSearchSummaryHtml(
+  t: ComposerTranslation,
+  event: { tool_data?: Record<string, unknown> | null; output?: unknown },
+): string {
+  const data = event.tool_data ?? {}
+  const found = data.found_kbs
+  let count = 0
+  // The backend's <search_results count="N"> carries the total hit count.
+  // `found_kbs` is a slug -> kbIDs map used for page resolution, so its key
+  // count can differ from the number of hits; only use it as a fallback.
+  if (typeof event.output === 'string') {
+    const match = event.output.match(/<search_results[^>]*\bcount="(\d+)"/)
+    if (match) count = Number(match[1]) || 0
+  }
+  if (!count) {
+    if (Array.isArray(found)) {
+      count = found.length
+    } else if (found && typeof found === 'object') {
+      count = Object.keys(found as Record<string, unknown>).length
+    }
+  }
+  if (count <= 0) {
+    return t('agentStream.search.noResults')
+  }
+  return t('agentStream.search.foundWikiResults', { count: `<strong>${count}</strong>` })
+}
+
+export function getGraphIntentHitsSummaryHtml(
+  t: ComposerTranslation,
+  toolData: Record<string, unknown> | null | undefined,
+): string {
+  if (!toolData) return ''
+  const hits = Array.isArray(toolData.hits) ? toolData.hits : []
+  const matched = hits.filter((hit) => {
+    if (!hit || typeof hit !== 'object') return false
+    const status = String((hit as Record<string, unknown>).status || '')
+    return status === 'matched' || status === 'clarify'
+  }).length
+  if (matched <= 0) {
+    return t('agentStream.toolStatus.graphIntentNoMatch')
+  }
+  return t('agentStream.toolStatus.graphIntentMatched', { count: `<strong>${matched}</strong>` })
+}
+
 type RagPipelineEvent = {
   tool_name?: string
   pending?: boolean

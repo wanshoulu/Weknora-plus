@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin, NotifyPlugin } from 'tdesign-vue-next'
 import ProtectedResourcePreview from '@/components/ProtectedResourcePreview.vue'
-import ManualKnowledgeEditor from '@/components/manual-knowledge-editor.vue'
 import UploadConfirmHost from '@/components/UploadConfirmHost.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
+import { useUIStore } from '@/stores/ui'
 import { getCurrentUser, userInfoFromApi } from '@/api/auth'
 import { consumePendingTenantSwitchToast } from '@/utils/tenantSwitch'
 import { useRoleLabel } from '@/composables/useRoleLabel'
@@ -27,6 +27,15 @@ const { formatRole, roleIcon } = useRoleLabel()
 const router = useRouter()
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
+const uiStore = useUIStore()
+
+// The manual editor pulls in marked/DOMPurify/etc.; load it on first open
+// instead of shipping those deps in the initial application graph.
+const ManualKnowledgeEditor = defineAsyncComponent(() => import('@/components/manual-knowledge-editor.vue'))
+const manualEditorMounted = ref(uiStore.manualEditorVisible)
+watch(() => uiStore.manualEditorVisible, (isVisible) => {
+  if (isVisible) manualEditorMounted.value = true
+})
 
 const tdLocaleMap: Record<string, object> = {
   'en-US': enUSConfig,
@@ -279,7 +288,7 @@ onUnmounted(() => {
   <t-config-provider :globalConfig="tdGlobalConfig">
     <div id="app">
       <RouterView />
-      <ManualKnowledgeEditor />
+      <ManualKnowledgeEditor v-if="manualEditorMounted" />
       <ProtectedResourcePreview />
       <UploadConfirmHost />
     </div>

@@ -158,7 +158,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { deleteMessageArtifact, downloadArtifact } from '@/api/chat'
@@ -170,7 +170,7 @@ import {
 } from '@/utils/sessionArtifacts'
 import { useChatSandboxPanel, type ArtifactPanelFocusState } from '@/composables/useChatSandboxPanel'
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete'
-import DocumentPreview from '@/components/document-preview.vue'
+const DocumentPreview = defineAsyncComponent(() => import('@/components/document-preview.vue'))
 import ArtifactFileIcon from './ArtifactFileIcon.vue'
 
 const props = withDefaults(

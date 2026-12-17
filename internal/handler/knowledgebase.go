@@ -507,6 +507,15 @@ func (h *KnowledgeBaseHandler) CreateKnowledgeBase(c *gin.Context) {
 	// and complete a partial extract config before strict validation, or a
 	// KB created without extract_config would silently never build a graph.
 	req.EnsureNativeGraphExtractDefaults()
+	// Schema-mode graph KBs must name the template they build against. Without
+	// one, the orchestrator silently falls back to the default intent template
+	// (template.intent.v4), so an entity-style graph gets bound to the wrong
+	// family. Native-mode graphs use their own extraction and need no template.
+	if req.Type == types.KnowledgeBaseTypeGraph && req.GraphBuildMode != types.GraphBuildModeNative &&
+		strings.TrimSpace(req.GraphTemplateKey) == "" {
+		_ = c.Error(apperrors.NewBadRequestError("graph knowledge bases must select a graph template (graph_template_key)"))
+		return
+	}
 	if err := validateExtractConfig(req.ExtractConfig); err != nil {
 		logger.Error(ctx, "Invalid extract configuration", err)
 		c.Error(err)

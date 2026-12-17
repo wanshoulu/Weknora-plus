@@ -928,7 +928,7 @@ const handleClose = () => {
   })
 }
 
-watch(visible, async (val) => {
+  watch(visible, async (val) => {
   const version = ++loadVersion
   kbLoading.value = false
   contentLoading.value = false
@@ -943,7 +943,7 @@ watch(visible, async (val) => {
   } else {
     resetForm()
   }
-})
+  }, { immediate: true })
 
 onBeforeUnmount(() => {
   ++loadVersion

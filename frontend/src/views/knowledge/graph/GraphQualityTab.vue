@@ -400,14 +400,14 @@
               <div class="graph-quality__proposal-diff">
                 <div class="graph-quality__proposal-diff-col is-old">
                   <span class="graph-quality__proposal-diff-tag">{{ t('knowledgeEditor.graphQuality.proposalCurrent') }}</span>
-                  <span class="graph-quality__proposal-diff-text">{{ formatProposalValue(p.currentValue) }}</span>
+                  <span class="graph-quality__proposal-diff-text">{{ formatProposalValue(p.current) }}</span>
                 </div>
                 <div class="graph-quality__proposal-diff-col is-new">
                   <span class="graph-quality__proposal-diff-tag">{{ t('knowledgeEditor.graphQuality.proposalProposed') }}</span>
-                  <span class="graph-quality__proposal-diff-text">{{ formatProposalValue(p.value) }}</span>
+                  <span class="graph-quality__proposal-diff-text">{{ formatProposalValue(p.proposed) }}</span>
                 </div>
               </div>
-              <p v-if="p.reason || p.note" class="graph-quality__proposal-reason">{{ p.reason || p.note }}</p>
+              <p v-if="p.note" class="graph-quality__proposal-reason">{{ p.note }}</p>
               <div v-if="proposalDecision(p) === null" class="graph-quality__proposal-actions">
                 <t-button size="small" theme="primary" variant="outline" @click="decide(p, 'accept')">{{ t('knowledgeEditor.graphQuality.proposalAccept') }}</t-button>
                 <t-button size="small" theme="danger" variant="outline" @click="decide(p, 'reject')">{{ t('knowledgeEditor.graphQuality.proposalReject') }}</t-button>
@@ -539,7 +539,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
-import { post, get, refreshAccessTokenShared } from '@/utils/request';
+import { post, get, getAuthHeaders, refreshAccessTokenShared } from '@/utils/request';
 import {
   fillGaps,
   resolveEntities,
@@ -875,8 +875,8 @@ const applyImportSource = async () => {
       throw new Error(t('knowledgeEditor.graphQuality.importSourceNoGraph'));
     }
     await saveGraphDraft(kbId.value, {
-      nodes: doc.nodes as Array<Record<string, unknown>>,
-      edges: doc.edges as Array<Record<string, unknown>>,
+      nodes: doc.nodes as unknown as Array<Record<string, unknown>>,
+      edges: doc.edges as unknown as Array<Record<string, unknown>>,
     }, { sourceModel: importSourceModel.value });
     importSourceVisible.value = false;
     MessagePlugin.success(t('knowledgeEditor.graphQuality.importSourceDone'));
@@ -1055,10 +1055,10 @@ onMounted(() => {
   restoreAuditHistory();
 });
 /** 域子图：域节点 + 从域沿 has_child 可达的全部后代 + 相关边 */
-const buildScopeDocument = () => {
+const buildScopeDocument = (): Record<string, unknown> | null => {
   const g = domainGraph.value;
   const scope = auditScope.value;
-  if (!g || !scope) return undefined; // 全图: 不带 document, 上游用草稿
+  if (!scope || !g) return null; // 全图: 不带 document, 上游用草稿；域图缺失返回 null 由调用方拦截
   const children = new Map<string, string[]>();
   for (const e of g.edges) {
     if (e.type === 'has_child') children.set(e.source, [...(children.get(e.source) || []), e.target]);
@@ -1074,8 +1074,19 @@ const buildScopeDocument = () => {
   const nodes = g.nodes.filter(n => keep.has(n.id));
   const edges = g.edges.filter(e => keep.has(e.source) && keep.has(e.target));
   return {
-    nodes: nodes.map(n => ({ id: n.id, type: n.type, name: n.name, description: n.description || '', props: n.props || {} })),
-    edges: edges.map(e => ({ id: e.id, type: e.type, source: e.source, target: e.target, props: e.props || {} })),
+    nodes: nodes.map(n => {
+      // Java 侧 GraphNode/GraphAudit 读 properties（title/name/description），
+      // 画布是 {name, description, props}；把当前画布字段回写进 properties，
+      // 否则画布编辑后的名称/描述对审核不可见。
+      const properties: Record<string, unknown> = { ...(n.props || {}) };
+      if (n.name) {
+        properties.title = n.name;
+        properties.name = n.name;
+      }
+      if (n.description) properties.description = n.description;
+      return { id: n.id, type: n.type, properties };
+    }),
+    edges: edges.map(e => ({ id: e.id, type: e.type, source: e.source, target: e.target, properties: e.props || {} })),
   };
 };
 
@@ -1084,18 +1095,10 @@ const buildScopeDocument = () => {
  * Authorization / X-Tenant-ID / Accept-Language。之前用裸 fetch 全漏，线上必 401。
  * 401 时复用统一刷新通道重试一次，避免 token 过期后静默失败。
  */
-const sseHeaders = (): Record<string, string> => {
-  const h: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'text/event-stream',
-    'Accept-Language': (localStorage.getItem('locale') || 'zh-CN'),
-  };
-  const token = localStorage.getItem('weknora_token');
-  if (token) h.Authorization = `Bearer ${token}`;
-  const tenant = localStorage.getItem('weknora_selected_tenant_id');
-  if (tenant) h['X-Tenant-ID'] = tenant;
-  return h;
-};
+const sseHeaders = (): Record<string, string> => getAuthHeaders({
+  'Content-Type': 'application/json',
+  Accept: 'text/event-stream',
+});
 
 const openAuditStream = async (body: Record<string, unknown>, signal: AbortSignal): Promise<Response> => {
   const url = `/api/v1/graph-builder/kbs/${kbId.value}/audit-stream`;
@@ -1120,75 +1123,94 @@ const openAuditStream = async (body: Record<string, unknown>, signal: AbortSigna
   return res;
 };
 
-/** 按帧类型消费 SSE；返回是否失败（error 帧或流异常） */
+/** 按帧类型消费 SSE；返回是否失败（error 帧、缺 done 帧或流异常） */
 const consumeAuditStream = async (res: Response): Promise<boolean> => {
   if (!res.body) return true;
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let failed = false;
+  let sawDone = false;
+  const handleFrame = (frame: string) => {
+    const dataLine = frame.split('\n').find(l => l.startsWith('data: '));
+    if (!dataLine) return;
+    let evt: Record<string, unknown>;
+    try { evt = JSON.parse(dataLine.slice(6)); } catch { return; /* 非 JSON 帧忽略 */ }
+    if (typeof evt.batch === 'number') deepAuditBatches.value = Math.max(deepAuditBatches.value, evt.batch);
+    switch (evt.type) {
+      case 'progress':
+        deepAuditStep.value = String(evt.step || evt.message || '');
+        break;
+      case 'findings': {
+        // 逐批追加；deterministic / semantic 分开标记来源，UI 才能分层展示
+        const batch = [
+          ...asFindingArray(evt.deterministic).map(f => mapAuditFinding(f, 'deterministic')),
+          ...asFindingArray(evt.semantic).map(f => mapAuditFinding(f, 'semantic')),
+        ];
+        deepAuditIssues.value = [...deepAuditIssues.value, ...batch];
+        break;
+      }
+      case 'merged':
+        // 累计视图：替换而非追加（与 findings 帧内容重合，追加会翻倍）
+        deepAuditIssues.value = [
+          ...asFindingArray(evt.deterministic).map(f => mapAuditFinding(f, 'deterministic')),
+          ...asFindingArray(evt.semantic).map(f => mapAuditFinding(f, 'semantic')),
+        ];
+        break;
+      case 'warning':
+        deepAuditWarnings.value = [...deepAuditWarnings.value, String(evt.message || '')];
+        break;
+      case 'done':
+        sawDone = true;
+        deepAuditSummary.value = (evt.summary && typeof evt.summary === 'object')
+          ? evt.summary as AuditSummary : null;
+        break;
+      case 'error': {
+        failed = true;
+        const err = evt.error && typeof evt.error === 'object'
+          ? (evt.error as { message?: string }).message
+          : (evt.error || evt.message);
+        MessagePlugin.error(String(err || t('knowledgeEditor.graphQuality.deepAuditFailed')));
+        break;
+      }
+      default:
+        // 兼容上游未来新增帧：带 findings 数组时按确定性帧处理，其余忽略
+        if (Array.isArray(evt.findings)) {
+          deepAuditIssues.value = [
+            ...deepAuditIssues.value,
+            ...asFindingArray(evt.findings).map(f => mapAuditFinding(f, 'deterministic')),
+          ];
+        }
+    }
+  };
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const frames = buffer.split('\n\n');
     buffer = frames.pop() || '';
-    for (const frame of frames) {
-      const dataLine = frame.split('\n').find(l => l.startsWith('data: '));
-      if (!dataLine) continue;
-      let evt: Record<string, unknown>;
-      try { evt = JSON.parse(dataLine.slice(6)); } catch { continue; /* 非 JSON 帧忽略 */ }
-      if (typeof evt.batch === 'number') deepAuditBatches.value = Math.max(deepAuditBatches.value, evt.batch);
-      switch (evt.type) {
-        case 'progress':
-          deepAuditStep.value = String(evt.step || evt.message || '');
-          break;
-        case 'findings': {
-          // 逐批追加；deterministic / semantic 分开标记来源，UI 才能分层展示
-          const batch = [
-            ...asFindingArray(evt.deterministic).map(f => mapAuditFinding(f, 'deterministic')),
-            ...asFindingArray(evt.semantic).map(f => mapAuditFinding(f, 'semantic')),
-          ];
-          deepAuditIssues.value = [...deepAuditIssues.value, ...batch];
-          break;
-        }
-        case 'merged':
-          // 累计视图：替换而非追加（与 findings 帧内容重合，追加会翻倍）
-          deepAuditIssues.value = [
-            ...asFindingArray(evt.deterministic).map(f => mapAuditFinding(f, 'deterministic')),
-            ...asFindingArray(evt.semantic).map(f => mapAuditFinding(f, 'semantic')),
-          ];
-          break;
-        case 'warning':
-          deepAuditWarnings.value = [...deepAuditWarnings.value, String(evt.message || '')];
-          break;
-        case 'done':
-          deepAuditSummary.value = (evt.summary && typeof evt.summary === 'object')
-            ? evt.summary as AuditSummary : null;
-          break;
-        case 'error': {
-          failed = true;
-          const err = evt.error && typeof evt.error === 'object'
-            ? (evt.error as { message?: string }).message : evt.error;
-          MessagePlugin.error(String(err || t('knowledgeEditor.graphQuality.deepAuditFailed')));
-          break;
-        }
-        default:
-          // 兼容上游未来新增帧：带 findings 数组时按确定性帧处理，其余忽略
-          if (Array.isArray(evt.findings)) {
-            deepAuditIssues.value = [
-              ...deepAuditIssues.value,
-              ...asFindingArray(evt.findings).map(f => mapAuditFinding(f, 'deterministic')),
-            ];
-          }
-      }
-    }
+    for (const frame of frames) handleFrame(frame);
   }
+  // 流收尾：补 flush 解码器与最后一帧（此前直接丢弃，done 帧常落在尾帧）
+  buffer += decoder.decode();
+  if (buffer.trim()) handleFrame(buffer);
+  // 未收到 done 帧即视为流不完整，不能算审核通过
+  if (!sawDone) failed = true;
   return failed;
 };
 
 const startDeepAudit = async () => {
   if (!kbId.value || deepAuditing.value || !canEdit.value) return;
+  // 选了域范围但域图尚未加载（首次加载失败/上一条流未返回）：先重拉，
+  // 拉不到就明确报错中止，绝不静默退回整图审核。
+  if (auditScope.value && !domainGraph.value) await loadDomains();
+  if (deepAuditing.value) return;
+  const scopeDoc = auditScope.value ? buildScopeDocument() : null;
+  if (auditScope.value && !scopeDoc) {
+    MessagePlugin.warning(t('knowledgeEditor.graphQuality.scopeGraphUnavailable'));
+    return;
+  }
+  const body = scopeDoc ? { document: scopeDoc } : {};
   deepAuditAbort?.abort();
   const controller = new AbortController();
   deepAuditAbort = controller;
@@ -1200,11 +1222,20 @@ const startDeepAudit = async () => {
   deepAuditBatches.value = 0;
   deepAuditWarnings.value = [];
   deepAuditSummary.value = null;
-  const body = auditScope.value ? { document: buildScopeDocument() } : {};
+  let aborted = false;
   try {
     const res = await openAuditStream(body, controller.signal);
     if (!res.ok || !res.body) {
-      throw new Error(`${t('knowledgeEditor.graphQuality.deepAuditFailed')} (HTTP ${res.status})`);
+      // 非 2xx 时 Go 返回 JSON 错误体；读出真实原因，别只给一个 HTTP 状态码
+      let detail = '';
+      try {
+        const j = await res.json();
+        detail = j?.message || j?.error?.message || j?.error || '';
+      } catch { /* 非 JSON 错误体忽略 */ }
+      throw new Error(
+        `${t('knowledgeEditor.graphQuality.deepAuditFailed')} (HTTP ${res.status})`
+        + (detail ? `: ${String(detail)}` : ''),
+      );
     }
     const frameFailed = await consumeAuditStream(res);
     deepAuditFailed.value = frameFailed;
@@ -1216,12 +1247,15 @@ const startDeepAudit = async () => {
     if ((e as { name?: string })?.name !== 'AbortError') {
       deepAuditFailed.value = true;
       MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.deepAuditFailed'));
+    } else {
+      // 主动中止（切走/卸载）不是一次审计，不写历史、不更新 lastAuditAt
+      aborted = true;
     }
   } finally {
     deepAuditing.value = false;
     deepAuditStep.value = '';
     deepAuditAbort = null;
-    if (!deepAuditFailed.value) {
+    if (!deepAuditFailed.value && !aborted) {
       lastAuditAt.value = nowLabel();
       saveAuditHistory();
     }
@@ -1390,24 +1424,34 @@ const startRepair = async () => {
     const poll = async (attempt: number) => {
       try {
         const task = await getEnhanceTask(kbId.value, repairTaskId.value);
-        repairStep.value = task.progress
-          ? t('knowledgeEditor.graphQuality.repairProposingStep', { step: String(task.progress.stage || task.progress.message || '') })
+        const progress = task.progress as { message?: string; phase?: string; stage?: string } | null | undefined;
+        repairStep.value = progress
+          ? t('knowledgeEditor.graphQuality.repairProposingStep', { step: String(progress.stage || progress.message || progress.phase || '') })
           : t('knowledgeEditor.graphQuality.repairProposing');
+        const errorText = (err: unknown): string => {
+          if (!err) return '';
+          if (typeof err === 'string') return err;
+          return (err as { message?: string })?.message || JSON.stringify(err);
+        };
         const status = String(task.status || '').toLowerCase();
-        const isDone = status === 'done' || status === 'completed' || status === 'success' || !!task.reviewId;
+        const result = task.result || null;
+        const isDone = status === 'done' || status === 'completed' || status === 'success' || !!result;
         if (isDone) {
-          if (task.error) throw new Error(String(task.error));
-          repairReviewId.value = task.reviewId || '';
-          const items = task.proposals || [];
+          const err = errorText(task.error);
+          if (err) throw new Error(err);
+          repairReviewId.value = result?.reviewId || '';
+          const items: ReviewItem[] = result?.proposals || [];
           repairItems.value = items;
           // 默认全部 accept，用户可逐条改；auto=false 的项默认 skip（需人工填值）
           const dec: RepairDecisions = {};
-          items.forEach(i => { dec[i.proposalId] = { action: i.auto === false ? 'skip' : 'accept' }; });
+          items.forEach((i: ReviewItem) => { dec[i.proposalId || ''] = { action: i.auto === false ? 'skip' : 'accept' }; });
           repairDecisions.value = dec;
           repairProposing.value = false;
           return;
         }
-        if (status === 'failed' || status === 'error') throw new Error(String(task.error || 'proposal task failed'));
+        if (status === 'failed' || status === 'error') {
+          throw new Error(errorText(task.error) || 'proposal task failed');
+        }
         if (attempt >= 60) throw new Error(t('knowledgeEditor.graphQuality.repairTimeout'));
         repairPollTimer = setTimeout(() => { void poll(attempt + 1); }, 2000);
       } catch (e) {
@@ -1824,22 +1868,12 @@ const confirmIgnore = async () => {
 };
 
 /* ---------- AI 增强提议：异步任务 + 逐条决策 + 应用 ---------- */
-interface Proposal {
-  proposalId?: string;
-  action?: string;
-  field?: string;
-  value?: unknown;
-  currentValue?: unknown;
-  reason?: string;
-  note?: string;
-  target?: { nodeTitle?: string; sourceId?: string; targetId?: string } | null;
-}
 interface EnhanceTask {
   taskId?: string;
   status?: string;
   progress?: { done?: number; total?: number } | null;
-  result?: { proposals?: Proposal[]; reviewId?: string } | null;
-  error?: { message?: string } | null;
+  result?: { proposals?: ReviewItem[]; reviewId?: string } | null;
+  error?: string | { message?: string } | null;
 }
 
 let enhanceTimer: ReturnType<typeof setInterval> | null = null;
@@ -1851,7 +1885,7 @@ const enhanceStarting = ref(false);
 const enhancePolling = ref(false);
 const enhanceTaskId = ref('');
 const reviewId = ref('');
-const proposals = ref<Proposal[]>([]);
+const proposals = ref<ReviewItem[]>([]);
 const decisionsMap = ref<Record<string, 'accept' | 'reject' | 'edit' | 'skip'>>({});
 const applying = ref(false);
 const applyReport = ref<{ applied: number; failed: number; skipped: number } | null>(null);
@@ -1867,10 +1901,10 @@ const enhanceStatus = computed(() => {
 const decidedAccepted = computed(() =>
   Object.values(decisionsMap.value).filter(v => v === 'accept').length);
 
-const proposalDecision = (p: Proposal): string | null =>
+const proposalDecision = (p: ReviewItem): string | null =>
   decisionsMap.value[p.proposalId || ''] || null;
 
-const proposalActionLabel = (p: Proposal): string => {
+const proposalActionLabel = (p: ReviewItem): string => {
   const d = proposalDecision(p);
   if (d === 'accept') return t('knowledgeEditor.graphQuality.proposalAccepted');
   if (d === 'reject') return t('knowledgeEditor.graphQuality.proposalRejected');
@@ -1878,15 +1912,17 @@ const proposalActionLabel = (p: Proposal): string => {
   return p.action || '-';
 };
 
-const proposalTheme = (p: Proposal): string => {
+const proposalTheme = (p: ReviewItem): string => {
   const d = proposalDecision(p);
   if (d === 'accept') return 'success';
   if (d === 'reject') return 'danger';
   return 'primary';
 };
 
-const proposalTarget = (p: Proposal): string =>
-  p.target?.nodeTitle || p.target?.sourceId || '-';
+const proposalTarget = (p: ReviewItem): string => {
+  const target = (p.target || {}) as Record<string, unknown>;
+  return String(target.nodeTitle || target.sourceId || '-');
+};
 
 const formatProposalValue = (v: unknown): string => {
   if (v === null || v === undefined) return '-';
@@ -1944,7 +1980,7 @@ const pollEnhanceTask = () => {
         reviewId.value = task.result?.reviewId || '';
         MessagePlugin.success(t('knowledgeEditor.graphQuality.enhanceDone', { n: proposals.value.length }));
       } else {
-        MessagePlugin.error(task.error?.message || t('knowledgeEditor.graphQuality.enhanceFailed'));
+        MessagePlugin.error((typeof task.error === 'string' ? task.error : task.error?.message) || t('knowledgeEditor.graphQuality.enhanceFailed'));
       }
     } catch {
       stopEnhancePolling();
@@ -1953,7 +1989,7 @@ const pollEnhanceTask = () => {
   }, 3000);
 };
 
-const decide = async (p: Proposal, action: 'accept' | 'reject' | 'skip') => {
+const decide = async (p: ReviewItem, action: 'accept' | 'reject' | 'skip') => {
   if (!p.proposalId) return;
   decisionsMap.value = { ...decisionsMap.value, [p.proposalId]: action };
   // 后端 review-decide 已接线；逐条落地，会话失效时降级为本地决策并明示
@@ -1976,18 +2012,28 @@ const doApplyDecisions = async () => {
       .filter(([, action]) => action !== undefined)
       .map(([proposalId, action]) => ({ proposalId, action }));
     const res = await post<{ success?: boolean; data?: {
-      items?: Array<{ status?: string }>;
+      items?: Array<{ status?: string; apply?: { status?: string } }>;
+      summary?: { applied?: number; failed?: number; skipped?: number };
     } }>(`/api/v1/graph-builder/kbs/${kbId.value}/review-apply`, {
       reviewId: reviewId.value,
       decisions,
       save: true,
     }, { timeout: 120000 });
-    const items = res?.data?.items ?? [];
-    applyReport.value = {
-      applied: items.filter(i => i.status === 'applied').length,
-      failed: items.filter(i => i.status === 'failed').length,
-      skipped: items.filter(i => i.status === 'skipped').length,
-    };
+    const data = res?.data;
+    const items = data?.items ?? [];
+    const summary = data?.summary;
+    const statusOf = (i: { status?: string; apply?: { status?: string } }) => i.apply?.status || i.status || '';
+    applyReport.value = summary
+      ? {
+          applied: Number(summary.applied) || 0,
+          failed: Number(summary.failed) || 0,
+          skipped: Number(summary.skipped) || 0,
+        }
+      : {
+          applied: items.filter(i => statusOf(i) === 'applied').length,
+          failed: items.filter(i => statusOf(i) === 'failed').length,
+          skipped: items.filter(i => statusOf(i) === 'skipped').length,
+        };
     // 提交后清空决策，避免同一批 decisions 被重复写回草稿
     decisionsMap.value = {};
     MessagePlugin.success(t('knowledgeEditor.graphQuality.applyDone'));
@@ -2028,6 +2074,8 @@ const removeIgnore = async (row: IgnoreEntry) => {
     });
     MessagePlugin.success(t('knowledgeEditor.graphQuality.unignoreDone'));
     await loadIgnores();
+    // 取消忽略后重扫，主列表/评分才同步恢复该条问题（与忽略时一致）
+    await runScan();
   } catch (e) {
     MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphQuality.ignoreFailed'));
   }

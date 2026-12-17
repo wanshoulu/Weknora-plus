@@ -35,12 +35,12 @@
         <template #icon><t-icon name="refresh" /></template>
         {{ $t('graphExplorer.versions.refresh') }}
       </t-button>
-      <t-tooltip v-if="canRetryDeploy" :content="$t('graphExplorer.versions.retryDeployTip')">
+        <t-tooltip v-if="canRetryDeploy" :content="$t('graphExplorer.versions.retryDeployTip')">
         <t-button
           variant="text"
           size="small"
           theme="primary"
-          :disabled="redeploying"
+          :disabled="redeploying || !canEdit"
           :loading="redeploying"
           @click="retryDeploy"
         >
@@ -105,14 +105,14 @@
           </t-button>
         </t-tooltip>
         <t-tooltip
-          v-if="!demo && row.status === 'draft'"
+          v-if="!demo && row.status === 'draft' && !row.file"
           :content="$t('graphExplorer.versions.publishTip')"
         >
           <t-button
             variant="text"
             size="small"
             theme="primary"
-            :disabled="publishing"
+            :disabled="publishing || !canEdit"
             :loading="publishing"
             @click="publishDraft(row)"
           >
@@ -130,7 +130,7 @@
             variant="text"
             size="small"
             theme="primary"
-            :disabled="!!rollbacking"
+            :disabled="!!rollbacking || !canEdit"
             :loading="rollbacking === row.version"
             @click="rollback(row)"
           >
@@ -146,7 +146,7 @@
       :visible="!!previewRow"
       :header="$t('graphExplorer.versions.publishPreviewTitle')"
       width="520px"
-      :confirm-btn="{ content: $t('graphExplorer.versions.publishConfirm'), loading: publishing, theme: 'primary', disabled: !!previewGate && previewGate.passed === false }"
+      :confirm-btn="{ content: $t('graphExplorer.versions.publishConfirm'), loading: publishing, theme: 'primary', disabled: previewLoading || !previewGate || previewGate.passed === false || !canEdit }"
       :cancel-btn="$t('graphExplorer.versions.publishCancel')"
       @confirm="confirmPublish"
       @close="previewRow = null"
@@ -163,7 +163,7 @@
         <div v-if="previewScore" class="graph-versions__preview-section">
           <p class="graph-versions__preview-label">{{ $t('graphExplorer.versions.publishPreviewScore') }}</p>
           <p class="graph-versions__preview-value graph-versions__preview-score">
-            {{ previewScore.score }}
+            {{ previewScore.overall }}
             <span class="graph-versions__preview-grade" :class="scoreClassOf(previewScore.grade)">{{ previewScore.grade }}</span>
           </p>
           <p v-if="previewScore.suggestion" class="graph-versions__preview-suggestion">{{ previewScore.suggestion }}</p>
@@ -363,7 +363,8 @@ import {
 import { demoVersionsWithSession, getSessionBuildVersion, mergeRealSessionVersions } from '@/api/graph-builder/mock';
 import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 
-const props = defineProps<{ knowledgeBaseId: string }>();
+const props = defineProps<{ knowledgeBaseId: string; canEdit?: boolean }>();
+const canEdit = computed(() => props.canEdit !== false);
 const emit = defineEmits<{ (e: 'rolled-back', payload: { version: string }): void }>();
 
 const { t } = useI18n();
@@ -480,9 +481,12 @@ const publishFailureMessage = (error: unknown): string => {
 const previewRow = ref<GraphVersion | null>(null);
 const previewLoading = ref(false);
 const previewGate = ref<{ passed?: boolean; blockers?: Array<{ title?: string; message?: string; ruleId?: string }>; warnings?: Array<{ title?: string; message?: string; ruleId?: string }> } | null>(null);
-const previewScore = ref<{ score?: number; grade?: string; suggestion?: string } | null>(null);
+const previewScore = ref<{ overall?: number; grade?: string; suggestion?: string } | null>(null);
+let previewToken = 0;
 
 const publishDraft = async (row: GraphVersion) => {
+  if (!canEdit.value) return;
+  const token = ++previewToken;
   previewRow.value = row;
   publishNote.value = '';
   previewGate.value = null;
@@ -499,10 +503,11 @@ const publishDraft = async (row: GraphVersion) => {
         { timeout: 120000 },
       ),
     ]);
+    if (token !== previewToken) return;
     previewGate.value = gateRes.status === 'fulfilled' ? gateRes.value?.data ?? null : null;
     previewScore.value = scoreRes.status === 'fulfilled' ? scoreRes.value?.data?.score ?? null : null;
   } finally {
-    previewLoading.value = false;
+    if (token === previewToken) previewLoading.value = false;
   }
 };
 
@@ -510,7 +515,7 @@ const publishNote = ref('');
 
 const confirmPublish = async () => {
   const row = previewRow.value;
-  if (!row || publishing.value) return;
+  if (!row || publishing.value || !canEdit.value || !previewGate.value || previewGate.value.passed === false) return;
   publishing.value = true;
   try {
     const result = await publishGraphVersion(props.knowledgeBaseId, row.version, publishNote.value.trim() || undefined);
@@ -527,6 +532,7 @@ const confirmPublish = async () => {
 };
 
 const performRollback = async (row: GraphVersion) => {
+  if (!canEdit.value) return;
   rollbacking.value = row.version;
   try {
     await rollbackGraphVersion(props.knowledgeBaseId, row.version, row.file);
@@ -649,6 +655,7 @@ const deployFailureMessage = (error: unknown): string => {
 };
 
 const retryDeploy = async () => {
+  if (!canEdit.value) return;
   if (redeploying.value) return;
   redeploying.value = true;
   try {

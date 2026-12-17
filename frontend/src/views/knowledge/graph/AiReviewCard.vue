@@ -13,12 +13,14 @@
     <p v-else-if="item.payload?.suggestion" class="ai-review-card__suggestion">{{ item.payload.suggestion }}</p>
     <!-- 决策区：未决策→采纳/忽略；已采纳/已忽略→状态留存（graph-builder InlineReviewCard 同款） -->
     <div v-if="!decision" class="ai-review-card__actions">
-      <t-button size="small" variant="text" theme="success" @click="$emit('apply')">
-        {{ item.payload?.newValue ? t('knowledgeEditor.graphExplorer.aiApply') : t('knowledgeEditor.graphExplorer.aiKnown') }}
-      </t-button>
-      <t-button size="small" variant="text" @click="$emit('dismiss')">
-        {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
-      </t-button>
+      <template v-if="canApply">
+        <t-button size="small" variant="text" theme="success" @click="$emit('apply')">
+          {{ item.payload?.newValue ? t('knowledgeEditor.graphExplorer.aiApply') : t('knowledgeEditor.graphExplorer.aiKnown') }}
+        </t-button>
+        <t-button size="small" variant="text" @click="$emit('dismiss')">
+          {{ t('knowledgeEditor.graphExplorer.aiDismiss') }}
+        </t-button>
+      </template>
     </div>
     <div v-else-if="decision === 'accepted'" class="ai-review-card__status ai-review-card__status--ok">✓ {{ t('knowledgeEditor.graphExplorer.aiAccepted') }}</div>
     <div v-else class="ai-review-card__status">{{ t('knowledgeEditor.graphExplorer.aiIgnored') }}</div>
@@ -32,10 +34,12 @@ import { useI18n } from 'vue-i18n';
 const props = defineProps<{
   item: { payload?: { issueType?: string; issue?: string; suggestion?: string; newValue?: string; severity?: string } };
   decision?: 'accepted' | 'ignored' | undefined;
+  canApply?: boolean;
 }>();
 defineEmits<{ (e: 'apply'): void; (e: 'dismiss'): void }>();
 
 const { t } = useI18n();
+const canApply = computed(() => props.canApply !== false);
 
 /** 问题类型 → 词条 key（graph-builder ISSUE_TYPE_LABEL 同款五类） */
 const ISSUE_TYPE_KEYS: Record<string, string> = {

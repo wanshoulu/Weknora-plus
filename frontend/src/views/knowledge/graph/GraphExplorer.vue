@@ -144,7 +144,7 @@
         <template #icon><t-icon name="history" /></template>
         {{ t('knowledgeEditor.graphExplorer.draftHistoryButton', { n: draftArchivedCount }) }}
       </t-button>
-      <t-tooltip :content="t('knowledgeEditor.graphExplorer.exportSource')">
+      <t-tooltip v-if="!isNative" :content="t('knowledgeEditor.graphExplorer.exportSource')">
         <t-button
           variant="text"
           size="small"
@@ -674,6 +674,7 @@
               v-for="(item, i) in aiReviewItems.filter(it => reviewFieldKeyOf(it) === field.key)"
               :key="field.key + '-' + i"
               :item="item"
+              :can-apply="canEditCanvas"
               :decision="aiDecisions[decisionKey(item)]"
               @apply="applyAiSuggestion(item)"
               @dismiss="dismissAiItem(item)"
@@ -686,6 +687,7 @@
               v-for="(item, i) in aiReviewItems.filter(it => !currentFields.some(f => f.key === reviewFieldKeyOf(it)))"
               :key="'other-' + i"
               :item="item"
+              :can-apply="canEditCanvas"
               :decision="aiDecisions[decisionKey(item)]"
               @apply="applyAiSuggestion(item)"
               @dismiss="dismissAiItem(item)"
@@ -757,7 +759,7 @@
                   <p class="graph-explorer__field-block-label">
                     {{ row.label }}<em v-if="row.required" class="graph-explorer__field-required">*</em>
                   </p>
-                  <SceneView :model-value="rawSceneValue" @change="(v: string) => onScenesEdit(v)" />
+                  <SceneView :model-value="rawSceneValue" :read-only="!canEditCanvas" @change="(v: string) => onScenesEdit(v)" />
                 </div>
                 <!-- 可编辑字段块（graph-builder BlockField 同款：每个字段就是输入控件，直接改） -->
                 <div v-else class="graph-explorer__field-block" :class="{ 'is-empty': row.empty, 'graph-explorer__field-block--updated': aiUpdatedFields.has(row.key) }">
@@ -768,9 +770,10 @@
                   <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
                     <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
                       {{ tg }}
-                      <button type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)" :title="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
+                      <button v-if="canEditCanvas" type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)" :title="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
                     </span>
                     <input
+                      v-if="canEditCanvas"
                       class="graph-explorer__tag-input"
                       :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')"
                       @keydown.enter.prevent="onTagAdd(row.key, $event)"
@@ -783,6 +786,7 @@
                     :options="fieldOptionsOf(row.key).map(o => ({ label: o, value: o }))"
                     size="small"
                     clearable
+                    :disabled="!canEditCanvas"
                     :placeholder="row.label"
                     @change="(v: unknown) => onFieldEdit(row.key, String(v ?? ''))"
                   />
@@ -792,6 +796,7 @@
                     :value="rawFieldValue(row.key)"
                     size="small"
                     :autosize="{ minRows: 2, maxRows: 8 }"
+                    :disabled="!canEditCanvas"
                     :placeholder="row.label"
                     @change="(v: string) => onFieldEdit(row.key, v, { defer: true })"
                   />
@@ -800,6 +805,7 @@
                     v-else
                     :value="rawFieldValue(row.key)"
                     size="small"
+                    :disabled="!canEditCanvas"
                     :placeholder="row.empty ? row.label : ''"
                     @change="(v: string) => onFieldEdit(row.key, v, { defer: true })"
                     @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
@@ -810,7 +816,8 @@
                   v-for="(item, i) in groupReviewItemsFor(group.title, row.key)"
                   :key="row.key + '-' + i"
                   :item="item"
-                  :decision="aiDecisions[decisionKey(item)]"
+                  :can-apply="canEditCanvas"
+              :decision="aiDecisions[decisionKey(item)]"
                   @apply="applyAiSuggestionThenSave(item, group.title)"
                   @dismiss="dismissAiItem(item)"
                 />
@@ -821,7 +828,8 @@
                   v-for="(item, i) in (aiGroupItems[group.title] ?? []).filter(it => !group.rows.some(r => r.key === reviewFieldKeyOf(it)))"
                   :key="'grp-other-' + group.title + '-' + i"
                   :item="item"
-                  :decision="aiDecisions[decisionKey(item)]"
+                  :can-apply="canEditCanvas"
+              :decision="aiDecisions[decisionKey(item)]"
                   @apply="applyAiSuggestionThenSave(item, group.title)"
                   @dismiss="dismissAiItem(item)"
                 />
@@ -839,15 +847,16 @@
                 <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
                   <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
                     {{ tg }}
-                    <button type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)" :aria-label="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
+                    <button v-if="canEditCanvas" type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)" :aria-label="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
                   </span>
-                  <input class="graph-explorer__tag-input" :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')" @keydown.enter.prevent="onTagAdd(row.key, $event)" />
+                  <input v-if="canEditCanvas" class="graph-explorer__tag-input" :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')" @keydown.enter.prevent="onTagAdd(row.key, $event)" />
                 </div>
                 <t-textarea
                   v-else-if="row.type === 'multiline'"
                   :value="rawFieldValue(row.key)"
                   size="small"
                   :autosize="{ minRows: 2, maxRows: 8 }"
+                  :disabled="!canEditCanvas"
                   :placeholder="row.label"
                   @change="(v: string) => onFieldEdit(row.key, v, { defer: true })"
                 />
@@ -855,6 +864,7 @@
                   v-else
                   :value="rawFieldValue(row.key)"
                   size="small"
+                  :disabled="!canEditCanvas"
                   :placeholder="row.empty ? row.label : ''"
                   @change="(v: string) => onFieldEdit(row.key, v, { defer: true })"
                   @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
@@ -898,7 +908,8 @@
                 v-for="(item, i) in aiReviewItems.filter(it => !browseFieldRows.some(r => r.key === reviewFieldKeyOf(it)))"
                 :key="'browse-other-' + i"
                 :item="item"
-                :decision="aiDecisions[decisionKey(item)]"
+                :can-apply="canEditCanvas"
+              :decision="aiDecisions[decisionKey(item)]"
                 @apply="applyAiSuggestionThenSave(item)"
                 @dismiss="dismissAiItem(item)"
               />
@@ -1079,9 +1090,9 @@
               <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
                 <span v-for="tg in edgeTagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
                   {{ tg }}
-                  <button type="button" class="graph-explorer__tag-remove" @click="removeEdgeTag(row.key, tg)" :aria-label="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
+                  <button v-if="canEditCanvas" type="button" class="graph-explorer__tag-remove" @click="removeEdgeTag(row.key, tg)" :aria-label="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
                 </span>
-                <input class="graph-explorer__tag-input" :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')" @keydown.enter.prevent="onEdgeTagAdd(row.key, $event)" />
+                <input v-if="canEditCanvas" class="graph-explorer__tag-input" :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')" @keydown.enter.prevent="onEdgeTagAdd(row.key, $event)" />
               </div>
               <t-select
                 v-else-if="row.type === 'enum' && row.options.length"
@@ -1089,6 +1100,7 @@
                 :options="row.options.map(o => ({ label: o, value: o }))"
                 size="small"
                 clearable
+                :disabled="!canEditCanvas"
                 :placeholder="row.label"
                 @change="(v: unknown) => onEdgeFieldEdit(row.key, String(v ?? ''), { defer: true })"
               />
@@ -1097,6 +1109,7 @@
                 :value="rawEdgeFieldValue(row.key)"
                 size="small"
                 :autosize="{ minRows: 2, maxRows: 6 }"
+                :disabled="!canEditCanvas"
                 :placeholder="row.label"
                 @change="(v: string) => onEdgeFieldEdit(row.key, v, { defer: true })"
               />
@@ -1105,6 +1118,7 @@
                 :type="row.type === 'number' ? 'number' : 'text'"
                 :value="rawEdgeFieldValue(row.key)"
                 size="small"
+                :disabled="!canEditCanvas"
                 :placeholder="row.empty ? row.label : ''"
                 @change="(v: string) => onEdgeFieldEdit(row.key, v, { defer: true })"
                 @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
@@ -1114,7 +1128,8 @@
                 v-for="(item, i) in edgeReviewItems.filter(it => reviewFieldKeyOf(it) === row.key)"
                 :key="'edge-' + row.key + '-' + i"
                 :item="item"
-                :decision="aiDecisions[decisionKey(item)]"
+                :can-apply="canEditCanvas"
+              :decision="aiDecisions[decisionKey(item)]"
                 @apply="applyEdgeReviewSuggestion(item)"
                 @dismiss="dismissAiItem(item)"
               />
@@ -1145,7 +1160,8 @@
                 v-for="(item, i) in edgeReviewItems.filter(it => !browseEdgeRows.some(r => r.key === reviewFieldKeyOf(it)))"
                 :key="'edge-other-' + i"
                 :item="item"
-                :decision="aiDecisions[decisionKey(item)]"
+                :can-apply="canEditCanvas"
+              :decision="aiDecisions[decisionKey(item)]"
                 @apply="applyEdgeReviewSuggestion(item)"
                 @dismiss="dismissAiItem(item)"
               />
@@ -1275,7 +1291,7 @@
               <t-button size="small" theme="primary" variant="outline" :disabled="!canEditCanvas" @click="insertFromNodeTemplate(tpl)">
                 {{ t('knowledgeEditor.graphExplorer.tplInsert') }}
               </t-button>
-              <t-popconfirm :content="t('knowledgeEditor.graphExplorer.tplDeleteConfirm')" @confirm="nodeTemplates = nodeTemplates.filter(x => x.id !== tpl.id); localStorage.setItem('weknora_graph_node_templates', JSON.stringify(nodeTemplates))">
+              <t-popconfirm :content="t('knowledgeEditor.graphExplorer.tplDeleteConfirm')" @confirm="deleteNodeTemplate(tpl.id)">
                 <t-button size="small" theme="danger" variant="text">
                   <template #icon><t-icon name="delete" /></template>
                 </t-button>
@@ -1296,7 +1312,7 @@
               <t-button size="small" theme="primary" variant="outline" :disabled="!canEditCanvas" @click="insertFromSubgraphTemplate(tpl)">
                 {{ t('knowledgeEditor.graphExplorer.tplInsert') }}
               </t-button>
-              <t-popconfirm :content="t('knowledgeEditor.graphExplorer.tplDeleteConfirm')" @confirm="subgraphTemplates = subgraphTemplates.filter(x => x.id !== tpl.id); localStorage.setItem('weknora_graph_subgraph_templates', JSON.stringify(subgraphTemplates))">
+              <t-popconfirm :content="t('knowledgeEditor.graphExplorer.tplDeleteConfirm')" @confirm="deleteSubgraphTemplate(tpl.id)">
                 <t-button size="small" theme="danger" variant="text">
                   <template #icon><t-icon name="delete" /></template>
                 </t-button>
@@ -1839,7 +1855,12 @@ import {
 } from '@/api/knowledge-base';
 import { useUploadTasksStore } from '@/stores/uploadTasks';
 import { ROOT_FOLDER_PATH, buildUploadFileName } from '@/views/knowledge/folderTree';
-import { post as httpPost, get as httpGet } from '@/utils/request';
+import {
+  post as httpPost,
+  get as httpGet,
+  getAuthHeaders,
+  refreshAccessTokenShared,
+} from '@/utils/request';
 import { isGraphDemoEnabled } from '@/utils/graphDemoMode';
 import {
   fetchEntityDetail,
@@ -1865,6 +1886,7 @@ import {
   type GraphTemplate,
   type GraphVersion,
   type GraphBuildReport,
+  type GraphBuildResult,
   type TriageResult,
 } from '@/api/graph-builder';
 import {
@@ -1899,7 +1921,9 @@ import DomainTreePanel from './DomainTreePanel.vue';
 import AiReviewCard from './AiReviewCard.vue';
 import SceneView from './SceneView.vue';
 
-const props = defineProps<{ knowledgeBaseId: string; native?: boolean }>();
+const props = withDefaults(defineProps<{ knowledgeBaseId: string; native?: boolean; canEdit?: boolean }>(), {
+  canEdit: true,
+});
 const isNative = computed(() => !!props.native);
 const router = useRouter();
 const route = useRoute();
@@ -1993,8 +2017,14 @@ const openContentDrawer = async () => {
   await loadContent();
 };
 
+let contentReloadQueued = false;
 const loadContent = async () => {
-  if (contentLoading.value) return;
+  // 翻页/搜索在请求进行中触发时不丢弃：记下待重拉标记，等当前请求结束后
+  // 用最新的 offset/query 补拉一次，避免「点了下一页但界面没动」。
+  if (contentLoading.value) {
+    contentReloadQueued = true;
+    return;
+  }
   contentLoading.value = true;
   contentError.value = '';
   try {
@@ -2010,6 +2040,10 @@ const loadContent = async () => {
       || t('knowledgeEditor.graphExplorer.contentFailed');
   } finally {
     contentLoading.value = false;
+    if (contentReloadQueued) {
+      contentReloadQueued = false;
+      void loadContent();
+    }
   }
 };
 
@@ -2057,15 +2091,20 @@ const contentNodeDesc = (n: ContentNode): string => {
   return typeof d === 'string' ? d : '';
 };
 
+let detailReqSeq = 0;
 const openEntityDetail = async (nodeId: string) => {
-  if (!nodeId || detailLoading.value) return;
+  if (!nodeId) return;
+  const seq = ++detailReqSeq;
   detailLoading.value = true;
   detailError.value = '';
   detail.value = null;
   detailNodeId.value = nodeId;
   try {
-    detail.value = await fetchEntityDetail(props.knowledgeBaseId, nodeId);
+    const found = await fetchEntityDetail(props.knowledgeBaseId, nodeId);
+    if (seq !== detailReqSeq) return;
+    detail.value = found;
   } catch (e: any) {
+    if (seq !== detailReqSeq) return;
     const status = e?.status;
     // 400 = 后端点名了限制（如 id 含 '/' 无法寻址），是可行动信息不是"查不到"，
     // 原样展示上游文案；404 才是节点不在该版本里
@@ -2074,7 +2113,7 @@ const openEntityDetail = async (nodeId: string) => {
         ? t('knowledgeEditor.graphExplorer.detailNotFound')
         : t('knowledgeEditor.graphExplorer.detailFailed'));
   } finally {
-    detailLoading.value = false;
+    if (seq === detailReqSeq) detailLoading.value = false;
   }
 };
 
@@ -2676,6 +2715,7 @@ const runEdgeReview = async () => {
 };
 /** 边建议采纳：写边 props + 本地 graphDoc + 静默保存（与节点采纳同一持久化口径） */
 const applyEdgeReviewSuggestion = async (item: AiReviewItem) => {
+  if (!canEditCanvas.value) return;
   const se = selectedEdge.value;
   const pl = item.payload || {};
   const field = pl.field || pl.fieldLabel || '';
@@ -2812,6 +2852,7 @@ const notifyMissingRequiredQuietly = () => {
 };
 
 const onFieldEdit = async (key: string, value: string, opts?: { defer?: boolean }) => {
+  if (!canEditCanvas.value) return;
   const se = selectedNode.value;
   if (!se) return;
   const old = rawFieldValue(key);
@@ -2836,6 +2877,7 @@ const onFieldEdit = async (key: string, value: string, opts?: { defer?: boolean 
   pushNodeToCanvas(se.id, { props: source.props });
   dirty.value = true;
   // 静默保存（与 AI 采纳同一条持久化路径；defer 用于输入过程中的变更，也落但不提示）
+  let persisted = false;
   try {
     if (graphDoc.value && graphDoc.value.nodes.length) {
       await saveGraphDraft(props.knowledgeBaseId, {
@@ -2843,11 +2885,15 @@ const onFieldEdit = async (key: string, value: string, opts?: { defer?: boolean 
         edges: toPlain(graphDoc.value.edges),
       });
       dirty.value = false;
+      persisted = true;
     }
   } catch (e) {
     console.error('[GraphExplorer] field edit silent save failed:', e);
   }
-  if (!opts?.defer) MessagePlugin.success(t('knowledgeEditor.graphExplorer.fieldEditSaved'));
+  if (!opts?.defer) {
+    if (persisted) MessagePlugin.success(t('knowledgeEditor.graphExplorer.fieldEditSaved'));
+    else MessagePlugin.error(t('knowledgeEditor.graphExplorer.saveFailed'));
+  }
   notifyMissingRequiredQuietly();
 };
 /** tags 增删（graph-builder TagsInput 同款） */
@@ -2857,6 +2903,7 @@ const removeTag = (key: string, tag: string) => {
 };
 /** scenes 场景卡编辑（SceneView @change）：写节点 + 推画布 + 静默保存 */
 const onScenesEdit = async (v: string) => {
+  if (!canEditCanvas.value) return;
   const se = selectedNode.value;
   if (!se) return;
   const source = graphDoc.value?.nodes.find(n => n.id === se.id);
@@ -3082,6 +3129,7 @@ const markDecision = (item: AiReviewItem, decision: 'accepted' | 'ignored') => {
 
 /** 编辑模式采纳：写编辑对象 + 立即推画布 + 标脏（与手动改字段同一生效路径） */
 const applyAiSuggestion = (item: AiReviewItem) => {
+  if (!canEditCanvas.value) return;
   const pl = item.payload || {};
   const applied = applyPayloadToEditing(pl);
   if (!applied) {
@@ -3105,6 +3153,7 @@ const applyAiSuggestion = (item: AiReviewItem) => {
  *  看不到更新（"采纳了但内容没变"的根因之一）。 */
 const SCENE_GROUP_RE = /场景|scenes|意图/i;
 const applyAiSuggestionThenSave = async (item: AiReviewItem, groupKey?: string) => {
+  if (!canEditCanvas.value) return;
   const pl = item.payload || {};
   const fromSceneGroup = !!groupKey && SCENE_GROUP_RE.test(groupKey);
   const rawField = String(pl.field || pl.fieldLabel || '');
@@ -3211,7 +3260,7 @@ watch([selectedNode, editMode], () => {
 const connectMode = ref(false);
 const dirty = ref(false);
 const savingDraft = ref(false);
-const canEditCanvas = computed(() => !isNative.value && !demoMode.value && graphMeta.value.status === 'draft');
+const canEditCanvas = computed(() => props.canEdit && !isNative.value && !demoMode.value && graphMeta.value.status === 'draft');
 
 const toggleEdit = () => {
   const next = !editMode.value;
@@ -3434,6 +3483,8 @@ const toCanvasPayload = (doc: GraphDocument) => {
            关闭后由画布按缩放级别自动收敛为结构节点标签。 */
         label: name,
         title: badgeTitle || String(n.description || n.name || n.id || ''),
+        /* 真实描述随画布载荷下发并在回传时带回，避免 title（徽标串）覆盖 description */
+        description: String(n.description ?? ''),
         props,
       };
     });
@@ -4036,26 +4087,41 @@ const requestCanvasData = () =>
   });
 
 /** 画布节点 → GraphDocument 线格式（props 原样带回，还原草稿时不丢模板字段） */
-const canvasToDocument = (nodes: CanvasNode[], edges: CanvasEdge[]) => ({
-  nodes: nodes.map(n => ({
-    id: String(n.id),
-    type: String(n.nodeType || 'LEAF'),
-    name: String(n.fullLabel || n.label || n.id),
-    description:
-      typeof n.title === 'string' && n.title && n.title !== (n.fullLabel || n.label || n.id)
-        ? n.title
-        : '',
-    props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
-  })),
-  edges: edges.map(e => ({
-    id: String(e.id || `edge-${e.from}-${e.to}`),
-    // 边类型优先取画布的 edgeType（label 默认隐藏后不再承载类型）
-    type: String((e as any).edgeType || e.label || 'related_to'),
-    source: String(e.from || ''),
-    target: String(e.to || ''),
-    props: ((e as any).props && typeof (e as any).props === 'object' ? (e as any).props : {}) as Record<string, unknown>,
-  })),
-});
+const canvasToDocument = (nodes: CanvasNode[], edges: CanvasEdge[]) => {
+  // 画布回传载荷不含真实 description / 未拖拽节点的坐标来源时，以当前文档兜底，
+  // 绝不把画布 title（🤖 名称 [90%] · 状态 徽标串）当成 description 写回。
+  const prevNodes = new Map((graphDoc.value?.nodes ?? []).map(n => [String(n.id), n as unknown as Record<string, unknown>]));
+  return {
+    nodes: nodes.map(n => {
+      const prev = prevNodes.get(String(n.id)) ?? {};
+      const nRecord = n as unknown as Record<string, unknown>;
+      const rawDesc = typeof nRecord.description === 'string' ? nRecord.description : '';
+      const prevDesc = typeof prev.description === 'string' ? prev.description : '';
+      const x = Number.isFinite(Number(nRecord.x)) && nRecord.x !== undefined && nRecord.x !== null
+        ? Number(nRecord.x)
+        : (Number.isFinite(Number(prev.x)) && prev.x !== undefined && prev.x !== null ? Number(prev.x) : undefined);
+      const y = Number.isFinite(Number(nRecord.y)) && nRecord.y !== undefined && nRecord.y !== null
+        ? Number(nRecord.y)
+        : (Number.isFinite(Number(prev.y)) && prev.y !== undefined && prev.y !== null ? Number(prev.y) : undefined);
+      return {
+        id: String(n.id),
+        type: String(n.nodeType || 'LEAF'),
+        name: String(n.fullLabel || n.label || n.id),
+        description: rawDesc || prevDesc,
+        ...(x !== undefined && y !== undefined ? { x, y } : {}),
+        props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
+      };
+    }),
+    edges: edges.map(e => ({
+      id: String(e.id || `edge-${e.from}-${e.to}`),
+      // 边类型优先取画布的 edgeType（label 默认隐藏后不再承载类型）
+      type: String((e as any).edgeType || e.label || 'related_to'),
+      source: String(e.from || ''),
+      target: String(e.to || ''),
+      props: ((e as any).props && typeof (e as any).props === 'object' ? (e as any).props : {}) as Record<string, unknown>,
+    })),
+  };
+};
 
 const saveDraft = async () => {
   if (savingDraft.value || !graphDoc.value) return;
@@ -4105,7 +4171,32 @@ const saveDraft = async () => {
     } catch {
       // 校验服务不可用不阻浪保存（与 graph-builder 降级一致）
     }
-    const res = await saveGraphDraft(props.knowledgeBaseId, doc);
+    let force = false;
+    let res;
+    for (;;) {
+      try {
+        res = await saveGraphDraft(props.knowledgeBaseId, doc, force ? { force: true } : undefined);
+        break;
+      } catch (error) {
+        const detail = (error as { message?: string })?.message || String(error);
+        if (force || !/DRAFT_SHRINK_GUARD|规模骤减/i.test(detail)) throw error;
+        let proceed = false;
+        await new Promise<void>(resolve => {
+          DialogPlugin.confirm({
+            header: t('knowledgeEditor.graphExplorer.saveShrinkGuardTitle'),
+            body: `${t('knowledgeEditor.graphExplorer.saveShrinkGuardBody')}\n${detail}`,
+            confirmBtn: { content: t('knowledgeEditor.graphExplorer.validateSaveAnyway'), theme: 'primary' },
+            cancelBtn: t('knowledgeEditor.graphExplorer.validateCancel'),
+            theme: 'warning',
+            onConfirm: () => { proceed = true; resolve(); },
+            onClose: () => resolve(),
+            onCancel: () => resolve(),
+          });
+        });
+        if (!proceed) return;
+        force = true;
+      }
+    }
     dirty.value = false;
     MessagePlugin.success(
       t('knowledgeEditor.graphExplorer.saveDraftSuccess', { n: res.nodes, m: res.edges }),
@@ -4128,6 +4219,7 @@ const saveDraft = async () => {
 
 /* ---------- 自动保存（60s，仅编辑模式下的脏草稿） + 离开拦截 ---------- */
 let autoSaveTimer: ReturnType<typeof setInterval> | null = null;
+let autoSaveWarned = false;
 const autoSaveQuietly = async () => {
   // 不可编辑（非草稿/演示）/ 无脏标记 / 保存中 / 画布未握手：跳过。
   // 条件用 canEditCanvas 而非 editMode：浏览态的内联编辑/undo/采纳同样产生脏数据，需要兜底持久化
@@ -4136,11 +4228,38 @@ const autoSaveQuietly = async () => {
     const got = await requestCanvasData();
     if (!got || (got.nodes.length === 0 && got.edges.length === 0)) return; // 空防护同 saveDraft
     const doc = canvasToDocument(got.nodes, got.edges);
+    // 与手动保存同口径校验：有校验错误时暂缓自动落盘并明确提示，避免静默写坏草稿
+    try {
+      const vres = await httpPost<{ success?: boolean; data?: {
+        valid?: boolean;
+        asset?: { errors?: Array<{ message?: string }> };
+        template?: { errors?: Array<{ message?: string }> };
+      } }>(`/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/validate`, doc, { timeout: 60000 });
+      const errs = [
+        ...((vres?.data?.asset?.errors ?? []).map(e => e.message || '')),
+        ...((vres?.data?.template?.errors ?? []).map(e => e.message || '')),
+      ].filter(Boolean);
+      if (!vres?.data?.valid && errs.length) {
+        if (!autoSaveWarned) {
+          autoSaveWarned = true;
+          MessagePlugin.warning(t('knowledgeEditor.graphExplorer.autoSaveValidationBlocked'));
+        }
+        return;
+      }
+    } catch {
+      // 校验服务不可用不阻断自动保存（与手动保存降级一致）
+    }
     await saveGraphDraft(props.knowledgeBaseId, doc);
     dirty.value = false;
+    autoSaveWarned = false;
     MessagePlugin.info(t('knowledgeEditor.graphExplorer.autoSaved'));
-  } catch {
-    // 自动保存失败静默：下一轮重试；手动保存仍可用并报错
+  } catch (e) {
+    // 自动保存失败不再静默：提示一次并保留 dirty（下一轮自动重试，手动保存仍可用）
+    if (!autoSaveWarned) {
+      autoSaveWarned = true;
+      const detail = (e as { message?: string })?.message || String(e);
+      MessagePlugin.warning(`${t('knowledgeEditor.graphExplorer.autoSaveFailed')}${detail ? `: ${detail}` : ''}`);
+    }
   }
 };
 
@@ -4152,9 +4271,10 @@ onUnmounted(() => {
   autoSaveTimer = null;
 });
 
-// 离开拦截：编辑模式下有未保存修改时提醒（自动保存已降低风险，此处为最后防线）
+// 离开拦截：只要画布有未保存修改就提醒（浏览态内联编辑/采纳同样会变脏，
+// 不能只看 editMode，否则切页/关标签页时改动直接丢失）
 const onBeforeUnload = (e: BeforeUnloadEvent) => {
-  if (editMode.value && dirty.value) {
+  if (dirty.value) {
     e.preventDefault();
     e.returnValue = '';
   }
@@ -4297,11 +4417,13 @@ const rawEdgeFieldValue = (key: string): string => {
   return String(v);
 };
 const onEdgeFieldEdit = async (key: string, value: string, opts?: { defer?: boolean }) => {
+  if (!canEditCanvas.value) return;
   const se = selectedEdge.value;
   if (!se) return;
   if (rawEdgeFieldValue(key) === value) return;
   const f = (edgeSchemaFields.value[se.type] ?? []).find(x => x.key === key);
   setEdgeFieldValue(f ?? { key, label: key, type: 'string' }, value);
+  let persisted = false;
   try {
     if (graphDoc.value && graphDoc.value.nodes.length) {
       await saveGraphDraft(props.knowledgeBaseId, {
@@ -4309,11 +4431,15 @@ const onEdgeFieldEdit = async (key: string, value: string, opts?: { defer?: bool
         edges: toPlain(graphDoc.value.edges),
       });
       dirty.value = false;
+      persisted = true;
     }
   } catch (e) {
     console.error('[GraphExplorer] edge field edit silent save failed:', e);
   }
-  if (!opts?.defer) MessagePlugin.success(t('knowledgeEditor.graphExplorer.fieldEditSaved'));
+  if (!opts?.defer) {
+    if (persisted) MessagePlugin.success(t('knowledgeEditor.graphExplorer.fieldEditSaved'));
+    else MessagePlugin.error(t('knowledgeEditor.graphExplorer.saveFailed'));
+  }
 };
 /** 浏览模式边字段表（空值也列出，便于发现未填字段；带 enum options 供下拉渲染） */
 const browseEdgeRows = computed<Array<{ key: string; label: string; value: string; empty: boolean; type: string; required: boolean; options: string[] }>>(() => {
@@ -4488,6 +4614,14 @@ const loadSubgraphTemplates = (): SavedSubgraphTemplate[] => {
 };
 const nodeTemplates = ref<SavedNodeTemplate[]>(loadNodeTemplates());
 const subgraphTemplates = ref<SavedSubgraphTemplate[]>(loadSubgraphTemplates());
+const deleteNodeTemplate = (id: string) => {
+  nodeTemplates.value = nodeTemplates.value.filter(x => x.id !== id);
+  localStorage.setItem(NODE_TPL_KEY, JSON.stringify(nodeTemplates.value));
+};
+const deleteSubgraphTemplate = (id: string) => {
+  subgraphTemplates.value = subgraphTemplates.value.filter(x => x.id !== id);
+  localStorage.setItem(SUBGRAPH_TPL_KEY, JSON.stringify(subgraphTemplates.value));
+};
 
 /** 生成新节点 ID（graph-builder nextNodeId 同风格） */
 const nextNodeId = (nodeType: string) => `${nodeType.toLowerCase()}-${Date.now().toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`;
@@ -4520,8 +4654,9 @@ const handleCopy = () => {
     const src = graphDoc.value?.nodes.find(n => n.id === se.source);
     const tgt = graphDoc.value?.nodes.find(n => n.id === se.target);
     if (edge) {
+      const copiedNodes = [src, tgt].filter((n): n is NonNullable<typeof n> => Boolean(n)).map(toPlain);
       clipboard.value = {
-        nodes: [src, tgt].filter(Boolean).map(toPlain),
+        nodes: copiedNodes,
         edges: [toPlain(edge)],
       };
       MessagePlugin.success(t('knowledgeEditor.graphExplorer.copiedEdge'));
@@ -4545,7 +4680,7 @@ const handlePaste = async () => {
     idMap.set(src.id, newId);
     // 深拷贝完整节点（含 name/description/props），只换 id
     const plain = toPlain(src);
-    return { ...plain, id: newId };
+    return { ...plain, id: newId, type: String(plain.type || 'other') };
   });
   const newEdges = clip.edges.map(src => ({
     ...toPlain(src),
@@ -4681,11 +4816,29 @@ const exportSourceModel = async () => {
   if (exportingSource.value || !props.knowledgeBaseId) return;
   exportingSource.value = true;
   try {
-    const res = await fetch(`/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/source-export`, {
+    const sourceUrl = `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/source-export`;
+    const init = {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ scope: 'draft' }),
-    });
+    };
+    let res = await fetch(sourceUrl, init);
+    if (res.status === 401) {
+      try {
+        await refreshAccessTokenShared({
+          messages: {
+            pleaseRelogin: t('error.pleaseRelogin'),
+            tokenRefreshFailed: t('error.tokenRefreshFailed'),
+          },
+        });
+        res = await fetch(sourceUrl, {
+          ...init,
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        });
+      } catch {
+        // refresh failure already redirects to login; surface the original 401 below
+      }
+    }
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
       throw new Error(j?.error?.message || `HTTP ${res.status}`);
@@ -4694,12 +4847,12 @@ const exportSourceModel = async () => {
     const m = cd.match(/filename\*?=UTF-8''(.+)$/) || cd.match(/filename="?([^";]+)"?/);
     const fileName = m ? decodeURIComponent(m[1]) : `${props.knowledgeBaseId}-source.xlsx`;
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
+    const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
+    a.href = blobUrl;
     a.download = fileName;
     a.click();
-    URL.revokeObjectURL(url);
+    URL.revokeObjectURL(blobUrl);
     MessagePlugin.success(t('knowledgeEditor.graphExplorer.exportSourceDone', { name: fileName }));
   } catch (e) {
     MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphExplorer.exportSourceFailed'));
@@ -4816,8 +4969,9 @@ const confirmAddNode = async () => {
   const id = nextNodeId(type);
   const name = String(newProps.title || newProps.name || newProps[fields.find(f => f.required)?.key || ''] || id);
   post({ type: 'addNode', node: { id, label: name, title: name, fullLabel: name, nodeType: type, description: String(newProps.description || ''), props: newProps } });
-  if (graphDoc.value) {
-    graphDoc.value.nodes.push({ id, type, name, description: String(newProps.description || ''), props: newProps });
+  const doc = graphDoc.value;
+  if (doc) {
+    doc.nodes.push({ id, type, name, description: String(newProps.description || ''), props: newProps });
   }
   // 选中新节点到编辑面板
   selectedEdge.value = null;
@@ -4827,8 +4981,8 @@ const confirmAddNode = async () => {
   dirty.value = true;
   let persisted = false;
   try {
-    if (graphDoc.value.nodes.length) {
-      await saveGraphDraft(props.knowledgeBaseId, { nodes: toPlain(graphDoc.value.nodes), edges: toPlain(graphDoc.value.edges) });
+    if (doc && doc.nodes.length) {
+      await saveGraphDraft(props.knowledgeBaseId, { nodes: toPlain(doc.nodes), edges: toPlain(doc.edges) });
       dirty.value = false;
       persisted = true;
     }
@@ -4870,6 +5024,7 @@ interface SchemaField {
   type: string; // string | multiline | tags | enum | number
   required?: boolean;
   options?: string[];
+  default?: unknown;
 }
 const nodeSchemaFields = ref<Record<string, SchemaField[]>>({});
 const edgeSchemaFields = ref<Record<string, SchemaField[]>>({});
@@ -5473,7 +5628,7 @@ const startBuild = () => {
         void (async () => {
           for (let i = 0; i < 24; i += 1) {
             await new Promise(r => setTimeout(r, 3000));
-            await refreshBuildDocs(false);
+            await refreshBuildDocs();
             const chosen = kbDocuments.value.filter(d => selectedDocIds.value.includes(d.id));
             if (chosen.length > 0 && chosen.every(docParsed)) break;
           }
@@ -5503,6 +5658,7 @@ const publishFromDrawer = async () => {
     const result = await publishGraphVersion(props.knowledgeBaseId, buildVersion.value?.version);
     const ver = result.version || buildVersion.value?.version || '';
     let status = String(result.deploy_status || 'done');
+    let deployError = String(result.deploy_error || '');
     const markDone = () => {
       publishedFromDrawer.value = true;
       publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishDoneMsg', { version: ver });
@@ -5510,7 +5666,8 @@ const publishFromDrawer = async () => {
       MessagePlugin.success(publishDrawerMsg.value);
     };
     const markFailed = () => {
-      publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishDeployFailed');
+      publishDrawerMsg.value = t('knowledgeEditor.graphExplorer.publishDeployFailed')
+        + (deployError ? `: ${deployError}` : '');
       MessagePlugin.error(publishDrawerMsg.value);
     };
     // 部署仍在进行：有 deploy_id 就轮询到终态，不再只弹一句"部署中"让用户干等。
@@ -5521,6 +5678,7 @@ const publishFromDrawer = async () => {
         await new Promise(r => setTimeout(r, 2000));
         const p = await pollDeployStatus(props.knowledgeBaseId, result.deploy_id);
         status = String(p.status || status);
+        if (p.error) deployError = String(p.error);
       }
     }
     if (status === 'done') markDone();

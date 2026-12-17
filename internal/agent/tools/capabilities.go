@@ -79,6 +79,8 @@ var ToolCapabilityRequirements = map[string]ToolRequirement{
 	// requires the narrowed capability rather than CapGraph: a KB that merely
 	// has a graph index (entity family, native extraction) must not make this
 	// tool look usable. It reads graph nodes, not user-picked files.
+	// Entity-family graph-builder KBs still pass the chat capability gate via
+	// their chunk indexes and are trialled in direct mode by family.
 	"search_graph_intent": {AllOf: []KBCapability{CapGraphIntent}},
 	"database_query":      {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
 	// Retired names keep their requirement so a stored allowlist that has not
@@ -215,6 +217,13 @@ var quickAnswerKBFilter = KBFilter{AnyOf: []KBCapability{CapVector, CapKeyword}}
 // the existing any_of semantics: a KB passes iff it exposes at least one
 // of the listed capabilities.
 func DeriveKBFilterForAgent(agentMode string, allowedTools []string) KBFilter {
+	// Smart-reasoning auto-enables graph/wiki retrieval tools for the scope's
+	// knowledge bases (see agentService.registerTools), so there is no KB type
+	// it cannot work with. Returning an empty filter means "every KB is
+	// acceptable" for the agent editor, @ mention list and suggestions.
+	if agentMode == types.AgentModeSmartReasoning {
+		return KBFilter{}
+	}
 	seen := make(map[KBCapability]struct{})
 	if agentMode == "quick-answer" {
 		for _, c := range quickAnswerKBFilter.AnyOf {

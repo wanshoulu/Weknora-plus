@@ -217,7 +217,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
@@ -235,7 +235,7 @@ import { resolveFilePreviewExt } from '@/utils/filePreview'
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete'
 import EmptyState from '@/components/EmptyState.vue'
 import ResourceIcon from '@/components/icons/ResourceIcon.vue'
-import DocumentPreview from '@/components/document-preview.vue'
+const DocumentPreview = defineAsyncComponent(() => import('@/components/document-preview.vue'))
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 
 const PAGE_SIZE = 30

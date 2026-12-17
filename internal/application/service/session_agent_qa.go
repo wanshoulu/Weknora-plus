@@ -525,6 +525,7 @@ func (s *sessionService) buildAgentConfig(
 	}
 	customAgent := req.CustomAgent
 	agentConfig := &types.AgentConfig{
+		AgentMode:                     customAgent.Config.AgentMode,
 		MaxIterations:                 customAgent.Config.MaxIterations,
 		Temperature:                   customAgent.Config.Temperature,
 		WebSearchEnabled:              customAgent.Config.WebSearchEnabled && req.WebSearchEnabled,

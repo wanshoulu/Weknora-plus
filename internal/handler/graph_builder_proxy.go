@@ -20,6 +20,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	"gorm.io/gorm"
 )
 
 const (
@@ -93,6 +94,10 @@ type GraphBuilderProxyHandler struct {
 	writeLocks sync.Map
 	// buildTasks caches async build task state (taskID -> *gbBuildTask).
 	buildTasks sync.Map
+	// enhanceTasks records which KB started an async enhance-proposal task
+	// (taskID -> kbId), so polling one KB's task id through another KB's
+	// route cannot read another tenant's LLM result.
+	enhanceTasks sync.Map
 	// evolveRuns holds graph-evolution run state (taskID -> *gbEvolveRun),
 	// see graph_builder_evolution.go. The intent-engine sidecar keeps no run
 	// registry (zero volume mounts) and its /evolve stream IS the run
@@ -100,6 +105,9 @@ type GraphBuilderProxyHandler struct {
 	// live here. P0 is deliberately in-memory: an app restart wipes it, and
 	// the endpoints say so (`persistence: "memory_only"`). Postgres is P1-a.
 	evolveRuns sync.Map
+	// evolveMu serialises the per-KB concurrency check and registration of a
+	// new evolution run, so two simultaneous starts cannot both pass the cap.
+	evolveMu sync.Mutex
 	// intentAddr is the intent-engine sidecar base URL (evolution endpoints).
 	// Empty when GRAPH_INTENT_ENGINE_ADDR is unset, which makes those actions
 	// answer 503 with an actionable message instead of a dial error.
@@ -116,6 +124,12 @@ type GraphBuilderProxyHandler struct {
 	// Nil when NEO4J_ENABLE is not true, which makes the state "unknown"
 	// rather than "not deployed".
 	neo4jDriver neo4j.Driver
+	// qualityDB persists one row per quality scan (graph_quality_scans) so
+	// the quality tab can render score history. graph-builder itself only
+	// keeps quality/scans/latest.json (prune keeps 1), so history lives here.
+	// Nil in tests; the scan endpoint then skips recording and the history
+	// endpoint answers 200 with an empty list instead of failing hard.
+	qualityDB *gorm.DB
 }
 
 // NewGraphBuilderProxyHandler builds the reverse proxy from
@@ -127,6 +141,7 @@ func NewGraphBuilderProxyHandler(
 	kbHandler *KnowledgeBaseHandler,
 	chunkRepo interfaces.ChunkRepository,
 	neo4jDriver neo4j.Driver,
+	qualityDB *gorm.DB,
 ) *GraphBuilderProxyHandler {
 	h := &GraphBuilderProxyHandler{
 		serviceToken: strings.TrimSpace(os.Getenv(graphBuilderTokenEnv)),
@@ -135,6 +150,7 @@ func NewGraphBuilderProxyHandler(
 		kbHandler:    kbHandler,
 		chunkRepo:    chunkRepo,
 		neo4jDriver:  neo4jDriver,
+		qualityDB:    qualityDB,
 	}
 	if h.intentAddr == "" {
 		// Warn once, same as GRAPH_BUILDER_ADDR below: the graph-evolution

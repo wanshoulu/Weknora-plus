@@ -55,6 +55,7 @@
                 <div v-if="f.type === 'tags'" class="scene-view__tags">
                   <span v-for="(tg, ti) in tagListAt(scene, f.path)" :key="ti" class="scene-view__tag">
                     {{ tg }}<button
+                      v-if="!readOnly"
                       type="button"
                       class="scene-view__tag-x"
                       :aria-label="`${t('common.delete')} ${tg}`"
@@ -62,6 +63,7 @@
                     ><t-icon name="close" size="12px" /></button>
                   </span>
                   <input
+                    v-if="!readOnly"
                     class="scene-view__tag-add"
                     :placeholder="f.placeholder || t('knowledgeEditor.graphExplorer.tagAddPlaceholder')"
                     @keydown.enter.prevent="addTagAt($event, i, f.path)"
@@ -74,6 +76,7 @@
                   :value="strAt(scene, f.path) || undefined"
                   :options="f.options.map(o => ({ label: o, value: o }))"
                   size="small" clearable :placeholder="f.cn"
+                  :disabled="readOnly"
                   @change="(v: unknown) => setAt(i, f.path, String(v ?? ''))"
                 />
 
@@ -83,6 +86,7 @@
                   type="number"
                   :value="numAt(scene, f.path)"
                   size="small" :placeholder="f.cn"
+                  :disabled="readOnly"
                   @change="(v: string) => setAt(i, f.path, v === '' ? undefined : Number(v))"
                 />
 
@@ -93,6 +97,7 @@
                   size="small" :autosize="{ minRows: 3, maxRows: 10 }"
                   class="scene-view__json"
                   :placeholder="f.placeholder || '{ }'"
+                  :disabled="readOnly"
                   @change="(v: string) => setJsonAt(i, f.path, v)"
                 />
 
@@ -101,6 +106,7 @@
                   v-else-if="f.type === 'multiline'"
                   :value="strAt(scene, f.path)"
                   size="small" :autosize="{ minRows: 2, maxRows: 8 }" :placeholder="f.placeholder || f.cn"
+                  :disabled="readOnly"
                   @change="(v: string) => setAt(i, f.path, v)"
                 />
 
@@ -109,6 +115,7 @@
                   v-else
                   :value="strAt(scene, f.path)"
                   size="small" :placeholder="f.placeholder || f.cn"
+                  :disabled="readOnly"
                   @change="(v: string) => setAt(i, f.path, v)"
                   @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
                 />
@@ -140,6 +147,7 @@
                     <div v-if="f.type === 'tags'" class="scene-view__tags">
                       <span v-for="(tg, ti) in tagListAt(scene, f.path)" :key="ti" class="scene-view__tag">
                         {{ tg }}<button
+                          v-if="!readOnly"
                           type="button"
                           class="scene-view__tag-x"
                           :aria-label="`${t('common.delete')} ${tg}`"
@@ -147,6 +155,7 @@
                         ><t-icon name="close" size="12px" /></button>
                       </span>
                       <input
+                        v-if="!readOnly"
                         class="scene-view__tag-add"
                         :placeholder="f.placeholder || t('knowledgeEditor.graphExplorer.tagAddPlaceholder')"
                         @keydown.enter.prevent="addTagAt($event, i, f.path)"
@@ -157,6 +166,7 @@
                       :value="strAt(scene, f.path) || undefined"
                       :options="f.options.map(o => ({ label: o, value: o }))"
                       size="small" clearable :placeholder="f.cn"
+                      :disabled="readOnly"
                       @change="(v: unknown) => setAt(i, f.path, String(v ?? ''))"
                     />
                     <t-input
@@ -164,6 +174,7 @@
                       type="number"
                       :value="numAt(scene, f.path)"
                       size="small" :placeholder="f.cn"
+                      :disabled="readOnly"
                       @change="(v: string) => setAt(i, f.path, v === '' ? undefined : Number(v))"
                     />
                     <t-textarea
@@ -172,18 +183,21 @@
                       size="small" :autosize="{ minRows: 3, maxRows: 10 }"
                       class="scene-view__json"
                       :placeholder="f.placeholder || '{ }'"
+                      :disabled="readOnly"
                       @change="(v: string) => setJsonAt(i, f.path, v)"
                     />
                     <t-textarea
                       v-else-if="f.type === 'multiline'"
                       :value="strAt(scene, f.path)"
                       size="small" :autosize="{ minRows: 2, maxRows: 8 }" :placeholder="f.placeholder || f.cn"
+                      :disabled="readOnly"
                       @change="(v: string) => setAt(i, f.path, v)"
                     />
                     <t-input
                       v-else
                       :value="strAt(scene, f.path)"
                       size="small" :placeholder="f.placeholder || f.cn"
+                      :disabled="readOnly"
                       @change="(v: string) => setAt(i, f.path, v)"
                       @keydown.enter.prevent="($event: KeyboardEvent) => ($event.target as HTMLInputElement).blur()"
                     />
@@ -194,7 +208,7 @@
           </template>
 
           <div class="scene-view__actions">
-            <t-popconfirm :content="t('knowledgeEditor.graphExplorer.sceneDeleteConfirm')" @confirm="removeScene(i)">
+            <t-popconfirm v-if="!readOnly" :content="t('knowledgeEditor.graphExplorer.sceneDeleteConfirm')" @confirm="removeScene(i)">
               <t-button size="small" variant="text" theme="danger">
                 {{ t('knowledgeEditor.graphExplorer.sceneDelete') }}
               </t-button>
@@ -204,7 +218,7 @@
         </div>
       </div>
 
-      <t-button variant="dashed" size="small" block class="scene-view__add" @click="addScene">
+      <t-button v-if="!readOnly" variant="dashed" size="small" block class="scene-view__add" @click="addScene">
         <template #icon><t-icon name="add" /></template>
         {{ t('knowledgeEditor.graphExplorer.sceneAdd') }}
       </t-button>
@@ -608,9 +622,11 @@ const cleanScene = (scene: Scene): Scene => {
   return out;
 };
 const commit = (next: Scene[]) => {
+  if (props.readOnly) return;
   emit('change', JSON.stringify(next.map(cleanScene)));
 };
 const patchScene = (i: number, next: Scene) => {
+  if (props.readOnly) return;
   commit(scenes.value.map((s, j) => (j === i ? next : s)));
 };
 

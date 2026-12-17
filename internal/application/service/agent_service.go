@@ -37,6 +37,21 @@ import (
 const MAX_ITERATIONS = 100 // Max iterations for agent execution
 
 // dedupStrings removes duplicate strings while preserving the first occurrence order.
+// chunkAutoRetrievalKBIDs splits KB IDs into batches of at most 10, the
+// per-call limit of query_knowledge_graph/search_graph_intent inputs.
+func chunkAutoRetrievalKBIDs(ids []string) [][]string {
+	const maxPerCall = 10
+	chunks := make([][]string, 0, (len(ids)+maxPerCall-1)/maxPerCall)
+	for start := 0; start < len(ids); start += maxPerCall {
+		end := start + maxPerCall
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunks = append(chunks, append([]string(nil), ids[start:end]...))
+	}
+	return chunks
+}
+
 func dedupStrings(in []string) []string {
 	if len(in) == 0 {
 		return in
@@ -1399,6 +1414,9 @@ func (s *agentService) registerTools(
 	// ---- Capability detection from SearchTargets ----
 	var hasVectorKB bool
 	var hasGraphKB bool
+	var hasIntentGraphKB bool
+	var graphRetrievalKBIDs []string
+	var intentGraphKBIDs []string
 	var wikiKBIDs []string
 	wikiRoutes := tools.NewWikiRouteResolver()
 	for _, target := range config.SearchTargets {
@@ -1414,12 +1432,19 @@ func (s *agentService) registerTools(
 		}
 		if kb.IsGraphEnabled() {
 			hasGraphKB = true
+			graphRetrievalKBIDs = append(graphRetrievalKBIDs, kb.ID)
+		}
+		if kb.IsIntentFamilyGraph() {
+			hasIntentGraphKB = true
+			intentGraphKBIDs = append(intentGraphKBIDs, kb.ID)
 		}
 		if kb.IsWikiEnabled() {
 			wikiKBIDs = append(wikiKBIDs, kb.ID)
 		}
 	}
 	wikiKBIDs = dedupStrings(wikiKBIDs)
+	graphRetrievalKBIDs = dedupStrings(graphRetrievalKBIDs)
+	intentGraphKBIDs = dedupStrings(intentGraphKBIDs)
 	wikiScopes := tools.NewWikiScopesFromSearchTargets(config.SearchTargets, wikiKBIDs)
 	// Narrow to the KBs that survived scope resolution. Build a fresh slice
 	// rather than truncating in place, so the argument passed above can never
@@ -1520,7 +1545,6 @@ func (s *agentService) registerTools(
 	// content from RAG-style knowledge bases.
 	ragToolSet := map[string]bool{
 		tools.ToolSearchKnowledge:     true,
-		tools.ToolQueryKnowledgeGraph: true,
 		tools.ToolDatabaseQuery:       true,
 	}
 	// Document readers work on stored chunks, which every KB writes whatever
@@ -1575,21 +1599,58 @@ func (s *agentService) registerTools(
 			logger.Warnf(ctx, "Dropped RAG tools %v because no RAG-capable KB is in scope", dropped)
 		}
 	}
-	// The graph tools only answer on graph-enabled bases; offering them on a
-	// scope without one produced degraded plain-search results and tools the
-	// model kept trying. They follow the graph capability instead.
-	// search_graph_intent additionally works on schema-mode graph KBs whose
-	// intent strategy is enabled (the tool itself reports "disabled" per KB),
-	// so it rides the same hasGraphKB gate.
+	// Graph tools each follow their own capability: query_knowledge_graph
+	// needs a graph-enabled KB, while search_graph_intent works on
+	// intent-family graphs (schema-mode bases report no graph index but do
+	// carry CapGraphIntent). Offer them on a scope without one and the model
+	// keeps retrying a tool that cannot answer.
 	if !hasGraphKB {
-		trimmed := allowedTools
-		for _, t := range []string{tools.ToolQueryKnowledgeGraph, tools.ToolSearchGraphIntent} {
-			trimmed = withoutString(trimmed, t)
-		}
+		trimmed := withoutString(allowedTools, tools.ToolQueryKnowledgeGraph)
 		if len(trimmed) != len(allowedTools) {
 			allowedTools = trimmed
-			logger.Infof(ctx, "Dropped graph tools (query_knowledge_graph, search_graph_intent) because no graph-enabled KB is in scope")
+			logger.Infof(ctx, "Dropped query_knowledge_graph because no graph-enabled KB is in scope")
 		}
+	}
+	if !hasIntentGraphKB {
+		trimmed := withoutString(allowedTools, tools.ToolSearchGraphIntent)
+		if len(trimmed) != len(allowedTools) {
+			allowedTools = trimmed
+			logger.Infof(ctx, "Dropped search_graph_intent because no intent-family graph KB is in scope")
+		}
+	}
+
+	// Smart reasoning auto-enables the read-only graph/wiki retrieval tools
+	// matching the KBs in scope and pre-runs their first retrieval before the
+	// model's first round. The model cannot skip graph/wiki evidence just
+	// because chunk search already returned something plausible.
+	if config.AgentMode == types.AgentModeSmartReasoning {
+		plans := make([]types.AutoRetrievalPlan, 0, 3)
+		if len(graphRetrievalKBIDs) > 0 {
+			allowedTools = append(allowedTools, tools.ToolQueryKnowledgeGraph)
+			for _, chunk := range chunkAutoRetrievalKBIDs(graphRetrievalKBIDs) {
+				plans = append(plans, types.AutoRetrievalPlan{
+					ToolName:         tools.ToolQueryKnowledgeGraph,
+					KnowledgeBaseIDs: chunk,
+				})
+			}
+		}
+		if len(intentGraphKBIDs) > 0 {
+			allowedTools = append(allowedTools, tools.ToolSearchGraphIntent)
+			for _, chunk := range chunkAutoRetrievalKBIDs(intentGraphKBIDs) {
+				plans = append(plans, types.AutoRetrievalPlan{
+					ToolName:         tools.ToolSearchGraphIntent,
+					KnowledgeBaseIDs: chunk,
+				})
+			}
+		}
+		if hasWikiKB {
+			allowedTools = append(allowedTools, tools.ToolWikiSearch, tools.ToolWikiReadPage)
+			plans = append(plans, types.AutoRetrievalPlan{
+				ToolName:         tools.ToolWikiSearch,
+				KnowledgeBaseIDs: wikiKBIDs,
+			})
+		}
+		config.AutoRetrieval = plans
 	}
 
 	// Deduplicate while preserving original order.
@@ -1936,12 +1997,18 @@ func kbRetrievalCapabilities(kb *types.KnowledgeBase) []string {
 	if kb == nil {
 		return nil
 	}
-	caps := make([]string, 0, 2)
+	caps := make([]string, 0, 4)
 	if kb.IsWikiEnabled() {
 		caps = append(caps, "wiki")
 	}
 	if kb.IsVectorEnabled() || kb.IsKeywordEnabled() {
 		caps = append(caps, "chunks")
+	}
+	if kb.IsGraphEnabled() {
+		caps = append(caps, "graph")
+	}
+	if kb.IsIntentFamilyGraph() {
+		caps = append(caps, "graph_intent")
 	}
 	return caps
 }

@@ -330,6 +330,19 @@ func (h *GraphBuilderProxyHandler) gbPutEvolveRun(r *gbEvolveRun) {
 	})
 }
 
+// gbReserveEvolveRun atomically enforces the per-KB concurrent-run cap and
+// registers the run. The old separate count-then-put let two starts both see
+// zero running runs and launch past the cap.
+func (h *GraphBuilderProxyHandler) gbReserveEvolveRun(r *gbEvolveRun) (int, bool) {
+	h.evolveMu.Lock()
+	defer h.evolveMu.Unlock()
+	if n := h.gbCountRunningEvolveRuns(r.KBID); n >= gbEvolveConcurrentPerKB {
+		return n, false
+	}
+	h.gbPutEvolveRun(r)
+	return 0, true
+}
+
 func (h *GraphBuilderProxyHandler) gbLoadEvolveRun(taskID string) (*gbEvolveRun, bool) {
 	value, ok := h.evolveRuns.Load(taskID)
 	if !ok {
@@ -702,12 +715,6 @@ func (h *GraphBuilderProxyHandler) StartEvolveRun(c *gin.Context, kbId string) {
 		_ = c.Error(gbEvolveUnavailable("无法定位服务地址"))
 		return
 	}
-	if n := h.gbCountRunningEvolveRuns(kbId); n >= gbEvolveConcurrentPerKB {
-		_ = c.Error(apperrors.NewConflictError(fmt.Sprintf(
-			"该知识库已有 %d 个进化运行正在进行；一次运行会消耗真实引擎调用预算，"+
-				"请等待它结束或先停止它", n)))
-		return
-	}
 
 	payload, ok := h.gbEvolveOptions(c, 1<<20)
 	if !ok {
@@ -744,7 +751,12 @@ func (h *GraphBuilderProxyHandler) StartEvolveRun(c *gin.Context, kbId string) {
 		}
 	}
 	run.Options = gbEvolveEchoOptsFromPayload(payload)
-	h.gbPutEvolveRun(run)
+	if n, reserved := h.gbReserveEvolveRun(run); !reserved {
+		_ = c.Error(apperrors.NewConflictError(fmt.Sprintf(
+			"该知识库已有 %d 个进化运行正在进行；一次运行会消耗真实引擎调用预算，"+
+				"请等待它结束或先停止它", n)))
+		return
+	}
 
 	deriveBody := gin.H{"graph": graph, "includeCases": true}
 	for _, k := range []string{"graphProfile", "limits", "topK", "datasetId", "version"} {

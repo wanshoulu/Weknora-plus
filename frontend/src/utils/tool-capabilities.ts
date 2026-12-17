@@ -82,6 +82,8 @@ export const TOOL_CAPABILITY_REQUIREMENTS: Record<string, ToolRequirement> = {
   // strategy on (mirrors backend CapGraphIntent): an entity-family graph
   // exposes `graph` but never `graph_intent`, and offering the tool there
   // would only ever return no_match. Reads graph nodes, not user files.
+  // Entity-family graph-builder KBs still reach the chat gate through their
+  // chunk indexes and are trialled in direct mode by family.
   search_graph_intent:   { allOf: ['graph_intent'] },
 
   // ---- Wiki (operates on wiki pages referenced by the wiki machinery;
@@ -231,6 +233,9 @@ export function deriveKbFilterForAgent(
   agentMode: string | undefined | null,
   allowedTools: string[] | undefined | null,
 ): { any_of: KBCapability[] } | null {
+  // Smart-reasoning auto-enables graph/wiki retrieval tools on the backend for
+  // whatever KBs are in scope, so every KB type is compatible with it.
+  if (agentMode === 'smart-reasoning') return null;
   const caps = new Set<KBCapability>();
   if (agentMode === 'quick-answer') {
     QUICK_ANSWER_KB_FILTER.any_of.forEach(c => caps.add(c));

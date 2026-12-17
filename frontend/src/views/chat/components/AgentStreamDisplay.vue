@@ -202,6 +202,7 @@
                       <t-tooltip v-else :content="getToolTitle(event)" placement="top">
                         <span class="action-name">{{ getToolTitle(event) }}</span>
                       </t-tooltip>
+                      <span v-if="getToolTimeLabel(event)" class="action-elapsed">{{ getToolTimeLabel(event) }}</span>
                       <span v-if="getSandboxDiffStat(event)" class="sandbox-diff-stat">
                         <span v-if="getSandboxDiffStat(event)?.added" class="diff-add">+{{ getSandboxDiffStat(event)?.added }}</span>
                         <span v-if="getSandboxDiffStat(event)?.removed" class="diff-del">-{{ getSandboxDiffStat(event)?.removed }}</span>
@@ -214,6 +215,10 @@
                         <ChatTimelineIcon name="lightbulb" width="14" height="14" />
                       </button>
                     </div>
+                  </div>
+
+                  <div v-if="event.pending && getLiveToolHint(event)" class="action-live-hint">
+                    {{ getLiveToolHint(event) }}
                   </div>
 
                   <div v-if="event.reasoning && isEventExpanded(event.reasoning.id)"
@@ -252,6 +257,21 @@
                     v-if="!event.pending && (event.tool_name === 'search_knowledge' || event.tool_name === 'knowledge_search') && event.tool_data"
                     class="search-results-summary-fixed">
                     <div class="results-summary-text" v-html="getSearchResultsSummary(event)"></div>
+                  </div>
+
+                  <div v-if="!event.pending && event.success !== false && event.tool_name === 'query_knowledge_graph' && event.tool_data"
+                    class="search-results-summary-fixed graph-query-summary">
+                    <div class="results-summary-text" v-html="getGraphQuerySummary(event)"></div>
+                  </div>
+
+                  <div v-if="!event.pending && event.success !== false && event.tool_name === 'wiki_search' && event.tool_data"
+                    class="search-results-summary-fixed">
+                    <div class="results-summary-text" v-html="getWikiSearchSummary(event)"></div>
+                  </div>
+
+                  <div v-if="!event.pending && event.success !== false && event.tool_name === 'search_graph_intent' && event.tool_data"
+                    class="search-results-summary-fixed">
+                    <div class="results-summary-text" v-html="getGraphIntentSummary(event)"></div>
                   </div>
 
                   <div v-if="!event.pending && event.tool_name === 'web_search' && event.tool_data"
@@ -623,6 +643,7 @@
                     <t-tooltip v-else :content="getToolTitle(event)" placement="top">
                       <span class="action-name">{{ getToolTitle(event) }}</span>
                     </t-tooltip>
+                    <span v-if="getToolTimeLabel(event)" class="action-elapsed">{{ getToolTimeLabel(event) }}</span>
                     <span v-if="getSandboxDiffStat(event)" class="sandbox-diff-stat">
                       <span v-if="getSandboxDiffStat(event)?.added" class="diff-add">+{{ getSandboxDiffStat(event)?.added }}</span>
                       <span v-if="getSandboxDiffStat(event)?.removed" class="diff-del">-{{ getSandboxDiffStat(event)?.removed }}</span>
@@ -635,6 +656,10 @@
                       <ChatTimelineIcon name="lightbulb" width="14" height="14" />
                     </button>
                   </div>
+                </div>
+
+                <div v-if="event.pending && getLiveToolHint(event)" class="action-live-hint">
+                  {{ getLiveToolHint(event) }}
                 </div>
 
                 <div v-if="event.reasoning && isEventExpanded(event.reasoning.id)"
@@ -673,6 +698,21 @@
                   v-if="!event.pending && (event.tool_name === 'search_knowledge' || event.tool_name === 'knowledge_search') && event.tool_data"
                   class="search-results-summary-fixed">
                   <div class="results-summary-text" v-html="getSearchResultsSummary(event)"></div>
+                </div>
+
+                <div v-if="!event.pending && event.success !== false && event.tool_name === 'query_knowledge_graph' && event.tool_data"
+                  class="search-results-summary-fixed graph-query-summary">
+                  <div class="results-summary-text" v-html="getGraphQuerySummary(event)"></div>
+                </div>
+
+                <div v-if="!event.pending && event.success !== false && event.tool_name === 'wiki_search' && event.tool_data"
+                  class="search-results-summary-fixed">
+                  <div class="results-summary-text" v-html="getWikiSearchSummary(event)"></div>
+                </div>
+
+                <div v-if="!event.pending && event.success !== false && event.tool_name === 'search_graph_intent' && event.tool_data"
+                  class="search-results-summary-fixed">
+                  <div class="results-summary-text" v-html="getGraphIntentSummary(event)"></div>
                 </div>
 
                 <div v-if="!event.pending && event.tool_name === 'web_search' && event.tool_data"
@@ -744,6 +784,7 @@
               <div class="action-title">
                 <ChatTimelineIcon class="action-title-icon" name="lightbulb" :active="!isSegmentDone" />
                 <span class="action-name">{{ t(childActivity === 'approval' ? 'agentStream.collaboration.status.waiting' : childActivity ? 'agentStream.collaboration.waiting' : 'chat.thinkingAlt') }}</span>
+                <span v-if="activityElapsedLabel" class="action-elapsed">{{ activityElapsedLabel }}</span>
               </div>
             </div>
           </div>
@@ -872,7 +913,14 @@ import { unwrapFinalAnswerWrappers, thinkingEqualsAnswer } from '@/utils/finalAn
 import { getAgentToolIconName } from '@/utils/agent-tool-icons';
 import { getMcpToolDisplayType, getMcpToolTitle, mcpToolResultOutput } from '@/utils/mcpToolDisplay';
 import { getCatalogToolDisplayType, getCatalogToolTitle } from '@/utils/catalogToolDisplay';
-import { countSearchResultFiles, getQueryText, getWikiPageText } from '@/utils/agent-tool-display';
+import {
+  countSearchResultFiles,
+  getGraphIntentHitsSummaryHtml,
+  getGraphQuerySummaryHtml,
+  getQueryText,
+  getWikiPageText,
+  getWikiSearchSummaryHtml,
+} from '@/utils/agent-tool-display';
 import {
   formatToolTitleWithDetail,
   getEventSkillName,
@@ -965,6 +1013,7 @@ const TOOL_NAME_KEYS: Record<string, string> = {
   image_analysis: 'agentStream.tools.imageAnalysis',
   query_understand: 'agentStream.tools.queryUnderstand',
   graph_intent_trial: 'agentStream.tools.graphIntentTrial',
+  search_graph_intent: 'agentStream.tools.graphIntentTrial',
   query_knowledge_graph: 'agentStream.tools.queryKnowledgeGraph',
   read_skill: 'agentStream.tools.readSkill',
   read_file: 'agentStream.tools.readFile',
@@ -2023,6 +2072,63 @@ const showAgentActivityIndicator = computed(() => {
   return !hasPendingStreamingActivity.value;
 });
 
+const activityWaitStart = ref(Date.now());
+
+const liveNow = ref(Date.now());
+let liveTicker: ReturnType<typeof setInterval> | null = null;
+let stopActivityWaitWatch: (() => void) | null = null;
+let stopLiveWatch: (() => void) | null = null;
+
+const hasLivePendingActivity = computed(() => {
+  return (
+    !isSegmentDone.value &&
+    (hasPendingStreamingActivity.value ||
+      showAgentActivityIndicator.value ||
+      Boolean(childActivity.value))
+  );
+});
+
+onMounted(() => {
+  // Watch and evaluate only after setup completes: these computeds depend on
+  // displayEvents and other bindings declared later in this script.
+  if (showAgentActivityIndicator.value) {
+    activityWaitStart.value = Date.now();
+  }
+  if (hasLivePendingActivity.value) {
+    liveNow.value = Date.now();
+    if (!liveTicker) {
+      liveTicker = setInterval(() => {
+        liveNow.value = Date.now();
+      }, 1000);
+    }
+  }
+  stopActivityWaitWatch = watch(showAgentActivityIndicator, (active) => {
+    if (active) {
+      activityWaitStart.value = Date.now();
+    }
+  });
+  stopLiveWatch = watch(hasLivePendingActivity, (active) => {
+    if (active) {
+      liveNow.value = Date.now();
+      if (!liveTicker) {
+        liveTicker = setInterval(() => {
+          liveNow.value = Date.now();
+        }, 1000);
+      }
+    } else if (liveTicker) {
+      clearInterval(liveTicker);
+      liveTicker = null;
+    }
+  });
+});
+
+const activityElapsedLabel = computed(() => {
+  if (!hasLivePendingActivity.value) return '';
+  const elapsed = Math.max(0, liveNow.value - activityWaitStart.value);
+  if (elapsed < 1000) return '';
+  return t('agentStream.toolStatus.elapsed', { duration: formatDuration(elapsed) });
+});
+
 const isStreamingTimelineEvent = (event: any): boolean => {
   return !isConversationDone.value && event?.type && event.type !== 'answer';
 };
@@ -2607,6 +2713,10 @@ const hasExpandableResults = (event: any): boolean => {
   if (event?.tool_name === 'fill_page' && event.success !== false) return false;
   // The snapshot is page text for the model, not something to read here.
   if ((event?.tool_name === 'read_page' || event?.tool_name === 'select_tab') && event.success !== false) return false;
+  // Graph retrieval output is model-facing prose; the successful result is
+  // summarized inline. Keep raw output only when the call failed.
+  if (event?.tool_name === 'query_knowledge_graph' && event.success !== false) return false;
+  if (event?.tool_name === 'search_graph_intent' && event.success !== false) return false;
   return hasResults(event);
 };
 
@@ -2925,6 +3035,14 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopActivityWaitWatch?.();
+  stopActivityWaitWatch = null;
+  stopLiveWatch?.();
+  stopLiveWatch = null;
+  if (liveTicker) {
+    clearInterval(liveTicker);
+    liveTicker = null;
+  }
   const root = rootElement.value;
   if (!root) return;
   root.removeEventListener('click', onRootClick, true);
@@ -3236,6 +3354,50 @@ const getAttachmentParsingSummary = (event: any): string => {
   return getAttachmentParsingSummaryHtml(t, event);
 };
 
+const getGraphQuerySummary = (event: any): string => {
+  return getGraphQuerySummaryHtml(t, event.tool_data);
+};
+
+const getWikiSearchSummary = (event: any): string => {
+  return getWikiSearchSummaryHtml(t, event);
+};
+
+const getGraphIntentSummary = (event: any): string => {
+  return getGraphIntentHitsSummaryHtml(t, event.tool_data);
+};
+
+const getToolElapsedMs = (event: any): number => {
+  if (!event) return 0;
+  if (event.pending) {
+    const startedAt = Number(event.timestamp || 0);
+    return startedAt > 0 ? Math.max(0, liveNow.value - startedAt) : 0;
+  }
+  const done = Number(event.duration_ms ?? event.duration ?? 0);
+  return Number.isFinite(done) && done > 0 ? done : 0;
+};
+
+const getToolTimeLabel = (event: any): string => {
+  const ms = getToolElapsedMs(event);
+  if (ms < 1000) return '';
+  return event.pending
+    ? t('agentStream.toolStatus.elapsed', { duration: formatDuration(ms) })
+    : t('agentStream.toolStatus.took', { duration: formatDuration(ms) });
+};
+
+const getLiveToolHint = (event: any): string => {
+  if (!event?.pending) return '';
+  if (event.tool_name === 'query_knowledge_graph') {
+    return t('agentStream.toolStatus.graphQueryHint');
+  }
+  if (event.tool_name === 'search_graph_intent' || event.tool_name === 'graph_intent_trial') {
+    return t('agentStream.toolStatus.graphIntentHint');
+  }
+  if (event.tool_name === 'wiki_search') {
+    return t('agentStream.toolStatus.wikiSearchHint');
+  }
+  return '';
+};
+
 // Attachment IDs in attachment:// paths mean nothing to users; name the file.
 const getSandboxToolDetail = (event: any): string => {
   const target = getAttachmentReadTarget(event);
@@ -3272,6 +3434,15 @@ const getToolTitle = (event: any): string => {
     }
     if (event.tool_name === 'wiki_search' || event.tool_name === 'wiki_read_page') {
       return `${getLocalizedToolName(event.tool_name)}...`;
+    }
+    if (event.tool_name === 'query_knowledge_graph') {
+      const queryText = getQueryText(event.arguments) || getQueryText(event.tool_data);
+      return queryText
+        ? t('agentStream.toolStatus.graphQueryingWithQuery', { query: queryText })
+        : t('agentStream.toolStatus.graphQuerying');
+    }
+    if (event.tool_name === 'search_graph_intent') {
+      return t('agentStream.toolStatus.graphIntentTrialing');
     }
     if (event.tool_name === 'read_skill') {
       const name = getLocalizedToolName(event.tool_name);
@@ -3404,6 +3575,12 @@ const getToolTitle = (event: any): string => {
     return command ? `${baseTitle}：${command}` : baseTitle
   }
 
+  if (toolName === 'query_knowledge_graph') {
+    const baseTitle = getToolDescription(event);
+    const queryText = getQueryText(event.arguments) || getQueryText(event.tool_data);
+    return queryText ? `${baseTitle}：「${sanitizeForDisplay(queryText)}」` : baseTitle;
+  }
+
   // Use tool summary if available
   const summary = getToolSummary(event);
   return summary || getToolDescription(event);
@@ -3484,6 +3661,10 @@ const getToolDescription = (event: any): string => {
   } else if (toolName === 'query_understand') {
     return success ? t('agentStream.toolStatus.queryUnderstandDone') : t('agentStream.toolStatus.calledFailed', { name: getLocalizedToolName(toolName) });
   } else if (toolName === 'graph_intent_trial') {
+    return success ? t('agentStream.toolStatus.graphIntentTrialDone') : t('agentStream.toolStatus.calledFailed', { name: getLocalizedToolName(toolName) });
+  } else if (toolName === 'query_knowledge_graph') {
+    return success ? t('agentStream.toolStatus.graphQueryDone') : t('agentStream.toolStatus.calledFailed', { name: getLocalizedToolName(toolName) });
+  } else if (toolName === 'search_graph_intent') {
     return success ? t('agentStream.toolStatus.graphIntentTrialDone') : t('agentStream.toolStatus.calledFailed', { name: getLocalizedToolName(toolName) });
   } else if (toolName === 'shell_exec' || toolName === 'execute_skill_script' || toolName === 'read_skill' || toolName === 'list_sandbox_files' || toolName === 'read_file' || toolName === 'read_sandbox_file' || toolName === 'write_sandbox_file' || toolName === 'edit_sandbox_file') {
     const localizedName = getLocalizedToolName(toolName);
@@ -4014,6 +4195,22 @@ const handleAddToKnowledge = (answerEvent: any) => {
   display: inline-block;
   max-width: 100%;
   vertical-align: middle;
+}
+
+.action-elapsed {
+  flex-shrink: 0;
+  margin-left: 4px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-live-hint {
+  margin: 2px 0 0 26px;
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+  color: var(--td-text-color-placeholder);
 }
 
 .sandbox-diff-stat {

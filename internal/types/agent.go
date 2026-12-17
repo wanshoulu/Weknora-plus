@@ -97,6 +97,14 @@ func AgentRoundMaxCompletionTokensFor(configured int, sandboxConfigID string) in
 // that omit the field keep their current behaviour.
 const UnlimitedMaxIterations = -1
 
+// AutoRetrievalPlan is a read-only retrieval tool call the agent engine runs
+// before its first LLM round. KnowledgeBaseIDs are always concrete KB IDs
+// inside the turn's SearchTargets; the engine injects the user query.
+type AutoRetrievalPlan struct {
+	ToolName         string   `json:"tool_name"`
+	KnowledgeBaseIDs []string `json:"knowledge_base_ids"`
+}
+
 // AgentConfig represents the full agent configuration (used at tenant level and runtime)
 // This includes all configuration parameters for agent execution
 type AgentConfig struct {
@@ -151,6 +159,15 @@ type AgentConfig struct {
 	AllowedSkills []string `json:"allowed_skills"` // Skill names whitelist (empty = allow all)
 
 	// Runtime-only fields (not persisted)
+	// AgentMode is the running mode of the custom agent ("quick-answer" /
+	// "smart-reasoning") for this turn. Runtime only: never sent to a client
+	// or persisted with the agent record.
+	AgentMode string `json:"-"`
+	// AutoRetrieval lists read-only retrieval calls the engine runs before the
+	// first LLM round. Smart-reasoning agents use it to make graph/wiki
+	// retrieval take effect whenever a graph/wiki-capable KB is in scope.
+	// Runtime only: derived per turn from SearchTargets, never persisted.
+	AutoRetrieval []AutoRetrievalPlan `json:"-"`
 	ChatModelSupportsVision bool   `json:"-"` // Resolved model capability, never supplied by tool input.
 	VLMModelID              string `json:"-"` // VLM model ID for tool images, resolved from CustomAgent config.
 	SandboxConfigID         string `json:"-"` // Workspace sandbox config ID for skill execution.

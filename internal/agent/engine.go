@@ -963,14 +963,26 @@ func (e *AgentEngine) runReActIteration(
 		"max_iterations": e.config.MaxIterations,
 	})
 
-	// 1. Think: Call LLM with function calling (includes retry + graceful degradation)
+	// 1. Think: Call LLM with function calling (includes retry + graceful degradation).
+	// On the first round, a smart-reasoning run may have graph/wiki auto
+	// retrieval plans: execute those tools before asking the model so graph or
+	// wiki evidence is in context even when chunk search already looks good.
 	e.lastSentMsgCount = len(*messagesPtr)
 	runtimeNotice := guards.pendingRuntimeNotice
 	guards.pendingRuntimeNotice = ""
-	resp, err := e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, state.CurrentRound, sessionID, runtimeNotice)
-	if err != nil {
-		retErr = err
-		return iterOutcomeNext, err
+	var (
+		resp *types.ChatResponse
+		err  error
+	)
+	if state.CurrentRound == 0 {
+		resp = e.autoRetrievalResponse(query)
+	}
+	if resp == nil {
+		resp, err = e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, state.CurrentRound, sessionID, runtimeNotice)
+		if err != nil {
+			retErr = err
+			return iterOutcomeNext, err
+		}
 	}
 	if resp == nil {
 		return iterOutcomeBreak, nil
@@ -1415,6 +1427,38 @@ func (e *AgentEngine) runReActIteration(
 		"thought_len": len(step.Thought),
 	})
 	return iterOutcomeNext, nil
+}
+
+// autoRetrievalResponse synthesizes the tool-call response for the configured
+// graph/wiki pre-retrieval plans. It runs in place of the first LLM call;
+// the normal Act/Observe path executes the tools, emits tool events and feeds
+// their results back to the model on the next round.
+func (e *AgentEngine) autoRetrievalResponse(query string) *types.ChatResponse {
+	if e.config == nil || len(e.config.AutoRetrieval) == 0 {
+		return nil
+	}
+	calls := make([]types.LLMToolCall, 0, len(e.config.AutoRetrieval))
+	for i, plan := range e.config.AutoRetrieval {
+		if plan.ToolName == "" || len(plan.KnowledgeBaseIDs) == 0 {
+			continue
+		}
+		args, err := json.Marshal(map[string]any{
+			"knowledge_base_ids": plan.KnowledgeBaseIDs,
+			"query":              query,
+		})
+		if err != nil {
+			continue
+		}
+		calls = append(calls, types.LLMToolCall{
+			ID:       fmt.Sprintf("call_auto_%d", i),
+			Type:     "function",
+			Function: types.FunctionCall{Name: plan.ToolName, Arguments: string(args)},
+		})
+	}
+	if len(calls) == 0 {
+		return nil
+	}
+	return &types.ChatResponse{ToolCalls: calls, FinishReason: "tool_calls"}
 }
 
 // runRoundTools executes the round's tool calls and reports whether the run

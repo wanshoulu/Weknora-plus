@@ -23,6 +23,9 @@ const TRUSTED_MESSAGE_TYPES = new Set([
   'addNodeRequest',
   'contextMenu',
   'dragEnd',
+  'copyRequest',
+  'pasteRequest',
+  'deleteSelectionRequest',
   'graphData',
 ]);
 

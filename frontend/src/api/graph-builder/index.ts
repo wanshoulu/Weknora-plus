@@ -254,12 +254,19 @@ export async function pollBuildTask(
   return res.data;
 }
 
+export interface DeployProgress {
+  status: string;
+  steps?: Record<string, unknown>;
+  targets?: Record<string, unknown>;
+  error?: string;
+}
+
 /** 查询部署进度（发布返回 202 后继续轮询）。 */
 export async function pollDeployStatus(
   kbId: string,
   deployId: string,
-): Promise<{ status: string; steps?: Record<string, unknown> }> {
-  const res = await get<{ success?: boolean; data?: { status: string; steps?: Record<string, unknown> } }>(
+): Promise<DeployProgress> {
+  const res = await get<{ success?: boolean; data?: DeployProgress }>(
     `${BASE}/kbs/${kbId}/deploy-status?deploy_id=${encodeURIComponent(deployId)}`,
     { timeout: 20000 },
   );
@@ -359,6 +366,8 @@ export interface GraphSaveDraftResult {
  */
 export interface SaveGraphDraftOptions {
   sourceModel?: Record<string, unknown>;
+  /** Pass through graph-builder's DRAFT_SHRINK_GUARD override after the user confirms. */
+  force?: boolean;
 }
 
 export async function saveGraphDraft(
@@ -368,7 +377,11 @@ export async function saveGraphDraft(
 ): Promise<GraphSaveDraftResult> {
   const res = await post<{ success?: boolean; data?: GraphSaveDraftResult }>(
     `${BASE}/kbs/${kbId}/save-draft`,
-    { ...doc, ...(options?.sourceModel ? { sourceModel: options.sourceModel } : {}) },
+    {
+      ...doc,
+      ...(options?.sourceModel ? { sourceModel: options.sourceModel } : {}),
+      ...(options?.force ? { force: true } : {}),
+    },
     { timeout: 60000 },
   );
   const result = res?.data;
@@ -812,15 +825,20 @@ export interface EnhanceStartResult {
   status: string;
 }
 
-/** 任务轮询响应：running 时只有状态，done 时带 reviewId/proposals */
+/** 任务轮询响应（对齐 graph-builder EnhanceTaskRegistry.poll）：running 时带 progress，
+ *  done 时 result 里带 reviewId/proposals，失败时 error 为非空字符串。 */
 export interface EnhanceTaskResult {
+  taskId?: string;
   status: string;
+  assetId?: string;
+  elapsedMs?: number;
   reviewId?: string;
   proposalId?: string;
   proposals?: ReviewItem[];
   summary?: Record<string, unknown>;
-  progress?: Record<string, unknown>;
-  error?: string;
+  progress?: Record<string, unknown> | null;
+  result?: { reviewId?: string; proposals?: ReviewItem[] } | null;
+  error?: string | { message?: string } | null;
 }
 
 /** 启动异步修复提议生成（不写图谱） */
@@ -828,7 +846,12 @@ export async function startEnhanceProposals(
   kbId: string,
   options: { severity?: string[]; ruleId?: string[] } = {},
 ): Promise<EnhanceStartResult> {
-  const body: Record<string, unknown> = { ...options };
+  // graph-builder 服务端读取 body.filters.severity / body.filters.ruleId 收窄生成范围，
+  // 早期把 options 平铺在顶层会导致筛选条件全部失效。
+  const filters: Record<string, unknown> = {};
+  if (options.severity?.length) filters.severity = options.severity;
+  if (options.ruleId?.length) filters.ruleId = options.ruleId;
+  const body: Record<string, unknown> = Object.keys(filters).length ? { filters } : {};
   const res = await post<{ success?: boolean; data?: EnhanceStartResult }>(
     `${BASE}/kbs/${kbId}/enhance-start`,
     body,
