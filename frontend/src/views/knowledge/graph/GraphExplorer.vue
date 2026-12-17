@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="graph-explorer">
     <div class="graph-explorer__toolbar">
       <div class="graph-explorer__toolbar-group graph-explorer__toolbar-group--view">
@@ -3464,9 +3464,11 @@ onCanvasMessage(msg => {
 });
 
 /* ---------- 数据加载：真实 API 优先，失败回退演示数据 ---------- */
+let graphLoadSeq = 0;
 const loadGraph = async () => {
   loadError.value = '';
   pendingPayload = null;
+  const loadSeq = ++graphLoadSeq;
   try {
     let doc: GraphDocument;
     try {
@@ -3476,6 +3478,7 @@ const loadGraph = async () => {
       const status = (fetchError as { status?: number })?.status;
       // 404 = 这个知识库还没建过图：展示空态，不画一张不存在的图。
       if (status === 404 && !demoEnabled) {
+        if (loadSeq !== graphLoadSeq) return;
         graphDoc.value = { meta: {}, nodes: [], edges: [] };
         graphMeta.value = {};
         demoMode.value = false;
@@ -3502,26 +3505,33 @@ const loadGraph = async () => {
     if (!doc || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) {
       throw new Error('invalid graph document payload');
     }
+    if (loadSeq !== graphLoadSeq) return;
     graphDoc.value = doc;
     graphMeta.value = doc.meta || {};
     // 新图载入：退出编辑态并清除脏标记（画布默认只读）
     editMode.value = false;
     connectMode.value = false;
     dirty.value = false;
-    // 按资产模板快照派生节点配色/文案（失败回退内置默认色，不阻断渲染）
+    // 按资产模板快照派生节点配色/文案（失败回退内置默认色，不阻断渲染）。
+    // 必须等模板配色就绪后再下发唯一一次 loadGraph：此前先 sendGraph 一次兜底色、
+    // 模板到达后再 sendGraph 一次模板色，画布会先闪一帧绿/橙兜底配色再跳成模板色，
+    // 并触发一次多余的 setData 重排。切库时清空旧模板样式，避免串用上一个库的配色。
+    for (const key of Object.keys(assetTypeStyle)) delete assetTypeStyle[key];
     if (doc.meta?.asset && !demoMode.value) {
-      fetchAssetTemplate(doc.meta.asset)
-        .then(tpl => {
-          for (const nt of tpl.node_types) {
-            assetTypeStyle[nt.type] = {
-              color: nt.style?.color || assetTypeStyle[nt.type]?.color,
-              label: nt.label || assetTypeStyle[nt.type]?.label,
-            };
-          }
-          sendGraph(doc);
-        })
-        .catch(() => {/* 保持默认配色 */});
+      try {
+        const tpl = await fetchAssetTemplate(doc.meta.asset);
+        if (loadSeq !== graphLoadSeq) return;
+        for (const nt of tpl.node_types) {
+          assetTypeStyle[nt.type] = {
+            color: nt.style?.color || assetTypeStyle[nt.type]?.color,
+            label: nt.label || assetTypeStyle[nt.type]?.label,
+          };
+        }
+      } catch {
+        /* 保持默认配色，不阻断渲染 */
+      }
     }
+    if (loadSeq !== graphLoadSeq) return;
     sendGraph(doc);
     // 文档就绪：若画布已 ready 且有跨 tab 挂起的定位，立刻补执行（画布未 ready
     // 的场景由 frameReady 的 watch 兜底，两个信号后到者触发）
