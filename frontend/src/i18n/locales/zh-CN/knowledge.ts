@@ -2694,6 +2694,7 @@ graphTemplate: {
     operationNotSupportedForType: '当前知识库类型不支持该操作',
     allFilesSkippedNoEngine: '所选文件类型暂无可用解析引擎，已全部跳过',
     filesSkippedNoEngine: '{count} 个文件因无可用解析引擎被跳过',
+  savedWebPagesBundled: '已自动将 {count} 个网页及其图片文件夹打包为 ZIP 上传',
     deleteSuccess: '已删除知识',
     chunkLoadFailed: '分块加载失败',
     infoCard: {

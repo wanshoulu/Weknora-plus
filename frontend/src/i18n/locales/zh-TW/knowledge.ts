@@ -2719,6 +2719,7 @@ graphTemplate: {
     operationNotSupportedForType: '當前知識庫類型不支援該操作',
     allFilesSkippedNoEngine: '所選檔案類型暫無可用解析引擎，已全部跳過',
     filesSkippedNoEngine: '{count} 個檔案因無可用解析引擎被跳過',
+  savedWebPagesBundled: '已自動將 {count} 個網頁及其圖片資料夾打包為 ZIP 上傳',
     deleteSuccess: '已刪除知識',
     chunkLoadFailed: '切塊載入失敗',
     moveToFolder: {

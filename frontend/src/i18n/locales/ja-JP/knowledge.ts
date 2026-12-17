@@ -2718,6 +2718,7 @@ graphTemplate: {
     operationNotSupportedForType: 'この操作は現在のナレッジベースのタイプでは利用できません',
     allFilesSkippedNoEngine: '利用可能な解析エンジンがないため、選択したすべてのファイルをスキップしました',
     filesSkippedNoEngine: '利用可能な解析エンジンがないため、{count}件のファイルをスキップしました',
+  savedWebPagesBundled: '保存済みウェブページ {count} 件を画像フォルダと合わせて ZIP にまとめてアップロードしました',
     deleteSuccess: 'ナレッジを削除しました。',
     chunkLoadFailed: 'チャンクの読み込みに失敗しました',
     moveToFolder: {

@@ -71,6 +71,7 @@ import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { AddIcon, FileAddIcon, UploadIcon, FolderAddIcon, LinkIcon, EditIcon } from 'tdesign-icons-vue-next'
 import { filterUploadFiles } from '../utils/uploadSources'
+import { bundleSavedWebPages } from '../utils/webArchiveBundle'
 
 const props = withDefaults(defineProps<{
   acceptFileTypes?: string
@@ -181,12 +182,40 @@ const notifyFilterResult = (result: ReturnType<typeof filterUploadFiles>, emptyA
   return true
 }
 
-const handleFilesChange = (event: Event, fromFolder: boolean) => {
+const handleFilesChange = async (event: Event, fromFolder: boolean) => {
   const input = event.target as HTMLInputElement
   const files = input.files
   if (!files || files.length === 0) return
 
-  const result = filterUploadFiles(files, {
+  const allFiles = Array.from(files)
+  if (fromFolder) {
+    try {
+      const { bundles, consumedFiles } = await bundleSavedWebPages(allFiles)
+      if (bundles.length > 0) {
+        const remaining = allFiles.filter(file => !consumedFiles.has(file))
+        const result = filterUploadFiles(remaining, {
+          supportedFileTypes: props.supportedFileTypes,
+          fromFolder: true,
+          multiFile: remaining.length > 1,
+        })
+        const emitFiles = [...bundles, ...result.validFiles]
+        if (emitFiles.length > 0) {
+          MessagePlugin.info(t('knowledgeBase.savedWebPagesBundled', { count: bundles.length }))
+          emit('files', emitFiles)
+        }
+        const validRemaining = result.validFiles.length
+        if (result.skippedCount > 0 && validRemaining > 0) {
+          MessagePlugin.warning(t('knowledgeBase.filesSkippedNoEngine', { count: result.skippedCount }))
+        }
+        input.value = ''
+        return
+      }
+    } catch {
+      // Fall through to the regular per-file filtering path.
+    }
+  }
+
+  const result = filterUploadFiles(allFiles, {
     supportedFileTypes: props.supportedFileTypes,
     fromFolder,
     multiFile: files.length > 1,

@@ -60,6 +60,29 @@ def _is_unsafe_entry(name: str) -> bool:
     return any(part == ".." for part in raw.split("/"))
 
 
+def _sniff_image_ext(head: bytes) -> str:
+    """Return an image extension for payloads with a well-known magic number."""
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head.startswith(b"BM"):
+        return ".bmp"
+    if head.startswith((b"II*\x00", b"MM\x00*")):
+        return ".tif"
+    if len(head) >= 12 and head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in (b"avif", b"avis", b"heic", b"heix", b"mif1"):
+            return ".avif"
+    if head.startswith(b"\x00\x00\x01\x00"):
+        return ".ico"
+    return ""
+
+
 def _safe_image_name(filename: str, ext: str, used: set) -> str:
     stem = os.path.splitext(filename)[0] or "image"
     stem = re.sub(r"[^0-9A-Za-z._-]+", "_", stem).strip("._") or "image"
@@ -106,6 +129,7 @@ class ZipArchiveParser(BaseParser):
 
             html_entries = []
             image_entries = []
+            other_entries = []
             for info in infos:
                 if info.is_dir():
                     continue
@@ -119,7 +143,24 @@ class ZipArchiveParser(BaseParser):
                 if ext in _HTML_EXTENSIONS:
                     html_entries.append((name, info))
                 elif ext in _IMAGE_EXTENSIONS:
-                    image_entries.append((name, info))
+                    image_entries.append((name, info, ext))
+                else:
+                    other_entries.append((name, info, ext))
+
+            # Browsers can keep an image under an unusual suffix (Zhihu saves
+            # some CDN images as ``*.image``). Detect those by magic number so
+            # they still travel with the page even when HTML references do not
+            # use a standard extension.
+            for name, info, ext in other_entries:
+                if info.file_size <= 0 or info.file_size > _MAX_IMAGE_BYTES:
+                    continue
+                try:
+                    with archive.open(info) as stream:
+                        sniffed = _sniff_image_ext(stream.read(32))
+                except Exception:
+                    sniffed = ""
+                if sniffed:
+                    image_entries.append((name, info, sniffed))
 
             if not html_entries:
                 logger.warning("No HTML content found in ZIP archive")
@@ -138,7 +179,7 @@ class ZipArchiveParser(BaseParser):
             used_names: set[str] = set()
             base_location = _ARCHIVE_BASE + quote(main_name)
 
-            for name, info in image_entries[:500]:
+            for name, info, ext in image_entries[:500]:
                 if info.file_size <= 0 or info.file_size > _MAX_IMAGE_BYTES:
                     continue
                 if len(images) >= _MAX_IMAGES:
@@ -151,7 +192,6 @@ class ZipArchiveParser(BaseParser):
                 if not payload:
                     continue
                 filename = name.rsplit("/", 1)[-1]
-                ext = os.path.splitext(filename)[1].lower()
                 safe_name = _safe_image_name(filename, ext, used_names)
                 image_path = f"images/{safe_name}"
                 images[image_path] = base64.b64encode(payload).decode("utf-8")

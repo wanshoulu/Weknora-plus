@@ -2718,6 +2718,7 @@ graphTemplate: {
     operationNotSupportedForType: 'Эта операция не поддерживается для текущего типа базы знаний',
     allFilesSkippedNoEngine: 'Все выбранные файлы были пропущены из-за отсутствия парсера',
     filesSkippedNoEngine: '{count} файл(ов) пропущено из-за отсутствия парсера',
+  savedWebPagesBundled: 'Сохранённые веб-страницы ({count}) вместе с папками изображений упакованы в ZIP для загрузки',
     deleteSuccess: 'Знание удалено!',
     chunkLoadFailed: 'Не удалось загрузить фрагменты',
     moveToFolder: {
