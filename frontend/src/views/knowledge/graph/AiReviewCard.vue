@@ -1,5 +1,5 @@
 <template>
-  <div class="ai-review-card" :class="{ 'ai-review-card--decided': !!decision }" :style="{ borderLeftColor: sevColor }">
+  <div class="ai-review-card" :class="{ 'ai-review-card--decided': !!decision }" :style="{ borderLeftColor: sevColor, background: sevBg }">
     <div class="ai-review-card__head">
       <span class="ai-review-card__badge" :style="{ color: sevColor, background: sevBg }">
         {{ t('knowledgeEditor.graphExplorer.aiReviewBadge') }} · {{ issueTypeLabel }}
@@ -67,25 +67,25 @@ const sevBg = computed(() => {
 
 <style scoped lang="less">
 .ai-review-card {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border-left: 2px solid;
-  background: var(--td-bg-color-secondarycontainer);
-  border-radius: var(--app-radius-xs, 4px);
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-left: 3px solid;
+  border-radius: 2px;
   font-size: var(--app-text-sm, 12px);
-  line-height: 1.65;
+  line-height: 1.6;
   min-width: 0;
 }
 .ai-review-card__head {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .ai-review-card__badge {
   display: inline-block;
-  padding: 2px 8px;
-  border-radius: var(--app-radius-xs, 4px);
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
   font-size: var(--app-text-xs, 11px);
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 400;
+  line-height: 18px;
 }
 .ai-review-card__issue {
   margin: 0;
@@ -93,12 +93,12 @@ const sevBg = computed(() => {
   overflow-wrap: anywhere;
 }
 .ai-review-card__new {
-  margin-top: 6px;
-  padding: 7px 9px;
-  background: color-mix(in srgb, var(--td-brand-color) 6%, transparent);
-  border-radius: var(--app-radius-xs, 4px);
-  line-height: 1.65;
-  color: #0052d9;
+  margin-top: 4px;
+  padding: 2px 4px;
+  background: color-mix(in srgb, var(--td-brand-color) 4%, transparent);
+  border-radius: 2px;
+  line-height: 1.6;
+  color: var(--td-brand-color);
   display: flex;
   gap: 6px;
   align-items: flex-start;
@@ -120,13 +120,23 @@ const sevBg = computed(() => {
   overflow-wrap: anywhere;
 }
 .ai-review-card__actions {
-  margin-top: 6px;
+  margin-top: 4px;
   display: flex;
   gap: 8px;
   align-items: center;
+  :deep(.t-button) {
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    line-height: 18px;
+    font-size: var(--app-text-sm, 12px);
+  }
+  :deep(.t-button:not(.t-button--theme-success)) {
+    color: var(--td-text-color-placeholder);
+  }
 }
 .ai-review-card__status {
-  margin-top: 6px;
+  margin-top: 4px;
   font-size: var(--app-text-xs, 11px);
   color: var(--td-text-color-placeholder);
   &--ok { color: var(--td-success-color); }

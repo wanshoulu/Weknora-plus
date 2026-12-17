@@ -6,7 +6,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='4' cy='4' r='2.4' fill='%2358a6ff'/%3E%3Ccircle cx='12' cy='6' r='2.4' fill='%233fb950'/%3E%3Ccircle cx='7' cy='12' r='2.4' fill='%23d29922'/%3E%3Cpath d='M4 4L12 6L7 12L4 4' stroke='%2330363d' fill='none'/%3E%3C/svg%3E"/>
 <!-- vis-network 9.x 样式由 JS 注入，无独立 CSS；原先引用的 cdnjs CSS 路径（dist/dist/）本就是 404 死链 -->
 <style>
-*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#ffffff;color:#1f2329;font-family:"Microsoft YaHei",Arial,sans-serif}#app{display:flex;width:100vw;height:100vh}#main{position:relative;flex:1;min-width:0}#mynetwork{width:100%;height:100%;background-color:#fafbfc;background-image:radial-gradient(#e3e8ef 1px,transparent 1px);background-size:22px 22px;border-right:1px solid #e7e9ec}#side{width:420px;background:#f7f8fa;border-left:1px solid #e7e9ec;display:flex;flex-direction:column}#topbar{position:absolute;top:12px;left:12px;right:440px;z-index:20;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}.panel{background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:auto}#stats{min-width:340px}#stats .title{font-weight:700;margin-bottom:8px;color:#1f2329}#stats .line{margin:4px 0;font-size:13px;color:#4b5563}#stats .mini{font-size:12px;color:#8c959e}#controls{display:grid;grid-template-columns:1fr;gap:8px;min-width:200px}label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}input[type=checkbox]{width:16px;height:16px}#searchWrap{position:absolute;top:12px;right:12px;z-index:20;display:flex;gap:8px}#search{background:#f7f8fa;border:1px solid #e7e9ec;color:#1f2329;padding:9px 12px;border-radius:8px;width:260px}.toolbtn{background:#f2f3f5;border:1px solid #e7e9ec;color:#1f2329;border-radius:8px;padding:8px 10px;cursor:pointer}.toolbtn:hover{border-color:#0f6fff}#sideHeader{padding:14px 16px;border-bottom:1px solid #e7e9ec;font-weight:700;color:#1f2329}#tabs{display:flex;border-bottom:1px solid #e7e9ec;background:#ffffff}.tab{flex:1;padding:10px;border:0;background:#ffffff;color:#8c959e;cursor:pointer;font-weight:700}.tab.active{color:#1f2329;background:#ffffff}#sideBody{overflow:auto;flex:1;padding:10px 10px 20px}.card{background:#ffffff;border:1px solid #e7e9ec;border-radius:8px;padding:10px 12px;margin-bottom:10px;cursor:pointer}.card:hover{border-color:#0f6fff}.card-title{font-weight:700;margin-bottom:6px;color:#1f2329}.card-meta{font-size:12px;color:#8c959e}.tag{display:inline-block;background:#e8f1ff;color:#0f6fff;border:1px solid #b8d4ff;padding:2px 8px;border-radius:4px;margin:2px;font-size:11px}.tag.action{background:#e6f9f1;color:#0d9d6c;border-color:#b3e8d2}.tag.scene{background:#fff5e6;color:#d97a00;border-color:#ffd9a3}.tag.hub{background:#f5edff;color:#7b3ff2;border-color:#ddb8ff}.tag.warn{background:#fff0e6;color:#e05c00;border-color:#ffc7a3}.empty{color:#8c959e;font-size:13px;padding:20px;text-align:center}.legend{position:absolute;bottom:12px;left:12px;z-index:20;background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;max-width:600px}.legend span{display:flex;align-items:center;gap:5px;font-size:12px;color:#4b5563}.legend .dot{width:10px;height:10px;border-radius:50%}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#ffffff;color:#1f2329;font-family:"Microsoft YaHei",Arial,sans-serif}#app{display:flex;width:100vw;height:100vh}#main{position:relative;flex:1;min-width:0}#mynetwork{width:100%;height:100%;background-color:#ffffff;border-right:1px solid #e7e9ec}#side{width:420px;background:#f7f8fa;border-left:1px solid #e7e9ec;display:flex;flex-direction:column}#topbar{position:absolute;top:12px;left:12px;right:440px;z-index:20;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}.panel{background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:auto}#stats{min-width:340px}#stats .title{font-weight:700;margin-bottom:8px;color:#1f2329}#stats .line{margin:4px 0;font-size:13px;color:#4b5563}#stats .mini{font-size:12px;color:#8c959e}#controls{display:grid;grid-template-columns:1fr;gap:8px;min-width:200px}label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}input[type=checkbox]{width:16px;height:16px}#searchWrap{position:absolute;top:12px;right:12px;z-index:20;display:flex;gap:8px}#search{background:#f7f8fa;border:1px solid #e7e9ec;color:#1f2329;padding:9px 12px;border-radius:8px;width:260px}.toolbtn{background:#f2f3f5;border:1px solid #e7e9ec;color:#1f2329;border-radius:8px;padding:8px 10px;cursor:pointer}.toolbtn:hover{border-color:#0f6fff}#sideHeader{padding:14px 16px;border-bottom:1px solid #e7e9ec;font-weight:700;color:#1f2329}#tabs{display:flex;border-bottom:1px solid #e7e9ec;background:#ffffff}.tab{flex:1;padding:10px;border:0;background:#ffffff;color:#8c959e;cursor:pointer;font-weight:700}.tab.active{color:#1f2329;background:#ffffff}#sideBody{overflow:auto;flex:1;padding:10px 10px 20px}.card{background:#ffffff;border:1px solid #e7e9ec;border-radius:8px;padding:10px 12px;margin-bottom:10px;cursor:pointer}.card:hover{border-color:#0f6fff}.card-title{font-weight:700;margin-bottom:6px;color:#1f2329}.card-meta{font-size:12px;color:#8c959e}.tag{display:inline-block;background:#e8f1ff;color:#0f6fff;border:1px solid #b8d4ff;padding:2px 8px;border-radius:4px;margin:2px;font-size:11px}.tag.action{background:#e6f9f1;color:#0d9d6c;border-color:#b3e8d2}.tag.scene{background:#fff5e6;color:#d97a00;border-color:#ffd9a3}.tag.hub{background:#f5edff;color:#7b3ff2;border-color:#ddb8ff}.tag.warn{background:#fff0e6;color:#e05c00;border-color:#ffc7a3}.empty{color:#8c959e;font-size:13px;padding:20px;text-align:center}.legend{position:absolute;bottom:12px;left:12px;z-index:20;background:rgba(255,255,255,.96);border:1px solid #e7e9ec;border-radius:8px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;max-width:600px}.legend span{display:flex;align-items:center;gap:5px;font-size:12px;color:#4b5563}.legend .dot{width:10px;height:10px;border-radius:50%}
 #minimap{position:absolute;right:14px;bottom:14px;width:180px;height:120px;background:rgba(255,255,255,.94);border:1px solid #dfe4eb;border-radius:8px;box-shadow:0 6px 18px rgba(15,23,42,.08);z-index:15;cursor:crosshair}
 #minimapLabel{position:absolute;right:16px;bottom:138px;z-index:15;font-size:10px;color:#8c959e;letter-spacing:.04em;pointer-events:none}
 .detail-section{margin-top:12px;padding-top:10px;border-top:1px solid #e7e9ec}.detail-title{font-size:12px;font-weight:700;color:#0f6fff;margin-bottom:6px}.detail-row{display:flex;align-items:flex-start;padding:3px 0;font-size:12px}.detail-label{color:#8c959e;min-width:100px;flex-shrink:0}.detail-value{color:#1f2329;word-break:break-all}.detail-desc{font-size:12px;color:#4b5563;line-height:1.6;padding:6px 8px;background:#ffffff;border-radius:6px}.detail-tags{display:flex;flex-wrap:wrap;gap:4px}.detail-tags.scrollable{max-height:180px;overflow-y:auto;padding-right:4px}
@@ -41,7 +41,7 @@ html[data-theme="dark"]{
   --vt-detail-bg:#1c1f24;--vt-detail-text:#b0b8c4;
 }
 html body{background:var(--vt-bg);color:var(--vt-text);font-family:var(--app-font-family,"Microsoft YaHei",Arial,sans-serif)}
-html body #mynetwork{background-color:var(--vt-canvas-bg);background-image:radial-gradient(var(--vt-canvas-dot) 1px,transparent 1px);border-color:var(--vt-border)}
+html body #mynetwork{background-color:var(--vt-canvas-bg);background-image:none;border-color:var(--vt-border)}
 html body #side{background:var(--vt-side-bg);border-color:var(--vt-border);color:var(--vt-text)}
 html body #topbar{background:transparent;border-color:var(--vt-border)}
 html body .panel{background:var(--vt-panel-bg);border-color:var(--vt-border);box-shadow:var(--vt-panel-shadow);color:var(--vt-text)}
@@ -144,8 +144,8 @@ function applyCanvasTheme(theme) {
       var nodeUpdates = (graphData.graph.nodes || []).map(function(n){
         if (!origNodeFonts[n.id]) origNodeFonts[n.id] = Object.assign({}, n.font || {});
         var of = origNodeFonts[n.id];
-        return { id: n.id, font: Object.assign({}, of, {
-          color: dark ? '#d1d5db' : (of.color || '#1F2329'),
+        return { id: n.id, font: Object.assign({ size: of.size || 14, strokeWidth: of.strokeWidth ?? 3 }, of, {
+          color: dark ? '#d1d5db' : (of.color || '#343434'),
           strokeColor: dark ? '#141518' : (of.strokeColor || '#ffffff')
         }) };
       });
@@ -155,8 +155,11 @@ function applyCanvasTheme(theme) {
       var edgeUpdates = (graphData.graph.edges || []).map(function(e){
         if (!origEdgeFonts[e.id]) origEdgeFonts[e.id] = Object.assign({}, e.font || {});
         var of = origEdgeFonts[e.id];
-        return { id: e.id, font: Object.assign({}, of, {
-          color: dark ? '#9aa4b2' : (of.color || '#6B7280'),
+        return { id: e.id, color: Object.assign({}, e.color || {}, {
+          color: dark ? '#8b949e' : '#59636e',
+          highlight: '#58a6ff'
+        }), font: Object.assign({ size: of.size || 11, strokeWidth: of.strokeWidth ?? 3 }, of, {
+          color: dark ? '#9aa4b2' : (of.color || '#59636e'),
           strokeColor: dark ? '#141518' : '#ffffff'
         }) };
       });
@@ -906,14 +909,11 @@ var labelMode = null;
 var showEdgeLabels = false;
 var currentLabelAll = null;
 
-/* ── LOD（Level of Detail）分级 ──
-   调研结论：大规模图可读性的第一原则是按缩放级别切换细节层级，而非全量渲染。
-   L2 (scale >= 0.90)：全标签 + 节点白描边 + 投影     —— 细读关系
-   L1 (0.38 ~ 0.90)  ：结构节点标签 + 细描边          —— 看骨架
-   L0 (< 0.38)       ：只有色块点，无标签无描边        —— 看全局分布
-   阈值按实测校准：74 节点的层级布局 fit 后 scale≈0.49，旧阈值(0.55)会把
-   默认视图判成 L0，节点被缩到 0.7 倍且没有描边，视觉上就是一片小蓝点。
-   只在与上一级不同时批量写 DataSet，避免 zoom 每帧重写。 */
+/* ── LOD：对齐 graph-builder 的静态样式策略 ──
+   原实现按缩放改写节点尺寸、描边、投影、字号和边宽，导致同一张图在不同
+   缩放级别呈现不同外观（文字忽大忽小、选中描边消失）。graph-builder 的
+   做法是保持渲染参数恒定，只用标签密度（自动/全部）控制观感，这里保留
+   缩放级别记录供调试，但不再改任何图形属性。 */
 var currentLod = null;
 function desiredLod(){
   var sc = 1;
@@ -924,48 +924,7 @@ function desiredLod(){
 }
 function applyLod(){
   if (!network || !nodes) return;
-  var lod = desiredLod();
-  if (lod === currentLod) return;
-  currentLod = lod;
-  try {
-    /* L0（远景）：叶子缩到 0.7 倍、无描边无投影，视线聚焦在骨架分布上；
-       L1（中景）：全尺寸 + 细描边，结构节点带标签；
-       L2（近景）：全尺寸 + 投影，全标签，逐个节点可读。
-       对 74 节点这种小图，视觉密度主要来自叶子点+标签，缩放叶子尺寸比
-       强行聚类（vis cluster 与物理引擎耦合、易崩）更稳且效果相当。 */
-    var upd = nodes.get().map(function(n){
-      var level = (n.level === undefined) ? 0 : n.level;
-      var isLeaf = level >= 3;
-      /* 基准值只在第一次记录：多次 LOD 切换不会累积缩放漂移 */
-      if (n.baseSize === undefined) { n.baseSize = n.size; }
-      if (n.baseBorder === undefined) { n.baseBorder = (n.borderWidth === undefined ? 2 : n.borderWidth); }
-      if (n.baseShadow === undefined) { n.baseShadow = n.shadow || { enabled: false }; }
-      if (n.baseFont === undefined) { n.baseFont = n.font || null; }
-      var base = n.baseSize;
-      /* 中景（默认 fit 后 scale≈0.47）结构标签要按屏幕像素可读：
-         1.35x 后约 10px，近景恢复原字号，避免放大后字大得喧宾夺主。 */
-      var font = n.baseFont ? Object.assign({}, n.baseFont) : undefined;
-      if (font && typeof font.size === 'number') {
-        font.size = Math.round(font.size * (lod === 1 ? 1.5 : lod === 0 ? 1.1 : 1));
-      }
-      return {
-        id: n.id,
-        borderWidth: lod >= 1 ? (n.baseBorder === undefined ? 2 : n.baseBorder) : 0,
-        size: (lod === 0 && isLeaf) ? base * 0.7 : base,
-        font: font,
-        /* 枢纽的同色柔光是层级编码的一部分，LOD 切换不能把它抹成灰影或关闭。 */
-        shadow: lod >= 1 ? n.baseShadow : { enabled: false }
-      };
-    });
-    if (upd.length) nodes.update(upd);
-    /* 远景时压细边线，减少"毛球"感；边的语义色由父页下发，LOD 只动宽度。 */
-    if (edges) {
-      edges.update(edges.get().map(function(e){
-        if (e.baseWidth === undefined) e.baseWidth = (e.width === undefined ? 1.2 : e.width);
-        return { id: e.id, width: lod === 0 ? 0.6 : e.baseWidth };
-      }));
-    }
-  } catch(_) {}
+  currentLod = desiredLod();
 }
 
 /* ── 平滑聚焦（camera 缓动 + 邻域高亮）──
@@ -1157,23 +1116,20 @@ function mount(){
   currentLabelAll = null; /* 新 DataSet，标签状态重新计算 */
   const opts = {
     nodes: {
-      /* 统一正圆：dot 是固定半径圆且标签画在圆外下方；ellipse 会被标签撑成胶囊。
-         对齐 AntV G6 组织图规范（圆形 size 统一、描边 2px、文本在节点下方）。 */
+      /* 对齐 graph-builder embed opts：正圆 dot、描边 1px、统一投影，大图降级关闭 */
       shape: 'dot',
-      borderWidth: 2,
-      /* 柔和投影，浅色点阵背景上让圆形节点浮起；大图降级关闭 */
+      borderWidth: 1,
       shadow: largeGraph
         ? {enabled: false}
-        : {enabled: true, color: 'rgba(15,23,42,0.16)', size: 8, x: 0, y: 2}
+        : {enabled: true, color: 'rgba(0,0,0,0.28)', size: 8, x: 0, y: 2}
     },
     edges: {
+      /* 对齐 graph-builder：统一细灰边 #59636e、高亮 #58a6ff、动态平滑曲线、0.4 箭头 */
       width: 1,
-      /* G6 规范：低饱和灰、宽 1、半透明；高亮用柔和蓝，避免一选节点就满屏亮蓝 */
-      color: {color: '#C8CED8', highlight: '#6E9BE8', hover: '#8C96A5', opacity: 0.85},
-      font: {size: 10, color: '#8C96A5', strokeWidth: 3, strokeColor: '#ffffff'},
-      /* 大图用直线边：省掉曲线计算；小图保留 dynamic 曲线更美观 */
+      color: {color: '#59636e', highlight: '#58a6ff', hover: '#8C96A5'},
+      font: {size: 11, color: '#59636e', strokeWidth: 3, strokeColor: '#ffffff'},
       smooth: largeGraph ? {enabled: false} : {type: 'dynamic'},
-      arrows: {to: {enabled: true, scaleFactor: 0.35}}
+      arrows: {to: {enabled: true, scaleFactor: 0.4}}
     },
     physics: physOpts,
     interaction: {

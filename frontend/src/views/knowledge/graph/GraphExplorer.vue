@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="graph-explorer">
     <div class="graph-explorer__toolbar">
       <div class="graph-explorer__toolbar-group graph-explorer__toolbar-group--view">
@@ -546,13 +546,13 @@
             <span class="graph-explorer__detail-kicker-dot" :style="{ background: nodeColor(selectedNode.type) }" />
             {{ t('knowledgeEditor.graphExplorer.detailNodeProps') }}
           </span>
+          <t-tag size="small" variant="light" class="graph-explorer__detail-type-tag" :title="nodeTypeDesc(selectedNode.type)">{{ nodeTypeDisplay(selectedNode.type) }}</t-tag>
           <button type="button" class="graph-explorer__detail-close" :aria-label="t('common.close')" @click="selectedNode = null">
             <t-icon name="close" size="14px" />
           </button>
         </div>
         <div class="graph-explorer__detail-title-row">
           <h3 class="graph-explorer__detail-name" :title="selectedNode.name">{{ selectedNode.name }}</h3>
-          <t-tag size="small" variant="light">{{ nodeTypeDisplay(selectedNode.type) }}</t-tag>
         </div>
         <!-- 头部元信息：ID + 角色 + 关联数（对齐 graph-builder PropertyPanel 的 ID/来源行） -->
         <div class="graph-explorer__detail-id">
@@ -561,7 +561,6 @@
           <span v-if="nodeRoleOf(selectedNode)" class="graph-explorer__detail-id-role">{{ nodeRoleOf(selectedNode) }}</span>
           <span class="graph-explorer__detail-id-count">{{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}</span>
         </div>
-        <p v-if="nodeTypeDesc(selectedNode.type)" class="graph-explorer__detail-typedesc">{{ nodeTypeDesc(selectedNode.type) }}</p>
         <template v-if="editMode && editingNode">
           <!-- schema 驱动表单：按模板 node_types[].fields 渲染（enum 下拉 / tags 逗号输入 / multiline 多行）
                graph-builder PropertyPanel 同款：AI 审核建议内联到对应字段下方 -->
@@ -885,20 +884,19 @@
             <span class="graph-explorer__detail-kicker-line" :style="{ background: edgeTypeColor(selectedEdge.type) }" />
             {{ t('knowledgeEditor.graphExplorer.detailEdgeProps') }}
           </span>
+          <t-tag size="small" variant="light" class="graph-explorer__detail-type-tag" :title="edgeTypeDesc(selectedEdge.type)">{{ selectedEdge.type }}</t-tag>
           <button type="button" class="graph-explorer__detail-close" :aria-label="t('common.close')" @click="selectedEdge = null">
             <t-icon name="close" size="14px" />
           </button>
         </div>
         <div class="graph-explorer__detail-title-row">
           <h3 class="graph-explorer__detail-name" :title="edgeTypeDisplay(selectedEdge.type)">{{ edgeTypeDisplay(selectedEdge.type) }}</h3>
-          <t-tag size="small" variant="light">{{ t('knowledgeEditor.graphExplorer.detailEdge') }}</t-tag>
         </div>
         <div class="graph-explorer__detail-id">
           <span class="graph-explorer__detail-id-tag">ID</span>
           <span class="graph-explorer__detail-id-code" :title="selectedEdge.id">{{ selectedEdge.id }}</span>
           <span class="graph-explorer__detail-id-role">{{ selectedEdge.type }}</span>
         </div>
-        <p v-if="edgeTypeDesc(selectedEdge.type)" class="graph-explorer__detail-typedesc">{{ edgeTypeDesc(selectedEdge.type) }}</p>
         <div class="graph-explorer__detail-endpoints">
           <button
             type="button"
@@ -3137,21 +3135,6 @@ const levelColor = (type?: string) => LEVEL_COLORS[levelOfType(type)] as string;
 /** 节点半径（vis dot 的 size 是半径）：层级定基调，度数给枢纽额外权重。
  *  graph-builder 用 8+degree*1.5 做度数映射，我们保留四色层级语义，
  *  只把度数作为增量，避免枢纽和叶子一样小、又不会让叶子被度数噪声撑大。 */
-const LEVEL_RADIUS = [20, 15, 11, 9] as const;
-const levelRadius = (type?: string, degree = 0) => {
-  const base = LEVEL_RADIUS[levelOfType(type)] as number;
-  // 对齐 graph-builder 的度数映射（8 + degree*1.5，封顶 28）：枢纽足够醒目，
-  // 叶子同时受层级下限约束，不会缩成看不见的小点
-  return Math.max(base * 0.7, Math.min(28, 8 + degree * 1.5));
-};
-/** 给层级色加透明度：枢纽节点的同色柔光，避免再引入第 5 种色相 */
-const withAlpha = (hex: string, alpha: number) => {
-  const v = hex.replace('#', '');
-  const full = v.length === 3 ? v.split('').map(x => x + x).join('') : v;
-  const n = Number.parseInt(full, 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
-};
-
 /* 非层级业务类型（实体图谱 / 金融演示）的兜底色，保持旧行为 */
 const TYPE_COLORS: Record<string, string> = {
   product: '#1667d9',
@@ -3227,8 +3210,32 @@ const toCanvasPayload = (doc: GraphDocument) => {
       const c = nodeColor(type);
       const name = String(n.name ?? n.id ?? '');
       const degree = degreeMap.get(id) || 0;
-      /* 圆形节点 + 层级色 + 度数加权：叶子保持安静，枢纽在同色柔光里浮起。
-         投影用层级色而非灰黑，避免深灰噪点把浅色画布弄脏。 */
+      const props = (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>;
+      /* 对齐 graph-builder transformNode：
+         默认圆点 + 同色描边 1px + 度数尺寸(8~30) + 统一投影；
+         审核状态 / AI 置信度通过描边颜色、虚线、tooltip 徽标体现，
+         不使用逐节点自定义字体（保留画布默认 14px）。 */
+      const rawConf = Number((n as any).confidence ?? props.confidence ?? 1);
+      const confidence = Number.isFinite(rawConf) ? rawConf : 1;
+      const reviewStatus = String(
+        (n as any).review_status ?? (n as any).reviewStatus ?? props.review_status ?? '',
+      );
+      const provenance = String((n as any).provenance ?? props.provenance ?? '');
+      let borderColor = c;
+      let borderWidth = 1;
+      let borderDashes: boolean | number[] = false;
+      if (reviewStatus === 'pending' || reviewStatus === '待审核') {
+        borderColor = '#fa8c16'; borderWidth = 2; borderDashes = [5, 3];
+      } else if (reviewStatus === 'rejected' || reviewStatus === '已驳回') {
+        borderColor = '#f5222d'; borderWidth = 2;
+      } else if (reviewStatus === 'approved' || reviewStatus === '已审核') {
+        borderColor = '#52c41a'; borderWidth = 2;
+      } else if (confidence < 0.5) {
+        borderColor = '#fa8c16'; borderWidth = 1; borderDashes = [3, 3];
+      }
+      const aiTag = provenance === 'ai' || provenance === 'AI' ? '🤖' : '';
+      const confTag = confidence < 1 ? ` [${Math.round(confidence * 100)}%]` : '';
+      const badgeTitle = [aiTag, `${name}${confTag}`, reviewStatus].filter(Boolean).join(' · ');
       return {
         id,
         shape: 'dot',
@@ -3239,22 +3246,15 @@ const toCanvasPayload = (doc: GraphDocument) => {
         domain: nodeTypeLabel(type),
         color: {
           background: c,
-          /* graph-builder 同款实心色块：描边同背景色，选中/悬停的深色描边才显得干净，
-             不再给每个节点套一圈白边（浅色点阵背景上白边会让节点像"贴纸"） */
-          border: c,
-          highlight: { background: c, border: '#1F2329' },
+          border: borderColor,
+          highlight: { background: c, border: borderColor },
           hover: { background: c, border: c },
         },
-        borderWidth: 2,
-        borderWidthSelected: 3,
-        size: levelRadius(type, degree),
-        shadow: {
-          enabled: true,
-          color: degree >= 4 ? withAlpha(c, 0.24) : 'rgba(15,23,42,0.18)',
-          size: degree >= 4 ? 16 : 8,
-          x: 0,
-          y: 2,
-        },
+        borderWidth,
+        borderWidthSelected: 2,
+        borderDashes,
+        size: Math.max(8, Math.min(30, 8 + degree * 1.5)),
+        shadow: { enabled: true, color: 'rgba(0,0,0,0.28)', size: 8, x: 0, y: 2 },
         /* 保存过的手动布局位置：重载后还原，不然用户整理的布局一次刷新就没了 */
         ...(((n as any).x !== undefined && (n as any).y !== undefined)
           ? { x: Number((n as any).x), y: Number((n as any).y) }
@@ -3262,14 +3262,8 @@ const toCanvasPayload = (doc: GraphDocument) => {
         /* 所有节点都带基础标签：默认「显示全部标签」开启时叶子也有名字（graph-builder 同款），
            关闭后由画布按缩放级别自动收敛为结构节点标签。 */
         label: name,
-        font: {
-          color: level <= 2 ? '#1F2329' : '#334155',
-          size: level === 0 ? 15 : 13,
-          face: 'inherit', strokeWidth: 3, strokeColor: '#ffffff',
-          vadjust: level === 0 ? 3 : 2,
-        },
-        title: String(n.description || n.name || n.id || ''),
-        props: (n.props && typeof n.props === 'object' ? n.props : {}) as Record<string, unknown>,
+        title: badgeTitle || String(n.description || n.name || n.id || ''),
+        props,
       };
     });
   const edges = rawEdges
@@ -3286,11 +3280,12 @@ const toCanvasPayload = (doc: GraphDocument) => {
       edgeType: String(e.type ?? 'related_to'),
       label: '',
       title: String(e.type ?? 'related_to'),
-      color: { color: edgeTypeColor(e.type), highlight: '#6E9BE8', hover: '#6E9BE8', opacity: 0.9 },
-      width: String(e.type ?? 'has_child') === 'has_child' ? 0.9 : 1.35,
-      font: { size: 11, color: '#6B7280', strokeWidth: 3, strokeColor: '#ffffff' },
-      arrows: { to: { enabled: true, scaleFactor: 0.35 } },
-      smooth: { enabled: true, type: 'continuous' },
+      /* 对齐 graph-builder transformCanvas：统一细灰边、无逐边字体、0.4 箭头、动态平滑；
+         暗色主题下由画布 applyCanvasTheme 统一提亮边色。 */
+      color: { color: '#59636e', highlight: '#58a6ff', hover: '#8C96A5' },
+      width: 1,
+      arrows: { to: { enabled: true, scaleFactor: 0.4 } },
+      smooth: { enabled: true, type: 'dynamic' },
       // 边的 schema 字段随画布透传，保存草稿时带回
       props: ((e as any).props && typeof (e as any).props === 'object' ? (e as any).props : {}) as Record<string, unknown>,
     }));
@@ -5542,7 +5537,7 @@ onUnmounted(() => {
 .graph-explorer__panel--detail {
   /* 详情随内容自然增高，由侧栏统一滚动，不再自己抢高度 */
   flex: 0 0 auto;
-  padding: 14px 16px 12px;
+  padding: 12px 14px;
 }
 .graph-explorer__panel--empty {
   display: flex;
@@ -5977,9 +5972,9 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 6px;
-  padding: 0 0 10px;
-  margin: 0 0 12px;
-  border-bottom: 1px solid var(--td-component-stroke);
+  padding: 0;
+  margin: 0 0 8px;
+  border-bottom: 0;
   font-size: 11px;
   line-height: 1.4;
   color: var(--td-text-color-placeholder);
@@ -5987,21 +5982,21 @@ onUnmounted(() => {
 }
 .graph-explorer__detail-id-tag {
   flex-shrink: 0;
-  padding: 1px 4px;
+  padding: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 9.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1.4;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   color: var(--td-text-color-placeholder);
-  border: 1px solid var(--td-component-stroke);
-  border-radius: 3px;
+  border: 0;
+  border-radius: 0;
 }
 .graph-explorer__detail-id-code {
   flex: 0 1 auto;
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--td-text-color-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -6009,12 +6004,13 @@ onUnmounted(() => {
 }
 .graph-explorer__detail-id-role {
   flex-shrink: 0;
-  padding: 1px 6px;
-  font-size: 10.5px;
-  line-height: 1.5;
+  padding: 0 0 0 8px;
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--td-text-color-secondary);
-  background: var(--td-bg-color-component);
-  border-radius: 999px;
+  background: transparent;
+  border-left: 1px solid var(--td-component-stroke);
+  border-radius: 0;
 }
 .graph-explorer__detail-id-count {
   margin-left: auto;
@@ -6037,7 +6033,7 @@ onUnmounted(() => {
 .graph-explorer__detail-group {
   margin: 0;
   border: 0;
-  border-top: 1px solid var(--td-component-stroke);
+  border-top: 0;
   border-radius: 0;
   overflow: visible;
   background: transparent;
@@ -6046,15 +6042,16 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 2px 8px;
+  padding: 6px 10px;
   font-size: 12px;
   font-weight: 600;
   color: var(--td-text-color-primary);
-  background: transparent;
+  background: var(--td-bg-color-secondarycontainer, #f3f3f3);
+  border-radius: 2px;
   cursor: pointer;
   list-style: none;
   user-select: none;
-  transition: color 0.15s ease;
+  transition: background 0.15s ease;
   &::before {
     content: '';
     width: 4px; height: 4px;
@@ -6065,7 +6062,10 @@ onUnmounted(() => {
     opacity: 0.55;
     transition: transform 0.18s ease;
   }
-  &:hover { color: var(--td-brand-color); }
+  &:hover { background: var(--td-bg-color-container-hover); }
+}
+.graph-explorer__detail-group[open] > .graph-explorer__detail-group-title {
+  margin-bottom: 8px;
 }
 .graph-explorer__detail-group[open] > .graph-explorer__detail-group-title::before {
   transform: rotate(-135deg);
@@ -6080,13 +6080,14 @@ onUnmounted(() => {
   font-size: 10.5px;
   font-weight: 500;
   line-height: 1;
-  color: var(--td-text-color-secondary);
-  background: var(--td-bg-color-component);
+  color: var(--td-text-color-placeholder);
+  background: transparent;
   border-radius: 999px;
   font-variant-numeric: tabular-nums;
+  font-weight: 400;
 }
 .graph-explorer__detail-group .graph-explorer__detail-props {
-  padding: 2px 2px 14px;
+  padding: 0 2px 12px;
 }
 .graph-explorer__raw {
   margin-top: 0;
@@ -6581,7 +6582,7 @@ onUnmounted(() => {
 .graph-explorer__detail-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   margin-bottom: 4px;
 }
@@ -6589,10 +6590,14 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--td-text-color-placeholder);
+  letter-spacing: 0;
+  color: var(--td-text-color-primary);
+}
+.graph-explorer__detail-type-tag {
+  flex-shrink: 0;
+  margin: 0;
 }
 .graph-explorer__detail-kicker-dot {
   width: 8px;
@@ -6615,9 +6620,9 @@ onUnmounted(() => {
 .graph-explorer__detail-title-row .graph-explorer__detail-name {
   flex: 1;
   min-width: 0;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.35;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
   white-space: normal;
   word-break: break-word;
   display: -webkit-box;
@@ -6752,10 +6757,10 @@ onUnmounted(() => {
 }
 .graph-explorer__detail-props-title {
   margin: 0 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  color: var(--td-text-color-secondary);
+  letter-spacing: 0;
+  color: var(--td-text-color-primary);
 }
 /* 面板内全部输入控件字号统一（TDesign small=12px 基准，与字段 label 同级） */
 aside :deep(.t-input__inner),
@@ -6771,18 +6776,18 @@ aside :deep(.t-select) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
-  font-size: 11.5px;
-  font-weight: 500;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 400;
   line-height: 18px;
   color: var(--td-brand-color);
   background: transparent;
   border: 0;
-  border-radius: 4px;
+  border-radius: 2px;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s ease, opacity 0.15s ease;
-  &:hover { background: var(--td-brand-color-light); }
+  &:hover { background: transparent; opacity: 0.8; }
   &:disabled { cursor: default; opacity: 0.65; background: transparent; }
 }
 .graph-explorer__group-ai-icon {
@@ -6805,14 +6810,23 @@ aside :deep(.t-select) {
 /* tags 可编辑标签器（graph-builder TagsInput 同款：每条可删 + 输入回车添加） */
 .graph-explorer__tag-editor {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
   gap: 4px;
-  align-items: center;
 }
-.graph-explorer__tag-item--editable {
-  display: inline-flex;
+.graph-explorer__tag-item.graph-explorer__tag-item--editable {
+  display: flex;
   align-items: center;
-  gap: 3px;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 22px;
+  padding: 1px 8px;
+  font-size: 12px;
+  line-height: 20px;
+  background: var(--td-bg-color-secondarycontainer, #fafafa);
+  border: 1px solid var(--td-component-stroke, #d9d9d9);
+  border-radius: 2px;
 }
 .graph-explorer__tag-remove {
   display: inline-flex;
@@ -6829,58 +6843,60 @@ aside :deep(.t-select) {
   &:hover { color: var(--td-error-color); background: var(--td-bg-color-container-hover); }
 }
 .graph-explorer__tag-input {
-  flex: 1 1 90px;
-  min-width: 80px;
-  border: 0;
-  border-bottom: 1px dashed var(--td-component-stroke);
-  background: transparent;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  border: 1px solid var(--td-component-border, #d9d9d9);
+  border-radius: 2px;
+  background: var(--td-bg-color-container);
   font-size: var(--app-text-sm);
   line-height: 20px;
-  padding: 1px 2px;
+  padding: 0 8px;
   color: var(--td-text-color-primary);
   outline: none;
-  &:focus { border-bottom-color: var(--td-brand-color); }
+  &:hover { border-color: var(--td-brand-color-hover, #8ab4ff); }
+  &:focus { border-color: var(--td-brand-color); }
 }
 /* ===== 表单式字段块（对齐 graph-builder PropertyPanel BlockField：label 上、值下）===== */
 /* 输入控件：antd bordered=false 风格（白底无框，hover/focus 细边框）——对齐 graph-builder 实测截图 */
 .graph-explorer__field-block :deep(.t-input),
 .graph-explorer__field-block :deep(.t-textarea__inner),
 .graph-explorer__field-block :deep(.t-select) {
-  border-radius: var(--app-radius-xs);
+  border-radius: 2px;
 }
 .graph-explorer__field-block :deep(.t-input) {
-  background: transparent;
-  border-color: transparent;
-  padding-left: 6px;
-  padding-right: 6px;
-  &:hover { border-color: var(--td-component-stroke); }
+  background: var(--td-bg-color-container);
+  border-color: var(--td-component-border, #d9d9d9);
+  padding-left: 8px;
+  padding-right: 8px;
+  &:hover { border-color: var(--td-brand-color-hover, #8ab4ff); }
   &:focus-within,
   &.t-is-focused {
     border-color: var(--td-brand-color);
-    background: var(--td-bg-color-container);
   }
 }
 .graph-explorer__field-block :deep(.t-textarea__inner) {
-  background: transparent;
-  border-color: transparent;
-  padding: 3px 6px;
-  &:hover { border-color: var(--td-component-stroke); }
+  background: var(--td-bg-color-container);
+  border: 1px solid var(--td-component-border, #d9d9d9);
+  border-radius: 2px;
+  padding: 3px 8px;
+  &:hover { border-color: var(--td-brand-color-hover, #8ab4ff); }
   &:focus {
     border-color: var(--td-brand-color);
-    background: var(--td-bg-color-container);
   }
 }
 .graph-explorer__field-block {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   min-width: 0;
   &:last-child { margin-bottom: 0; }
 }
 .graph-explorer__field-block-label {
-  margin: 0 0 3px;
-  font-size: 11.5px;
-  font-weight: 500;
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 400;
   line-height: 18px;
-  color: var(--td-text-color-secondary);
+  color: var(--td-text-color-primary);
   display: flex;
   align-items: center;
   gap: 4px;
