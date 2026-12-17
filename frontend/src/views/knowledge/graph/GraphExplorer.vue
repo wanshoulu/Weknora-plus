@@ -556,6 +556,7 @@
         </div>
         <!-- 头部元信息：ID + 角色 + 关联数（对齐 graph-builder PropertyPanel 的 ID/来源行） -->
         <div class="graph-explorer__detail-id">
+          <span class="graph-explorer__detail-id-tag">ID</span>
           <span class="graph-explorer__detail-id-code" :title="selectedNode.id">{{ selectedNode.id }}</span>
           <span v-if="nodeRoleOf(selectedNode)" class="graph-explorer__detail-id-role">{{ nodeRoleOf(selectedNode) }}</span>
           <span class="graph-explorer__detail-id-count">{{ t('knowledgeEditor.graphExplorer.detailRelations', { n: nodeDegree(selectedNode.id) }) }}</span>
@@ -631,8 +632,9 @@
           <!-- 审核入口 + 全部无问题横幅 -->
           <div class="graph-explorer__ai-review">
             <t-button
+              class="graph-explorer__detail-action-btn"
               size="small"
-              variant="dashed"
+              variant="outline"
               :loading="aiReviewing"
               :disabled="!editingNode"
               @click="runAiReview"
@@ -677,7 +679,7 @@
                 :disabled="aiGroupRunning.has(group.title)"
                 @click.stop.prevent="runGroupReview(group.title, group.rows.filter(r => r.type !== 'scenes').map(r => r.key))"
               >
-                <span class="graph-explorer__group-ai-icon">💡</span>
+                <t-icon name="robot" size="12px" class="graph-explorer__group-ai-icon" />
                 <span v-if="aiGroupRunning.has(group.title)" class="graph-explorer__group-ai-spinner"></span>
                 <span v-else class="graph-explorer__group-ai-text">{{ t('knowledgeEditor.graphExplorer.aiGroupReview') }}</span>
               </button>
@@ -704,7 +706,7 @@
                   <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
                     <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
                       {{ tg }}
-                      <button type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)" :title="t('knowledgeEditor.graphExplorer.tagRemoveTip')">✕</button>
+                      <button type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)" :title="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
                     </span>
                     <input
                       class="graph-explorer__tag-input"
@@ -775,7 +777,7 @@
                 <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
                   <span v-for="tg in tagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
                     {{ tg }}
-                    <button type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)">✕</button>
+                    <button type="button" class="graph-explorer__tag-remove" @click="removeTag(row.key, tg)" :aria-label="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
                   </span>
                   <input class="graph-explorer__tag-input" :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')" @keydown.enter.prevent="onTagAdd(row.key, $event)" />
                 </div>
@@ -798,13 +800,13 @@
               </div>
             </template>
           </div>
-          <!-- 上游取证：同一节点在**已发布版本**里的字段与关联边。
-               画布是草稿、这里是已发布版本，两者可能不一致，所以独立成入口而不是覆盖上面的数据 -->
-          <div class="graph-explorer__ai-review">
+          <!-- 详情底部操作区：上游取证 / AI 审核（同排轻量按钮，不抢字段内容层级） -->
+          <div class="graph-explorer__detail-actions">
             <t-tooltip :content="t('knowledgeEditor.graphExplorer.detailForensicsTip')">
               <t-button
+                class="graph-explorer__detail-action-btn"
                 size="small"
-                variant="dashed"
+                variant="outline"
                 :loading="detailLoading"
                 @click="loadDetailForSelected"
               >
@@ -812,18 +814,19 @@
                 {{ t('knowledgeEditor.graphExplorer.detailForensics') }}
               </t-button>
             </t-tooltip>
-          </div>
-          <!-- AI 辅助审核：浏览模式直接对选中节点逐字段审（采纳即写画布+静默保存草稿） -->
-          <div class="graph-explorer__ai-review">
             <t-button
+              class="graph-explorer__detail-action-btn"
               size="small"
-              variant="dashed"
+              variant="outline"
               :loading="aiReviewing"
               @click="runAiReview"
             >
               <template #icon><t-icon name="robot" /></template>
               {{ aiReviewItems.length ? t('knowledgeEditor.graphExplorer.aiReReview') : t('knowledgeEditor.graphExplorer.aiReview') }}
             </t-button>
+          </div>
+          <!-- AI 辅助审核：浏览模式直接对选中节点逐字段审（采纳即写画布+静默保存草稿） -->
+          <div class="graph-explorer__ai-review">
             <div v-if="aiRanOnce && !aiReviewing && !aiReviewItems.length" class="graph-explorer__ai-clean">
               {{ t('knowledgeEditor.graphExplorer.aiAllClean') }}
             </div>
@@ -841,7 +844,10 @@
           </div>
           <!-- 直接关联列表：点击跳转选中 -->
           <div v-if="nodeNeighbors(selectedNode.id).length" class="graph-explorer__neighbors">
-            <p class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.neighborsTitle') }}</p>
+            <p class="graph-explorer__neighbors-head">
+              <span class="graph-explorer__detail-props-title">{{ t('knowledgeEditor.graphExplorer.neighborsTitle') }}</span>
+              <span class="graph-explorer__neighbors-count">{{ nodeNeighbors(selectedNode.id).length }}</span>
+            </p>
             <button
               v-for="nb in nodeNeighbors(selectedNode.id)"
               :key="nb.id"
@@ -888,6 +894,7 @@
           <t-tag size="small" variant="light">{{ t('knowledgeEditor.graphExplorer.detailEdge') }}</t-tag>
         </div>
         <div class="graph-explorer__detail-id">
+          <span class="graph-explorer__detail-id-tag">ID</span>
           <span class="graph-explorer__detail-id-code" :title="selectedEdge.id">{{ selectedEdge.id }}</span>
           <span class="graph-explorer__detail-id-role">{{ selectedEdge.type }}</span>
         </div>
@@ -975,7 +982,7 @@
               <div v-if="row.type === 'tags'" class="graph-explorer__tag-editor">
                 <span v-for="tg in edgeTagListOf(row.key)" :key="tg" class="graph-explorer__tag-item graph-explorer__tag-item--editable">
                   {{ tg }}
-                  <button type="button" class="graph-explorer__tag-remove" @click="removeEdgeTag(row.key, tg)">✕</button>
+                  <button type="button" class="graph-explorer__tag-remove" @click="removeEdgeTag(row.key, tg)" :aria-label="t('knowledgeEditor.graphExplorer.tagRemoveTip')"><t-icon name="close" size="10px" /></button>
                 </span>
                 <input class="graph-explorer__tag-input" :placeholder="t('knowledgeEditor.graphExplorer.tagAddPlaceholder')" @keydown.enter.prevent="onEdgeTagAdd(row.key, $event)" />
               </div>
@@ -1018,10 +1025,11 @@
           </div>
           <!-- 边的 AI 辅助审核（后端 node-review 原生支持 kind:edge）：
                按当前边类型的全部模板字段发起审核，建议卡内联到对应字段下方 -->
-          <div class="graph-explorer__ai-review">
+          <div class="graph-explorer__detail-actions graph-explorer__detail-actions--single">
             <t-button
+              class="graph-explorer__detail-action-btn"
               size="small"
-              variant="dashed"
+              variant="outline"
               :loading="edgeReviewRunning"
               :disabled="!canEditCanvas"
               @click="runEdgeReview"
@@ -1029,6 +1037,8 @@
               <template #icon><t-icon name="robot" /></template>
               {{ edgeReviewItems.length ? t('knowledgeEditor.graphExplorer.aiReReview') : t('knowledgeEditor.graphExplorer.aiReview') }}
             </t-button>
+          </div>
+          <div class="graph-explorer__ai-review">
             <div v-if="edgeReviewRan && !edgeReviewRunning && !edgeReviewItems.length" class="graph-explorer__ai-clean">
               {{ t('knowledgeEditor.graphExplorer.aiAllClean') }}
             </div>
@@ -5523,8 +5533,8 @@ onUnmounted(() => {
 .graph-explorer__panel {
   flex: 0 0 auto;
   border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-sm);
-  padding: 16px 18px;
+  border-radius: 8px;
+  padding: 14px 16px;
   background: var(--td-bg-color-container);
   min-width: 0;
   overflow: visible;
@@ -5532,6 +5542,7 @@ onUnmounted(() => {
 .graph-explorer__panel--detail {
   /* 详情随内容自然增高，由侧栏统一滚动，不再自己抢高度 */
   flex: 0 0 auto;
+  padding: 14px 16px 12px;
 }
 .graph-explorer__panel--empty {
   display: flex;
@@ -5545,29 +5556,29 @@ onUnmounted(() => {
   align-items: center;
   text-align: center;
   gap: 6px;
-  padding: 30px 20px;
+  padding: 34px 18px;
 }
 .graph-explorer__detail-empty-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
-  margin-bottom: 4px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 2px;
+  border-radius: 10px;
   background: var(--td-bg-color-component);
   color: var(--td-text-color-placeholder);
 }
 .graph-explorer__detail-empty-title {
   margin: 0;
-  font-size: var(--app-text-base);
+  font-size: var(--app-text-md);
   font-weight: 600;
   color: var(--td-text-color-secondary);
 }
 .graph-explorer__detail-empty-desc {
   margin: 0;
   max-width: 240px;
-  font-size: var(--app-text-xs);
+  font-size: 12px;
   line-height: 1.6;
   color: var(--td-text-color-placeholder);
 }
@@ -5578,7 +5589,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: var(--app-text-xs);
+  font-size: 11.5px;
   line-height: 1.6;
   color: var(--td-text-color-secondary);
 }
@@ -5960,89 +5971,125 @@ onUnmounted(() => {
   white-space: pre-wrap;
 }
 /* 对齐 graph-builder：ID/来源行、类型描述、阶段分组折叠、空值占位、raw 原始块 */
-/* 详情元信息条：ID（等宽）/ 角色 / 关联数，弱化但成组可扫读（graph-builder ID 行同款） */
+/* 详情元信息条：ID（等宽）/ 角色 / 关联数，轻量分隔线收束头部（graph-builder ID 行同款） */
 .graph-explorer__detail-id {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  padding: 6px 8px;
-  margin: 0 0 8px;
-  border-radius: var(--app-radius-sm, 6px);
-  background: var(--td-bg-color-component);
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--td-text-color-secondary);
+  gap: 4px 6px;
+  padding: 0 0 10px;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--td-component-stroke);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--td-text-color-placeholder);
   overflow-wrap: anywhere;
 }
-.graph-explorer__detail-id-code {
+.graph-explorer__detail-id-tag {
+  flex-shrink: 0;
+  padding: 1px 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  color: var(--td-text-color-primary);
-  word-break: break-all;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--td-text-color-placeholder);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: 3px;
+}
+.graph-explorer__detail-id-code {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--td-text-color-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .graph-explorer__detail-id-role {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  line-height: 1.5;
   color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-component);
+  border-radius: 999px;
 }
 .graph-explorer__detail-id-count {
   margin-left: auto;
   flex-shrink: 0;
   color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
 }
 .graph-explorer__detail-typedesc {
-  margin: 0 0 8px;
-  font-size: var(--app-text-xs);
-  line-height: 1.55;
+  margin: 0 0 12px;
+  padding: 0 0 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
   color: var(--td-text-color-secondary);
-  padding: 6px 8px;
-  background: var(--td-bg-color-container-hover);
-  border-radius: var(--app-radius-xs);
+  border-left: 2px solid var(--td-component-stroke);
 }
 .graph-explorer__detail-row.is-empty .graph-explorer__detail-value {
   color: var(--td-text-color-placeholder);
   font-style: italic;
 }
 .graph-explorer__detail-group {
-  margin-bottom: 8px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-sm, 6px);
-  overflow: hidden;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--td-component-stroke);
+  border-radius: 0;
+  overflow: visible;
+  background: transparent;
 }
 .graph-explorer__detail-group-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 9px;
-  font-size: var(--app-text-sm);
-  font-weight: 500;
+  padding: 10px 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--td-text-color-primary);
-  background: var(--td-bg-color-container-hover);
+  background: transparent;
   cursor: pointer;
   list-style: none;
   user-select: none;
+  transition: color 0.15s ease;
   &::before {
     content: '';
-    width: 5px; height: 5px;
+    width: 4px; height: 4px;
+    flex-shrink: 0;
     border-right: 1.5px solid currentColor;
     border-bottom: 1.5px solid currentColor;
     transform: rotate(45deg);
-    transition: transform var(--app-motion-fast);
+    opacity: 0.55;
+    transition: transform 0.18s ease;
   }
+  &:hover { color: var(--td-brand-color); }
 }
 .graph-explorer__detail-group[open] > .graph-explorer__detail-group-title::before {
   transform: rotate(-135deg);
 }
 .graph-explorer__detail-group-count {
-  margin-left: auto;
-  font-size: var(--app-text-xs);
-  font-weight: 400;
-  color: var(--td-text-color-placeholder);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-component);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
 }
 .graph-explorer__detail-group .graph-explorer__detail-props {
-  padding: 6px 10px 9px;
+  padding: 2px 2px 14px;
 }
 .graph-explorer__raw {
-  margin-top: 10px;
+  margin-top: 0;
 }
 /* ===== 新建节点弹窗 ===== */
 .graph-explorer__addnode {
@@ -6139,52 +6186,91 @@ onUnmounted(() => {
   gap: 6px;
 }
 .graph-explorer__raw-pre {
-  margin: 0;
-  padding: 8px 9px;
-  max-height: 260px;
+  margin: 0 2px 10px;
+  padding: 10px 10px;
+  max-height: 220px;
   overflow: auto;
-  font-size: var(--app-text-xs);
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
   color: var(--td-text-color-secondary);
   background: var(--td-bg-color-page);
+  border-radius: 6px;
 }
 .graph-explorer__neighbors {
-  margin-top: 8px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--td-component-stroke);
+}
+.graph-explorer__neighbors-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+.graph-explorer__neighbors-head .graph-explorer__detail-props-title {
+  margin: 0;
+}
+.graph-explorer__neighbors-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-component);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
 }
 .graph-explorer__neighbor-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 6px 6px;
-  margin: 0 -6px;
+  padding: 5px 6px;
+  margin: 0;
   border: 0;
   background: transparent;
-  border-radius: var(--app-radius-xs);
+  border-radius: 6px;
   cursor: pointer;
   text-align: left;
-  font-size: var(--app-text-sm);
+  font-size: 12px;
   line-height: 1.5;
   transition: background var(--app-motion-instant) ease;
-  &:hover { background: var(--td-bg-color-secondarycontainer); }
+  &:hover { background: var(--td-bg-color-container-hover); }
 }
 .graph-explorer__neighbor-arrow {
   color: var(--td-text-color-placeholder);
   flex-shrink: 0;
+  width: 12px;
+  text-align: center;
+  font-size: 11px;
 }
 .graph-explorer__neighbor-name {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--td-text-color-primary);
 }
 .graph-explorer__neighbor-type {
-  color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-2xs);
   flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-component);
+  border-radius: 999px;
 }
 .graph-explorer__edge-dialog-tip {
   margin: 0 0 10px;
@@ -6201,7 +6287,7 @@ onUnmounted(() => {
   display: flex;
 }
 .graph-explorer__ai-review {
-  margin-top: 12px;
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -6212,9 +6298,29 @@ onUnmounted(() => {
   padding: 8px 10px;
   border-left: 3px solid var(--td-success-color);
   background: rgba(43, 164, 113, 0.06);
-  border-radius: var(--td-radius-small);
-  font-size: var(--app-text-xs);
+  border-radius: 4px;
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--td-success-color);
+}
+/* 详情底部操作区：同排轻量按钮（上游取证 / AI 审核） */
+.graph-explorer__detail-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--td-component-stroke);
+}
+.graph-explorer__detail-actions--single {
+  grid-template-columns: 1fr;
+}
+.graph-explorer__detail-actions > * {
+  min-width: 0;
+}
+.graph-explorer__detail-action-btn {
+  width: 100%;
+  font-size: 11.5px;
 }
 /* 浏览态 tags 字段：逗号文本 → 标签片 */
 .graph-explorer__detail-tags {
@@ -6477,7 +6583,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .graph-explorer__detail-kicker {
   display: inline-flex;
@@ -6485,7 +6591,7 @@ onUnmounted(() => {
   gap: 6px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   color: var(--td-text-color-placeholder);
 }
 .graph-explorer__detail-kicker-dot {
@@ -6504,13 +6610,13 @@ onUnmounted(() => {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .graph-explorer__detail-title-row .graph-explorer__detail-name {
   flex: 1;
   min-width: 0;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   line-height: 1.35;
   white-space: normal;
   word-break: break-word;
@@ -6521,7 +6627,7 @@ onUnmounted(() => {
 }
 .graph-explorer__detail-title-row .t-tag {
   flex-shrink: 0;
-  margin-top: 2px;
+  margin-top: 3px;
 }
 .graph-explorer__detail-close {
   flex-shrink: 0;
@@ -6551,11 +6657,20 @@ onUnmounted(() => {
   background: transparent;
   cursor: pointer;
   color: var(--td-text-color-secondary);
-  display: flex;
-  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: -3px;
+  margin-right: -4px;
+  padding: 0;
+  border-radius: 6px;
+  transition: background 0.15s ease, color 0.15s ease;
 
   &:hover {
     color: var(--td-text-color-primary);
+    background: var(--td-bg-color-container-hover);
   }
 }
 
@@ -6585,7 +6700,28 @@ onUnmounted(() => {
 }
 
 .graph-explorer__edit-field {
-  margin-top: 8px;
+  margin-top: 10px;
+}
+.graph-explorer__edit-field-group {
+  margin-bottom: 10px;
+}
+.graph-explorer__edit-field-label {
+  margin: 0 0 3px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--td-text-color-secondary);
+}
+.graph-explorer__edit-required {
+  color: var(--td-error-color);
+  font-style: normal;
+  margin-left: 2px;
+}
+.graph-explorer__edit-field-hint {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--td-text-color-placeholder);
 }
 .graph-explorer__edit-prop {
   display: flex;
@@ -6602,21 +6738,23 @@ onUnmounted(() => {
 .graph-explorer__edit-actions {
   display: flex;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--td-component-stroke);
 }
 .graph-explorer__detail-props {
-  margin-top: 10px;
-  border-top: 1px dashed var(--td-component-stroke);
-  padding-top: 8px;
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 2px;
 }
 .graph-explorer__detail-props--scenes {
   min-width: 0;
 }
 .graph-explorer__detail-props-title {
   margin: 0 0 8px;
-  font-size: var(--app-text-xs);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--td-text-color-secondary);
 }
 /* 面板内全部输入控件字号统一（TDesign small=12px 基准，与字段 label 同级） */
@@ -6632,22 +6770,25 @@ aside :deep(.t-select) {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  font-size: var(--app-text-xs);
+  gap: 4px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 18px;
   color: var(--td-brand-color);
-  background: var(--td-brand-color-light);
-  border: 1px solid var(--td-brand-color);
-  border-radius: var(--td-radius-default);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
-  transition: opacity var(--app-motion-instant) ease;
-  &:hover { opacity: 0.82; }
-  &:disabled { cursor: default; opacity: 0.65; }
+  transition: background 0.15s ease, opacity 0.15s ease;
+  &:hover { background: var(--td-brand-color-light); }
+  &:disabled { cursor: default; opacity: 0.65; background: transparent; }
 }
 .graph-explorer__group-ai-icon {
-  font-size: var(--app-text-sm);
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
   line-height: 1;
 }
 .graph-explorer__group-ai-spinner {
@@ -6674,15 +6815,18 @@ aside :deep(.t-select) {
   gap: 3px;
 }
 .graph-explorer__tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   border: 0;
   background: transparent;
   color: var(--td-text-color-placeholder);
-  font-size: var(--app-text-2xs);
-  line-height: 1;
   cursor: pointer;
-  padding: 1px;
-  border-radius: var(--td-radius-small);
-  &:hover { color: var(--td-error-color); background: var(--td-bg-color-secondarycontainer); }
+  padding: 0;
+  border-radius: 3px;
+  &:hover { color: var(--td-error-color); background: var(--td-bg-color-container-hover); }
 }
 .graph-explorer__tag-input {
   flex: 1 1 90px;
@@ -6727,15 +6871,16 @@ aside :deep(.t-select) {
   }
 }
 .graph-explorer__field-block {
-  margin-bottom: 6px;
+  margin-bottom: 10px;
   min-width: 0;
   &:last-child { margin-bottom: 0; }
 }
 .graph-explorer__field-block-label {
-  margin: 0 0 2px;
-  font-size: var(--app-text-sm);
+  margin: 0 0 3px;
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 18px;
-  color: var(--td-text-color-primary);
+  color: var(--td-text-color-secondary);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -6793,12 +6938,12 @@ aside :deep(.t-select) {
   display: inline-block;
   max-width: 100%;
   padding: 1px 7px;
-  font-size: var(--app-text-sm);
+  font-size: 11.5px;
   line-height: 20px;
   color: var(--td-text-color-primary);
   background: var(--td-bg-color-secondarycontainer);
   border: 1px solid var(--td-component-stroke);
-  border-radius: var(--td-radius-default);
+  border-radius: 4px;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -6833,20 +6978,21 @@ aside :deep(.t-select) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--app-text-sm);
+  font-size: 12px;
   font-family: inherit;
   line-height: 1.5;
   color: var(--td-text-color-primary);
-  background: var(--td-bg-color-secondarycontainer);
-  border-radius: var(--app-radius-sm);
-  border: 1px solid transparent;
-  padding: 2px 8px;
+  background: var(--td-bg-color-container-hover);
+  border-radius: 6px;
+  border: 1px solid var(--td-component-stroke);
+  padding: 4px 10px;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 .graph-explorer__endpoint:hover {
   border-color: var(--td-brand-color);
-  background: var(--td-bg-color-container-hover);
+  background: var(--td-bg-color-container);
+  color: var(--td-brand-color);
 }
 .graph-explorer__endpoint-arrow {
   color: var(--td-text-color-placeholder);
