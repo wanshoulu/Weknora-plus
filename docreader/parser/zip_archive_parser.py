@@ -70,17 +70,33 @@ def _sniff_image_ext(head: bytes) -> str:
         return ".gif"
     if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return ".webp"
-    if head.startswith(b"BM"):
+    if (
+        len(head) >= 26
+        and head[:2] == b"BM"
+        and head[6:10] == b"\x00\x00\x00\x00"
+        and 14 <= int.from_bytes(head[10:14], "little") < int.from_bytes(head[2:6], "little")
+    ):
         return ".bmp"
     if head.startswith((b"II*\x00", b"MM\x00*")):
         return ".tif"
     if len(head) >= 12 and head[4:8] == b"ftyp":
         brand = head[8:12]
-        if brand in (b"avif", b"avis", b"heic", b"heix", b"mif1"):
+        if brand in (b"avif", b"avis"):
             return ".avif"
-    if head.startswith(b"\x00\x00\x01\x00"):
+    if (
+        len(head) >= 6
+        and head[:4] == b"\x00\x00\x01\x00"
+        and 0 < int.from_bytes(head[4:6], "little") <= 512
+    ):
         return ".ico"
     return ""
+
+
+_NON_IMAGE_EXTENSIONS = {
+    ".js", ".mjs", ".cjs", ".css", ".json", ".map", ".xml", ".txt", ".md",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot", ".pdf", ".zip", ".mp3",
+    ".wav", ".mp4", ".webm",
+}
 
 
 def _safe_image_name(filename: str, ext: str, used: set) -> str:
@@ -152,6 +168,8 @@ class ZipArchiveParser(BaseParser):
             # they still travel with the page even when HTML references do not
             # use a standard extension.
             for name, info, ext in other_entries:
+                if ext in _NON_IMAGE_EXTENSIONS:
+                    continue
                 if info.file_size <= 0 or info.file_size > _MAX_IMAGE_BYTES:
                     continue
                 try:
@@ -163,8 +181,10 @@ class ZipArchiveParser(BaseParser):
                     image_entries.append((name, info, sniffed))
 
             if not html_entries:
-                logger.warning("No HTML content found in ZIP archive")
-                return Document(content="", metadata={"source_format": "zip"})
+                raise ValueError(
+                    "ZIP archive contains no HTML file; only browser-saved web pages "
+                    "(HTML + _files) are supported"
+                )
 
             # Prefer the shallowest, then largest HTML file: browser saves place
             # the page next to its asset folder, while extra frames/iframes are

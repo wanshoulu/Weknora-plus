@@ -236,7 +236,7 @@ const registryEngines = [
   {
     Name: 'builtin', Available: true,
     FileTypes: ['docx', 'doc', 'pdf', 'md', 'markdown', 'xlsx', 'xls', 'pptx', 'ppt', 'epub',
-      'html', 'htm', 'mhtml', 'xmind', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'webp',
+      'html', 'htm', 'mhtml', 'zip', 'xmind', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'webp',
       'mp3', 'wav', 'm4a', 'flac', 'ogg'],
   },
   {
@@ -269,6 +269,7 @@ test('the default engine badge follows the backend per-type routing', async () =
       assert.equal(vm.getEngineForGroup(group), 'anydoc', `${group} prefers anydoc`)
     }
     assert.equal(vm.getEngineForGroup(['mhtml']), 'builtin', 'anydoc does not claim mhtml')
+    assert.equal(vm.getEngineForGroup(['zip']), 'builtin', 'web archive zips use builtin')
   } finally { unmount() }
 })
 

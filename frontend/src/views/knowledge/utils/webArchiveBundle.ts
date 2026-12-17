@@ -67,19 +67,12 @@ function isInsideAssetDir(relPath: string): boolean {
 export async function bundleSavedWebPages(files: File[]): Promise<SavedWebPageBundles> {
   const consumedFiles = new Set<File>()
   const bundles: File[] = []
+  const usedZipNames = new Set<string>()
 
   const entries: ArchiveEntry[] = files.map(file => ({
     file,
     relPath: normalizeRelPath(file),
   }))
-
-  const buckets = new Map<string, ArchiveEntry[]>()
-  for (const entry of entries) {
-    const dir = pathDirname(entry.relPath)
-    const bucket = buckets.get(dir)
-    if (bucket) bucket.push(entry)
-    else buckets.set(dir, [entry])
-  }
 
   const htmlEntries = entries.filter(entry => {
     const name = pathBasename(entry.relPath)
@@ -88,11 +81,16 @@ export async function bundleSavedWebPages(files: File[]): Promise<SavedWebPageBu
 
   for (const htmlEntry of htmlEntries) {
     const htmlName = pathBasename(htmlEntry.relPath)
-    const stem = htmlName.replace(/\.(html?|HTML?)$/, '')
+    const stem = htmlName.replace(/\.html?$/i, '')
     const dir = pathDirname(htmlEntry.relPath)
     const assetDir = dir ? `${dir}/${stem}_files` : `${stem}_files`
-    const assetEntries = buckets.get(assetDir)
-    if (!assetEntries || assetEntries.length === 0) continue
+    const assetPrefix = `${assetDir}/`.toLowerCase()
+    // Some browsers/OSes change the casing of the saved `_files` folder; match
+    // case-insensitively and include assets in nested subdirectories.
+    const assetEntries = entries.filter(entry =>
+      entry.relPath.toLowerCase().startsWith(assetPrefix),
+    )
+    if (assetEntries.length === 0) continue
 
     const imageEntries = assetEntries.filter(entry =>
       WEB_ARCHIVE_EXTENSIONS.has(getFileExt(entry.file)),
@@ -110,7 +108,14 @@ export async function bundleSavedWebPages(files: File[]): Promise<SavedWebPageBu
         compression: 'DEFLATE',
         compressionOptions: { level: 6 },
       })
-      const zipName = `${stem || 'webpage'}.zip`
+      const baseName = stem || 'webpage'
+      let zipName = `${baseName}.zip`
+      let suffix = 2
+      while (usedZipNames.has(zipName)) {
+        zipName = `${baseName}_${suffix}.zip`
+        suffix += 1
+      }
+      usedZipNames.add(zipName)
       bundles.push(new File([blob], zipName, { type: 'application/zip' }))
       consumedFiles.add(htmlEntry.file)
       for (const assetEntry of assetEntries) consumedFiles.add(assetEntry.file)
