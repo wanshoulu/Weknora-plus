@@ -29,6 +29,7 @@ func TestIsSupportedImportExtension(t *testing.T) {
 		want bool
 	}{
 		{"pdf", true},
+		{"zip", true},
 		{" .XLSX ", true},
 		{"XMIND", true},
 		{"xlsm", true},

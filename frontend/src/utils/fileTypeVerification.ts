@@ -11,6 +11,7 @@ const DEFAULT_VALID_TYPES = new Set([
   "html",
   "htm",
   "mhtml",
+  "zip",
   "jpg",
   "jpeg",
   "png",

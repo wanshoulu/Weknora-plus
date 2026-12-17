@@ -15,7 +15,7 @@ import (
 var supportedImportFileExtensions = map[string]struct{}{
 	"pdf": {}, "txt": {}, "docx": {}, "doc": {}, "epub": {},
 	"docm": {}, "odt": {}, "rtf": {},
-	"html": {}, "htm": {}, "mhtml": {}, "md": {}, "markdown": {},
+	"html": {}, "htm": {}, "mhtml": {}, "zip": {}, "md": {}, "markdown": {},
 	"xmind": {},
 	"png":   {}, "jpg": {}, "jpeg": {}, "gif": {},
 	"bmp": {}, "tiff": {}, "webp": {},

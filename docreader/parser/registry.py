@@ -17,6 +17,7 @@ from docreader.parser.opendataloader_parser import (
 )
 from docreader.parser.pdf_parser import PDFParser
 from docreader.parser.xmind_parser import XMindParser
+from docreader.parser.zip_archive_parser import ZipArchiveParser
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +173,7 @@ def _build_default_registry() -> ParserEngineRegistry:
             "html": HTMLParser,
             "htm": HTMLParser,
             "mhtml": MHTMLParser,
+            "zip": ZipArchiveParser,
             "xmind": XMindParser,
             **_image_types,
         },

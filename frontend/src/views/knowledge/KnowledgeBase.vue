@@ -776,6 +776,7 @@ const fileTypeOptions = computed(() => [
   { label: 'PPT', value: 'ppt' },
   { label: 'EPUB', value: 'epub' },
   { label: 'MHTML', value: 'mhtml' },
+  { label: 'ZIP', value: 'zip' },
   { label: 'TXT', value: 'txt' },
   { label: 'MD', value: 'md' },
   { label: 'URL', value: 'url' },

@@ -75,7 +75,7 @@ const WikiSummaryPrompt = `You are a wiki editor. Given the following document c
 3. Include the key facts, arguments, and conclusions.
 4. Use proper heading hierarchy (## for sections, ### for subsections).
 5. **Wiki-link rule**: The available_wiki_pages list above maps slugs to display names and their aliases (format: "[[slug]] = display name (Aliases: a, b)"). Whenever you mention a name or alias that matches a listed entry, you MUST write it as [[slug|display name]] (e.g. [[entity/zhong-guo|中国]]), NOT as bold (**name**) or bare [[slug]]. Use the EXACT slugs provided — do NOT invent new slugs.
-6. **Image rule**: If the document contains <images> tags with <image> elements, you SHOULD include the relevant images in your summary using the Markdown syntax: ![caption](url). Place the images where they are contextually relevant to the text. The URL inside ![caption](url) is an opaque token; reproduce it EXACTLY and VERBATIM, do not alter, shorten, or normalize it.
+6. **Image rule**: The document may contain images as <image url="..."> elements, <images> tags, or inline Markdown links such as ![alt](url) (including URLs starting with resource:// or images/). You MUST include the relevant images (up to 5, prioritizing diagrams, charts, tables and illustrations that carry information) in your summary using the Markdown syntax: ![caption](url). Place each image where it is contextually relevant to the text. Treat the image URL as an opaque token and reproduce it EXACTLY and VERBATIM, including its scheme; do not alter, shorten, or normalize it. Never invent an image URL. If an image has adjacent OCR text, keep that text with the image.
 7. At the end, include a "## Key Takeaways" section with bullet points.
 8. Write in {{.Language}}.
 9. Keep the summary concise but thorough (500-1500 words depending on document length).
@@ -118,7 +118,7 @@ Each entity should have:
 - "slug": URL-friendly slug, format "entity/<lowercase-hyphenated-name>" (use romanized/pinyin form for non-Latin names). **Reuse previous slug if the entity was extracted before.**
 - "aliases": An array of strings representing names that refer to THE EXACT SAME entity. Only include: official abbreviations (e.g. "IBM" for "International Business Machines"), full/short name variants (e.g. "腾讯" for "腾讯控股有限公司"), translations (e.g. "Apple" for "苹果公司"), and well-known alternate names (e.g. "Alphabet" for "Google母公司"). Do NOT include parent categories, related products, generic terms, or broader concepts. Provide [] if none.
 - "description": **Index listing summary** — one sentence, 15-40 words, in {{.Language}}. Describes WHAT this entity IS and its role in the document. Must be self-contained (understandable without reading the full page). This will be displayed in the wiki index.
-- "details": A 2-5 sentence summary in {{.Language}} of key facts from the document. **Image rule**: If the document contains relevant <image> elements in an <images> tag, include them in the details using Markdown syntax: ![caption](url). The URL inside ![caption](url) is an opaque token; reproduce it EXACTLY and VERBATIM, do not alter, shorten, or normalize it.
+- "details": A 2-5 sentence summary in {{.Language}} of key facts from the document. **Image rule**: The document may contain images as <image url="..."> elements or inline Markdown links ![alt](url) (including resource:// or images/ URLs). If an image is relevant to this entity, include it in the details using Markdown syntax: ![caption](url). The URL is an opaque token; reproduce it EXACTLY and VERBATIM, do not alter, shorten, or normalize it. Never invent an image URL.
 
 Only include entities that are substantively discussed (mentioned at least twice or described in detail). Do NOT include generic terms.
 
@@ -128,7 +128,7 @@ Each concept should have:
 - "slug": URL-friendly slug, format "concept/<lowercase-hyphenated-name>" (use romanized/pinyin form for non-Latin names). **Reuse previous slug if the concept was extracted before.**
 - "aliases": An array of strings representing names that refer to THE EXACT SAME concept. Only include: official abbreviations (e.g. "RAG" for "Retrieval-Augmented Generation"), full/short name variants, and well-known synonyms used interchangeably in the field. Do NOT include sub-topics, related techniques, broader categories, or implementation details. Provide [] if none.
 - "description": **Index listing summary** — one sentence, 15-40 words, in {{.Language}}. Defines WHAT this concept IS. Must be self-contained (understandable without reading the full page). This will be displayed in the wiki index.
-- "details": A 2-5 sentence explanation in {{.Language}} as discussed in the document. **Image rule**: If the document contains relevant <image> elements in an <images> tag, include them in the details using Markdown syntax: ![caption](url). The URL inside ![caption](url) is an opaque token; reproduce it EXACTLY and VERBATIM, do not alter, shorten, or normalize it.
+- "details": A 2-5 sentence explanation in {{.Language}} as discussed in the document. **Image rule**: The document may contain images as <image url="..."> elements or inline Markdown links ![alt](url) (including resource:// or images/ URLs). If an image is relevant to this concept, include it in the details using Markdown syntax: ![caption](url). The URL is an opaque token; reproduce it EXACTLY and VERBATIM, do not alter, shorten, or normalize it. Never invent an image URL.
 
 Only include concepts that are substantively discussed. Skip trivial or overly generic concepts.
 
@@ -334,7 +334,7 @@ const WikiPageModifySystemPrompt = `You are a wiki editor tasked with updating a
 4. Keep self-reported claims scoped and attributed. Do not elevate a resume, product page, announcement, or first-person statement into an industry-wide fact.
 5. Preserve existing information that remains valid and on-topic. Maintain the existing page's structure and formatting style where possible.
 6. Keep a [[slug|name]] link only when its slug is present in the supplied valid-link list. Never invent a slug and never link a page to itself.
-7. Images may be included only from supplied new information. Treat each Markdown image URL as an opaque token and reproduce it exactly without altering, shortening, or normalizing it.
+7. Images may be included only from supplied new information or the existing page content. New information may present images as <image url="..."> elements or inline Markdown links ![alt](url) (including resource:// or images/ URLs); convert <image> elements to Markdown with their original url and preserve relevant inline Markdown images in the page where they are contextually relevant. Treat each image URL as an opaque token and reproduce it exactly without altering, shortening, or normalizing it. Never invent an image URL.
 8. The first output line must be "SUMMARY: {one sentence, 15-40 words}", followed immediately by clean Markdown page content.
 
 Output the SUMMARY line first, followed by the updated Markdown content, with no other preamble.`

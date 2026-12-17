@@ -16,8 +16,10 @@ from typing import Dict
 
 from bs4 import BeautifulSoup, NavigableString, UnicodeDammit
 
+from docreader.config import CONFIG
 from docreader.models.document import Document
 from docreader.parser.base_parser import BaseParser
+from docreader.parser.web_archive_ocr import enrich_markdown_with_image_ocr
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +166,7 @@ class MHTMLParser(BaseParser):
         html_content = main_html["content"]
 
         try:
-            markdown_text = self.html_to_markdown(
+            markdown_text = self.html_to_document_markdown(
                 html_content,
                 image_aliases=image_aliases,
                 base_location=main_html.get("location", ""),
@@ -173,9 +175,16 @@ class MHTMLParser(BaseParser):
             logger.error("Failed to convert HTML to Markdown: %s", e)
             markdown_text = f"```html\n{html_content}\n```"
 
+        ocr_count = 0
+        if CONFIG.web_archive_image_ocr and images:
+            markdown_text, ocr_count = enrich_markdown_with_image_ocr(
+                markdown_text, images
+            )
+
         metadata["source_format"] = "mhtml"
         metadata["file_size"] = len(content)
         metadata["image_count"] = len(images)
+        metadata["image_ocr_count"] = ocr_count
         return Document(content=markdown_text, images=images, metadata=metadata)
 
     def _select_main_html(self, html_parts) -> dict:
@@ -384,6 +393,71 @@ class MHTMLParser(BaseParser):
     ) -> str:
         """Backward-compatible wrapper for existing internal callers and tests."""
         return self.html_to_markdown(html_content, image_aliases, base_location)
+
+    def html_to_document_markdown(
+        self,
+        html_content: str,
+        image_aliases: Dict[str, str] | None = None,
+        base_location: str = "",
+    ) -> str:
+        """Render a web-archive page, honoring DOCREADER_HTML_MAIN_CONTENT.
+
+        The full conversion stays the fallback for pages trafilatura cannot
+        extract reliably, mirroring html_parser.py's guards.
+        """
+        full = self.html_to_markdown(html_content, image_aliases, base_location)
+        if not CONFIG.html_main_content:
+            return full
+
+        from collections import Counter
+
+        # Imported lazily: html_parser imports this module at import time.
+        from docreader.parser.html_parser import (
+            _MIN_EXTRACTED_CHARS,
+            _MIN_KEEP_RATIO,
+            extract_main_content,
+        )
+
+        try:
+            soup = BeautifulSoup(html_content, "lxml")
+            for tag in soup(["script", "style", "noscript", "iframe"]):
+                tag.decompose()
+            if image_aliases:
+                self._rewrite_image_sources(soup, image_aliases, base_location)
+            extracted = extract_main_content(str(soup))
+        except Exception as exc:
+            logger.warning("Web archive main-content extraction failed: %s", exc)
+            return full
+
+        if not extracted:
+            return full
+        blocks = Counter(line.strip() for line in extracted.splitlines())
+        for block, occurrences in blocks.items():
+            if occurrences > 1 and len(block) >= 80 and 0 < full.count(block) < occurrences:
+                logger.info(
+                    "Web archive main-content extraction duplicated a body block; keeping the full conversion"
+                )
+                return full
+        if len(extracted) < _MIN_EXTRACTED_CHARS:
+            logger.info(
+                "Web archive main-content extraction returned %d chars (<%d); keeping the full conversion",
+                len(extracted),
+                _MIN_EXTRACTED_CHARS,
+            )
+            return full
+        if full and len(extracted) < len(full) * _MIN_KEEP_RATIO:
+            logger.info(
+                "Web archive main-content extraction kept only %d chars of %d; keeping the full conversion",
+                len(extracted),
+                len(full),
+            )
+            return full
+        logger.info(
+            "Web archive main-content extraction applied: kept %d chars, full conversion would be %d",
+            len(extracted),
+            len(full),
+        )
+        return extracted
 
     @staticmethod
     def _unwrap_whitespace_only_inline(soup: BeautifulSoup) -> None:

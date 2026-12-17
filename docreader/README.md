@@ -97,6 +97,12 @@ docreader:
 ### 上传 HTML 的正文抽取
 
 - `DOCREADER_HTML_MAIN_CONTENT`: 上传的 `.html` / `.htm` 文件是否只索引正文（默认：`false`）。开启后用 trafilatura 抽取正文，与 URL 导入路径一致，导航栏 / 侧栏 / 页脚不再进入索引；抽取结果过短（< 250 字符）、不足整页转换的 15%，或抽取器额外重复正文段落时自动回退整页转换。默认关闭，升级后既有行为不变。 正文图片引用会保留在 Markdown 中，供 Go 侧解析；Python 侧不会下载远程图片。
+- `DOCREADER_WEB_ARCHIVE_IMAGE_OCR`: 是否为 MHTML / ZIP 网页归档内嵌图片追加本地 OCR 文字（默认：`false`）。开启后使用 DocReader 已内置的 RapidOCR 识别图片中的文字，并以 `> 图内文字（OCR）：...` 形式附在对应图片引用之后，使图表、截图中的文字可以进入检索、Wiki 与图谱抽取，无需预先配置 VLM。图片原始数据与 Markdown 图片链接保持不变。
+- `DOCREADER_WEB_ARCHIVE_IMAGE_OCR_MAX_IMAGES`: 每个网页归档最多 OCR 的图片数量（默认：`30`）。
+
+### 网页归档（ZIP）导入
+
+浏览器“网页，完整”保存会产生一个 HTML 文件和同名 `_files` 资源目录；直接上传单个 HTML 会丢失相对路径图片。现在可把 HTML 与其资源目录一起打包为 `.zip` 上传（顶层或子目录均可）：DocReader 会选择最浅且最大的 HTML 作为正文，提取 ZIP 内图片写入 `Document.images`，把相对图片路径改写为 `images/<name>`，并沿用 `DOCREADER_HTML_MAIN_CONTENT` 的正文抽取策略。单个归档限制 5000 个条目、解压后 300MB、单张图片 20MB。
 
 ### OCR / VLM
 
