@@ -156,6 +156,25 @@
           <template #icon><t-icon name="download" /></template>
         </t-button>
       </t-tooltip>
+      <t-dropdown
+        v-if="!isNative"
+        :options="ontologyExportOptions"
+        trigger="click"
+        placement="bottom-right"
+        @click="handleOntologyExport"
+      >
+        <t-tooltip :content="t('knowledgeEditor.graphExplorer.exportOntology')" placement="top">
+          <t-button
+            variant="text"
+            size="small"
+            :aria-label="t('knowledgeEditor.graphExplorer.exportOntology')"
+            class="graph-explorer__ontology-btn"
+            :loading="exportingOntology"
+          >
+            <template #icon><t-icon name="file-export" /></template>
+          </t-button>
+        </t-tooltip>
+      </t-dropdown>
       <t-tooltip v-if="nodeCount > 0" :content="t('knowledgeEditor.graphExplorer.trialButton')">
         <t-button
           variant="text"
@@ -4812,6 +4831,54 @@ const focusNode = (nodeId: string) => {
 };
 /* ---------- 导出源表 ---------- */
 const exportingSource = ref(false);
+const exportingOntology = ref(false);
+const ontologyExportOptions = computed(() => [
+  { content: t('knowledgeEditor.graphExplorer.exportOntologyTTL'), value: 'ttl' },
+  { content: t('knowledgeEditor.graphExplorer.exportOntologyJSONLD'), value: 'jsonld' },
+  { content: t('knowledgeEditor.graphExplorer.exportOntologySHACL'), value: 'shacl' },
+]);
+const handleOntologyExport = async (data: { value?: string }) => {
+  const format = data?.value;
+  if (exportingOntology.value || !props.knowledgeBaseId || !format) return;
+  exportingOntology.value = true;
+  try {
+    const url = `/api/v1/graph-builder/kbs/${props.knowledgeBaseId}/ontology?format=${encodeURIComponent(format)}`;
+    let res = await fetch(url, { headers: getAuthHeaders() });
+    if (res.status === 401) {
+      try {
+        await refreshAccessTokenShared({
+          messages: {
+            pleaseRelogin: t('error.pleaseRelogin'),
+            tokenRefreshFailed: t('error.tokenRefreshFailed'),
+          },
+        });
+        res = await fetch(url, { headers: getAuthHeaders() });
+      } catch {
+        // refresh failure already redirects to login; surface the original 401 below
+      }
+    }
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j?.error?.message || `HTTP ${res.status}`);
+    }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename\*?=UTF-8''(.+)$/) || cd.match(/filename="?([^";]+)"?/);
+    const fallbackExt = format === 'jsonld' ? 'jsonld' : 'ttl';
+    const fileName = m ? decodeURIComponent(m[1]) : `${props.knowledgeBaseId}-ontology.${fallbackExt}`;
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(blobUrl);
+    MessagePlugin.success(t('knowledgeEditor.graphExplorer.exportOntologyDone', { name: fileName }));
+  } catch (e) {
+    MessagePlugin.error((e as { message?: string })?.message || t('knowledgeEditor.graphExplorer.exportOntologyFailed'));
+  } finally {
+    exportingOntology.value = false;
+  }
+};
 const exportSourceModel = async () => {
   if (exportingSource.value || !props.knowledgeBaseId) return;
   exportingSource.value = true;

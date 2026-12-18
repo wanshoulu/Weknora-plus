@@ -244,6 +244,8 @@ func (h *GraphBuilderProxyHandler) dispatchGraphBuilderOrchestration(c *gin.Cont
 		h.RestoreDraftSnapshot(c, kbId)
 	case action == "source-export" && c.Request.Method == http.MethodPost:
 		h.ExportSourceModel(c, kbId)
+	case action == "ontology" && c.Request.Method == http.MethodGet:
+		h.ExportKBGraphOntology(c, kbId)
 	case action == "audit-stream" && c.Request.Method == http.MethodPost:
 		h.AuditStreamKBGraph(c, kbId)
 	case action == "validate" && c.Request.Method == http.MethodPost:
@@ -385,10 +387,13 @@ func (s *gbTemplateSchema) allowedEdgeProps(edgeType string) map[string]bool {
 }
 
 type gbTemplateFieldJSON struct {
-	Key      string `json:"key"`
-	Type     string `json:"type"`
-	Required bool   `json:"required"`
-	Default  any    `json:"default"`
+	Key         string         `json:"key"`
+	Label       string         `json:"label,omitempty"`
+	Type        string         `json:"type"`
+	Required    bool           `json:"required"`
+	Default     any            `json:"default"`
+	Options     json.RawMessage `json:"options,omitempty"`
+	Constraints map[string]any `json:"constraints,omitempty"`
 }
 
 type gbTemplateNodeTypeJSON struct {
@@ -410,6 +415,8 @@ type gbTemplateEdgeTypeJSON struct {
 type gbTemplateJSON struct {
 	TemplateID      string                   `json:"template_id"`
 	TemplateVersion string                   `json:"template_version"`
+	Name            string                   `json:"name,omitempty"`
+	Description     string                   `json:"description,omitempty"`
 	NodeTypes       []gbTemplateNodeTypeJSON `json:"node_types"`
 	EdgeTypes       []gbTemplateEdgeTypeJSON `json:"edge_types"`
 	Layout          struct {
