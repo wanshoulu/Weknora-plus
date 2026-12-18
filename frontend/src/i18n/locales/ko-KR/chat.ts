@@ -154,6 +154,7 @@ export default {
     referencesDocAndWebCount: '{docCount}개 문서와 {webCount}개 웹페이지 참조',
     referencesWikiCount: '{count}개 Wiki 페이지 참조',
     referencesDocAndWikiCount: '{docCount}개 문서와 {wikiCount}개 Wiki 페이지 참조',
+    referencesCombined: '{primary}, {secondary}',
     referencesWikiPage: 'Wiki 페이지',
     referencesDrawerTitle: '참고 출처',
     referencesDrawerTitleWeb: '웹 출처',

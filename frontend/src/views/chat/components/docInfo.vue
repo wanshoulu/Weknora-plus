@@ -201,11 +201,13 @@ const headerText = computed(() => {
     const webCount = webSearchRefs.value.length;
     if (docCount > 0 && wikiCount > 0) {
         const base = t('chat.referencesDocAndWikiCount', { docCount, wikiCount });
-        return webCount > 0 ? `${base}，${t('chat.referencesWebCount', { count: webCount })}` : base;
+        return webCount > 0
+            ? t('chat.referencesCombined', { primary: base, secondary: t('chat.referencesWebCount', { count: webCount }) })
+            : base;
     }
     if (wikiCount > 0 && webCount > 0 && docCount === 0) {
         const base = t('chat.referencesWikiCount', { count: wikiCount });
-        return `${base}，${t('chat.referencesWebCount', { count: webCount })}`;
+        return t('chat.referencesCombined', { primary: base, secondary: t('chat.referencesWebCount', { count: webCount }) });
     }
     if (wikiCount > 0 && docCount === 0) {
         return t('chat.referencesWikiCount', { count: wikiCount });

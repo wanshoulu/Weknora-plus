@@ -154,6 +154,7 @@ export default {
     referencesDocAndWebCount: 'Использовано {docCount} документ(ов) и {webCount} веб-страниц(ы)',
     referencesWikiCount: 'Использовано {count} страниц Wiki',
     referencesDocAndWikiCount: 'Использовано {docCount} документ(ов) и {wikiCount} страниц Wiki',
+    referencesCombined: '{primary}, {secondary}',
     referencesWikiPage: 'Страница Wiki',
     referencesDrawerTitle: 'Источники',
     referencesDrawerTitleWeb: 'Веб-источники',

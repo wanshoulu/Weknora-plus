@@ -1431,13 +1431,15 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 		if perr != nil {
 			return &types.ToolResult{Success: false, Error: perr.Error()}, nil
 		}
+		effectivePattern := pattern
 		allHits, filteredCount, okCalls, failed := runSearch(query, pattern, literal)
 		if allHits == nil && filteredCount == 0 && !failed && params.Regex == nil {
 			if fallback := wikiSearchFallbackPattern(query); fallback != "" && fallback != pattern {
 				if hits, filtered, fallbackCalls, fallbackFailed := runSearch(query, fallback, false); fallbackCalls > 0 || fallbackFailed {
 					okCalls += fallbackCalls
-					if len(hits) > 0 {
+					if len(hits) > 0 || filtered > 0 {
 						allHits, filteredCount = hits, filtered
+						effectivePattern = fallback
 					}
 				}
 			}
@@ -1469,7 +1471,7 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 			t.seenSlugs[key] = true
 			t.mu.Unlock()
 
-			snippet := searchutil.ExtractSnippet(p.Content, pattern)
+			snippet := searchutil.ExtractSnippet(p.Content, effectivePattern)
 			snippetTag := ""
 			if snippet != "" {
 				snippetTag = fmt.Sprintf("\n<match_snippet>%s</match_snippet>", snippet)

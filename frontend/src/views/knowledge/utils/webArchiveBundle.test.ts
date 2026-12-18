@@ -55,3 +55,18 @@ test('deduplicates zip names across folders with the same page stem', async () =
   const { bundles } = await bundleSavedWebPages(files)
   assert.deepEqual(bundles.map(b => b.name), ['page.zip', 'page_2.zip'])
 })
+
+test('detects images by magic bytes when saved with an unusual extension', async () => {
+  const html = relativeFile('page.html', '<html></html>')
+  const snifferImage = relativeFile(
+    'page_files/asset.bin',
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]),
+  )
+  const script = relativeFile('page_files/app.js', 'console.log(1)')
+  const { bundles, consumedFiles } = await bundleSavedWebPages([html, snifferImage, script])
+  assert.equal(bundles.length, 1)
+  assert.equal(consumedFiles.has(snifferImage), true)
+  const archive = await JSZip.loadAsync(await bundles[0].arrayBuffer())
+  assert.ok(archive.file('page_files/asset.bin'))
+  assert.equal(archive.file('page_files/app.js'), null)
+})

@@ -13,11 +13,36 @@ const WEB_ARCHIVE_EXTENSIONS = new Set([
   'bmp',
   'tif',
   'tiff',
+  'jfif',
+  'apng',
   'svg',
   'ico',
   'avif',
   // Zhihu's "save as webpage" stores some CDN images with a `.image` suffix.
   'image',
+])
+
+const NON_IMAGE_EXTENSIONS = new Set([
+  'js',
+  'mjs',
+  'cjs',
+  'css',
+  'json',
+  'map',
+  'xml',
+  'txt',
+  'md',
+  'woff',
+  'woff2',
+  'ttf',
+  'otf',
+  'eot',
+  'pdf',
+  'zip',
+  'mp3',
+  'wav',
+  'mp4',
+  'webm',
 ])
 
 interface ArchiveEntry {
@@ -61,7 +86,32 @@ function isHtmlFile(name: string): boolean {
 
 function isInsideAssetDir(relPath: string): boolean {
   const dirs = relPath.split('/').slice(0, -1)
-  return dirs.some(part => part.endsWith('_files'))
+  return dirs.some(part => part.toLowerCase().endsWith('_files'))
+}
+
+function sniffImageMagic(head: Uint8Array): boolean {
+  if (head.length >= 8 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return true
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return true
+  if (head.length >= 6 && head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) return true
+  if (head.length >= 12 && head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46 &&
+      head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50) return true
+  if (head.length >= 2 && head[0] === 0x42 && head[1] === 0x4d) return true
+  if (head.length >= 4 && ((head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0x00) ||
+      (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0x00 && head[3] === 0x2a))) return true
+  if (head.length >= 12 && head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70) return true
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(head).trimStart().toLowerCase()
+  return text.startsWith('<svg') || (text.startsWith('<?xml') && text.includes('<svg'))
+}
+
+async function isImageAsset(file: File): Promise<boolean> {
+  const ext = getFileExt(file)
+  if (WEB_ARCHIVE_EXTENSIONS.has(ext)) return true
+  if (NON_IMAGE_EXTENSIONS.has(ext) || file.size === 0 || file.size > 20 * 1024 * 1024) return false
+  try {
+    return sniffImageMagic(new Uint8Array(await file.slice(0, 64).arrayBuffer()))
+  } catch {
+    return false
+  }
 }
 
 export async function bundleSavedWebPages(files: File[]): Promise<SavedWebPageBundles> {
@@ -92,9 +142,10 @@ export async function bundleSavedWebPages(files: File[]): Promise<SavedWebPageBu
     )
     if (assetEntries.length === 0) continue
 
-    const imageEntries = assetEntries.filter(entry =>
-      WEB_ARCHIVE_EXTENSIONS.has(getFileExt(entry.file)),
-    )
+    const imageEntries: ArchiveEntry[] = []
+    for (const entry of assetEntries) {
+      if (await isImageAsset(entry.file)) imageEntries.push(entry)
+    }
     if (imageEntries.length === 0) continue
 
     try {

@@ -154,6 +154,7 @@ export default {
     referencesDocAndWebCount: '引用了{docCount}篇文档和{webCount}条网页',
     referencesWikiCount: '参考了{count}篇 Wiki 页面',
     referencesDocAndWikiCount: '引用了{docCount}篇文档和{wikiCount}篇 Wiki 页面',
+    referencesCombined: '{primary}，{secondary}',
     referencesWikiPage: 'Wiki 页面',
     referencesDrawerTitle: '参考来源',
     referencesDrawerTitleWeb: '网页来源',

@@ -377,6 +377,7 @@ export default {
     referencesDocAndWebCount: '{docCount}件のドキュメントと{webCount}件のWebページを参照',
     referencesWikiCount: '{count}件のWikiページを参照',
     referencesDocAndWikiCount: '{docCount}件のドキュメントと{wikiCount}件のWikiページを参照',
+    referencesCombined: '{primary}、{secondary}',
     referencesWikiPage: 'Wikiページ',
     referencesDrawerTitle: '出典',
     referencesDrawerTitleWeb: 'Webの出典',

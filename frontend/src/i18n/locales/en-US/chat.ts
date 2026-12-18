@@ -377,6 +377,7 @@ export default {
     referencesDocAndWebCount: 'Referenced {docCount} document(s) and {webCount} web page(s)',
     referencesWikiCount: 'Referenced {count} wiki page(s)',
     referencesDocAndWikiCount: 'Referenced {docCount} document(s) and {wikiCount} wiki page(s)',
+    referencesCombined: '{primary}; {secondary}',
     referencesWikiPage: 'Wiki page',
     referencesDrawerTitle: 'Sources',
     referencesDrawerTitleWeb: 'Web sources',

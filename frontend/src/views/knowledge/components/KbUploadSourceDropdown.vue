@@ -203,8 +203,10 @@ const handleFilesChange = async (event: Event, fromFolder: boolean) => {
           MessagePlugin.info(t('knowledgeBase.savedWebPagesBundled', { count: bundles.length }))
           emit('files', emitFiles)
         }
-        const validRemaining = result.validFiles.length
-        if (result.skippedCount > 0 && validRemaining > 0) {
+        if (result.videoFilteredCount > 0) {
+          MessagePlugin.warning(t('knowledgeBase.videosFilteredNoVLM', { count: result.videoFilteredCount }))
+        }
+        if (result.skippedCount > 0) {
           MessagePlugin.warning(t('knowledgeBase.filesSkippedNoEngine', { count: result.skippedCount }))
         }
         input.value = ''

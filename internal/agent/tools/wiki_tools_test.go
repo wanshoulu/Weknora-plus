@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ type fakeWikiPageService struct {
 	getCalls      []string
 	searchCalls   []string
 	searchQueries map[string][]string
+	searchByRegex bool
 }
 
 func wikiPageKey(kbID, slug string) string {
@@ -50,6 +52,19 @@ func (f *fakeWikiPageService) SearchPages(_ context.Context, kbID, query string,
 	}
 	if err := f.searchErrors[kbID]; err != nil {
 		return nil, err
+	}
+	if f.searchByRegex {
+		re, err := regexp.Compile("(?i)" + query)
+		if err != nil {
+			return nil, err
+		}
+		var matched []*types.WikiPage
+		for _, page := range f.searchResults[kbID] {
+			if page != nil && re.MatchString(page.Content) {
+				matched = append(matched, page)
+			}
+		}
+		return matched, nil
 	}
 	return f.searchResults[kbID], nil
 }
@@ -508,5 +523,27 @@ func TestWikiSearchAcceptsLegacyArrayAndSingleKBArguments(t *testing.T) {
 	}
 	if !strings.Contains(res.Output, "[[concept/legacy|concept/legacy]]") {
 		t.Fatalf("output = %s", res.Output)
+	}
+}
+
+func TestWikiSearchNaturalLanguageFallbackBuildsMatchSnippet(t *testing.T) {
+	page := newTestWikiPage("kb-1", "concept/deepseek-harness")
+	page.Content = "DeepSeek Harness 的核心理念是一切皆插件。"
+	service := &fakeWikiPageService{
+		searchResults: map[string][]*types.WikiPage{"kb-1": {page}},
+		searchByRegex: true,
+	}
+	tool := NewWikiSearchTool(service, nil, NewWikiScopesFromKBIDs([]string{"kb-1"}), NewWikiRouteResolver())
+
+	result, err := tool.Execute(
+		context.Background(), json.RawMessage(`{"query":"什么是deepseek harness的核心理念"}`),
+	)
+	if err != nil || result == nil || !result.Success {
+		t.Fatalf("wiki_search failed: result=%+v err=%v", result, err)
+	}
+	if !strings.Contains(result.Output, `count="1"`) ||
+		!strings.Contains(result.Output, "<match_snippet>") ||
+		!strings.Contains(result.Output, "核心理念") {
+		t.Fatalf("fallback search should return a matching snippet, got: %s", result.Output)
 	}
 }
