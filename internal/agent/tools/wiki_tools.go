@@ -819,11 +819,20 @@ func wikiKnowledgeRefs(pages []pendingWikiPage) []*types.SearchResult {
 			continue
 		}
 		seen[id] = true
+		body := pg.body
+		if strings.TrimSpace(body) == "" && pg.page != nil {
+			body = pg.page.Content
+			if strings.TrimSpace(body) == "" {
+				body = pg.page.Summary
+			}
+		}
 		refs = append(refs, &types.SearchResult{
-			ID:             id,
-			Content:        truncateRunes(pg.body, wikiRefContentMaxRunes),
-			KnowledgeTitle: pg.page.Title,
-			ChunkType:      string(types.ChunkTypeWikiPage),
+			ID:              id,
+			Content:         truncateRunes(body, wikiRefContentMaxRunes),
+			KnowledgeTitle:  pg.page.Title,
+			KnowledgeBaseID: pg.kbID,
+			Metadata:        map[string]string{"slug": pg.page.Slug},
+			ChunkType:       string(types.ChunkTypeWikiPage),
 		})
 	}
 	return refs
@@ -1231,15 +1240,17 @@ func NewWikiSearchTool(
 			ToolWikiSearch,
 			"Search the wiki pages of the knowledge bases in scope by title, slug, alias, summary and content. "+
 				"Returns page slugs with summaries; read a page with wiki_read_page.\n"+
-				"query is a case-insensitive POSIX regular expression (for example \"stardust|skyvault\" matches "+
+			"query is a case-insensitive POSIX regular expression (for example \"stardust|skyvault\" matches "+
 				"either term); text that is not a valid regular expression, such as \"C++\", is matched literally. "+
+				"For a natural-language question, prefer 2-5 core keywords joined by | (for example "+
+				"\"deepseek|harness|理念\"); when a sentence matches nothing it is retried with extracted keywords. "+
 				"Set regex=false to force a literal match. Pass knowledge_base_ids to restrict the search.",
 			json.RawMessage(`{
   "type": "object",
   "properties": {
     "query": {
       "type": "string",
-      "description": "Case-insensitive POSIX regular expression; invalid patterns are matched literally",
+			"description": "Case-insensitive POSIX regex, or core keywords joined by | for natural-language questions; invalid patterns are matched literally",
       "minLength": 1
     },
     "regex": {
@@ -1348,13 +1359,11 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 		fetchTags = t.knowledgeService.GetKnowledgeTags
 	}
 
-	for _, query := range queriesToRun {
-		var allHits []searchHit
-		filteredCount := 0
-		pattern, literal, perr := wikiSearchPattern(query, params.Regex)
-		if perr != nil {
-			return &types.ToolResult{Success: false, Error: perr.Error()}, nil
-		}
+	runSearch := func(query, pattern string, literal bool) ([]searchHit, int, int, bool) {
+		var hits []searchHit
+		filtered := 0
+		okCalls := 0
+		failed := false
 		for _, sc := range effectiveScopes {
 			kbID := sc.KnowledgeBaseID
 			if kbID == "" {
@@ -1377,10 +1386,11 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 				pages, err = t.wikiService.SearchPages(ctx, kbID, pattern, fetchLimit)
 			}
 			if err != nil {
+				failed = true
 				searchErrors = append(searchErrors, fmt.Sprintf("Wiki search %q failed in KB %s: %v", query, kbID, err))
 				continue
 			}
-			successfulSearchCalls++
+			okCalls++
 			for _, p := range pages {
 				if p == nil || kept >= params.Limit {
 					continue
@@ -1393,7 +1403,7 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 					continue
 				}
 				if !passesScope {
-					filteredCount++
+					filtered++
 					continue
 				}
 				if p.KnowledgeBaseID != "" && p.KnowledgeBaseID != kbID {
@@ -1405,7 +1415,7 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 				}
 				actualKBID := kbID
 				kept++
-				allHits = append(allHits, searchHit{page: p, kbID: actualKBID})
+				hits = append(hits, searchHit{page: p, kbID: actualKBID})
 				t.routes.rememberPage(p, actualKBID)
 				foundKBs[p.Slug] = append(foundKBs[p.Slug], actualKBID)
 				// Register neighbour slugs so links surfaced from this
@@ -1413,6 +1423,26 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 				registerLinkedSlugs(foundKBs, p, actualKBID)
 			}
 		}
+		return hits, filtered, okCalls, failed
+	}
+
+	for _, query := range queriesToRun {
+		pattern, literal, perr := wikiSearchPattern(query, params.Regex)
+		if perr != nil {
+			return &types.ToolResult{Success: false, Error: perr.Error()}, nil
+		}
+		allHits, filteredCount, okCalls, failed := runSearch(query, pattern, literal)
+		if allHits == nil && filteredCount == 0 && !failed && params.Regex == nil {
+			if fallback := wikiSearchFallbackPattern(query); fallback != "" && fallback != pattern {
+				if hits, filtered, fallbackCalls, fallbackFailed := runSearch(query, fallback, false); fallbackCalls > 0 || fallbackFailed {
+					okCalls += fallbackCalls
+					if len(hits) > 0 {
+						allHits, filteredCount = hits, filtered
+					}
+				}
+			}
+		}
+		successfulSearchCalls += okCalls
 		if len(allHits) == 0 {
 			if filteredCount > 0 {
 				// Say why the result is empty: pages matched, but none cites
@@ -1504,6 +1534,87 @@ func wikiSearchPattern(query string, regex *bool) (string, bool, error) {
 		return regexp.QuoteMeta(query), true, nil
 	}
 	return query, false, nil
+}
+
+// wikiSearchFallbackPattern builds a keyword regex for natural-language
+// queries that matched nothing as a whole pattern. It only runs for implicit
+// regex mode, so explicit patterns (and explicit literal searches) keep their
+// exact semantics. ASCII words and CJK bigrams are extracted and common
+// question/function words are dropped; each term is quoted for regex safety.
+func wikiSearchFallbackPattern(query string) string {
+	q := strings.TrimSpace(query)
+	if q == "" || strings.ContainsAny(q, "|()[]{}*+?^$\\") {
+		return ""
+	}
+	asciiStop := map[string]bool{
+		"a": true, "an": true, "the": true, "is": true, "are": true, "was": true, "were": true,
+		"what": true, "which": true, "who": true, "how": true, "why": true, "when": true, "where": true,
+		"this": true, "that": true, "these": true, "those": true, "of": true, "to": true, "in": true,
+		"on": true, "for": true, "with": true, "about": true, "and": true, "or": true, "do": true,
+		"does": true, "did": true, "can": true, "could": true, "please": true, "tell": true, "me": true,
+		"explain": true, "describe": true, "it": true, "its": true, "be": true, "by": true, "as": true,
+	}
+	cjkStop := map[rune]bool{
+		'的': true, '了': true, '吗': true, '呢': true, '吧': true, '啊': true, '呀': true, '哦': true,
+		'是': true, '在': true, '有': true, '和': true, '与': true, '及': true, '或': true, '他': true,
+		'她': true, '它': true, '我': true, '你': true, '您': true, '这': true, '那': true, '哪': true,
+		'谁': true, '什': true, '么': true, '怎': true, '如': true, '何': true, '请': true, '介': true,
+		'绍': true, '一': true, '下': true, '为': true, '里': true, '中': true, '上': true, '个': true,
+		'些': true, '很': true, '都': true, '也': true, '就': true, '还': true, '把': true, '被': true,
+		'让': true, '给': true, '对': true, '向': true, '从': true, '到': true, '说': true, '讲': true,
+	}
+	seen := map[string]bool{}
+	terms := make([]string, 0, 8)
+	add := func(term string) {
+		if term == "" || seen[term] || len(terms) >= 8 {
+			return
+		}
+		seen[term] = true
+		terms = append(terms, regexp.QuoteMeta(term))
+	}
+	var ascii, cjk []rune
+	flushASCII := func() {
+		if len(ascii) >= 2 {
+			word := strings.ToLower(string(ascii))
+			if !asciiStop[word] {
+				add(word)
+			}
+		}
+		ascii = ascii[:0]
+	}
+	flushCJK := func() {
+		for i := 0; i+1 < len(cjk); i++ {
+			a, b := cjk[i], cjk[i+1]
+			if cjkStop[a] || cjkStop[b] {
+				continue
+			}
+			add(string([]rune{a, b}))
+		}
+		cjk = cjk[:0]
+	}
+	for _, r := range q {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_':
+			flushCJK()
+			ascii = append(ascii, r)
+		case r >= 0x4e00 && r <= 0x9fff:
+			flushASCII()
+			cjk = append(cjk, r)
+		default:
+			flushASCII()
+			flushCJK()
+		}
+	}
+	flushASCII()
+	flushCJK()
+	if len(terms) == 0 {
+		return ""
+	}
+	pattern := strings.Join(terms, "|")
+	if pattern == q || (len(terms) == 1 && terms[0] == regexp.QuoteMeta(q)) {
+		return ""
+	}
+	return pattern
 }
 
 // --- Helper ---

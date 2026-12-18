@@ -56,6 +56,26 @@
                     </div>
                 </div>
             </div>
+            <!-- Wiki references grouped by wiki page -->
+            <div v-for="(group, gIdx) in groupedWikiRefs" :key="'wiki-grp-' + gIdx" class="doc-group">
+                <div class="doc-group-header">
+                    <div class="doc-group-left">
+                        <t-icon name="book-open" size="14px" class="doc-group-icon" />
+                        <span class="doc-group-title" :title="group.title">{{ group.title }}</span>
+                        <span class="doc-group-count">{{ $t('chat.referencesWikiPage') }}</span>
+                    </div>
+                    <div class="doc-group-actions" v-if="!embeddedMode && group.knowledgeBaseId" @click.stop>
+                        <a
+                            class="doc-group-navigate"
+                            :href="getDocumentHref(group)"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            <t-icon name="jump" size="14px" />
+                        </a>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </template>
@@ -117,7 +137,40 @@ const webSearchRefs = computed(() => {
 
 const knowledgeRefs = computed(() => {
     if (!props.session?.knowledge_references) return [];
-    return props.session.knowledge_references.filter(item => item.chunk_type !== 'web_search');
+    return props.session.knowledge_references.filter(item => item.chunk_type !== 'web_search' && item.chunk_type !== 'wiki_page');
+});
+
+const wikiRefs = computed(() => {
+    if (!props.session?.knowledge_references) return [];
+    return props.session.knowledge_references.filter(item => item.chunk_type === 'wiki_page');
+});
+
+const parseWikiRef = (item) => {
+    const raw = String(item?.id || '');
+    if (!raw.startsWith('wiki:')) return { kbId: '', slug: '' };
+    const parts = raw.split(':');
+    return { kbId: parts[1] || '', slug: parts.slice(2).join(':') };
+};
+
+const groupedWikiRefs = computed(() => {
+    const map = new Map();
+    for (const item of wikiRefs.value) {
+        const parsed = parseWikiRef(item);
+        const kbId = item.knowledge_base_id || parsed.kbId;
+        const slug = item.metadata?.slug || parsed.slug;
+        const key = item.id || [kbId, slug || item.knowledge_title].filter(Boolean).join(':');
+        if (!map.has(key)) {
+            map.set(key, {
+                key,
+                title: item.knowledge_title || slug || key,
+                knowledgeId: '',
+                knowledgeBaseId: kbId,
+                wikiSlug: slug,
+                chunkType: 'wiki_page',
+            });
+        }
+    }
+    return Array.from(map.values());
 });
 
 const groupedKnowledgeRefs = computed(() => {
@@ -144,7 +197,19 @@ const groupedKnowledgeRefs = computed(() => {
 const headerText = computed(() => {
     const total = props.session?.knowledge_references?.length ?? 0;
     const docCount = groupedKnowledgeRefs.value.length;
+    const wikiCount = groupedWikiRefs.value.length;
     const webCount = webSearchRefs.value.length;
+    if (docCount > 0 && wikiCount > 0) {
+        const base = t('chat.referencesDocAndWikiCount', { docCount, wikiCount });
+        return webCount > 0 ? `${base}，${t('chat.referencesWebCount', { count: webCount })}` : base;
+    }
+    if (wikiCount > 0 && webCount > 0 && docCount === 0) {
+        const base = t('chat.referencesWikiCount', { count: wikiCount });
+        return `${base}，${t('chat.referencesWebCount', { count: webCount })}`;
+    }
+    if (wikiCount > 0 && docCount === 0) {
+        return t('chat.referencesWikiCount', { count: wikiCount });
+    }
     if (docCount > 0 && webCount > 0) {
         return t('chat.referencesDocAndWebCount', { docCount, webCount });
     }
@@ -173,7 +238,10 @@ const truncateContent = (content, maxLen) => {
 const getDocumentHref = (group) => {
     if (!group.knowledgeBaseId) return '';
     const query = {};
-    if (group.knowledgeId) {
+    if (group.chunkType === 'wiki_page') {
+        query.tab = 'wiki';
+        if (group.wikiSlug) query.slug = group.wikiSlug;
+    } else if (group.knowledgeId) {
         query.knowledge_id = group.knowledgeId;
     }
     return router.resolve({

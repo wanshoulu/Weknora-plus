@@ -383,7 +383,12 @@ function toggleDocumentSnippet(item: ReferenceListItem, event?: MouseEvent) {
 function getDocumentHref(item: ReferenceListItem) {
   if (!item.knowledgeBaseId) return ''
   const query: Record<string, string> = {}
-  if (item.knowledgeId) query.knowledge_id = item.knowledgeId
+  if (item.chunkType === 'wiki_page') {
+    query.tab = 'wiki'
+    if (item.wikiSlug) query.slug = item.wikiSlug
+  } else if (item.knowledgeId) {
+    query.knowledge_id = item.knowledgeId
+  }
   return router.resolve({
     path: `/platform/knowledge-bases/${item.knowledgeBaseId}`,
     query,

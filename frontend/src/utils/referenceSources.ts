@@ -38,6 +38,8 @@ export type ReferenceListItem = {
   knowledgeId?: string
   knowledgeBaseId?: string
   content?: string
+  chunkType?: string
+  wikiSlug?: string
 }
 
 export type ReferenceDrawerSection = {
@@ -115,6 +117,20 @@ function isToolReference(item: KnowledgeReferenceLike): boolean {
   return item.chunk_type === 'tool_result'
 }
 
+function parseWikiReferenceID(id: string | undefined): { kbId: string; slug: string } | null {
+  const raw = String(id || '')
+  if (!raw.startsWith('wiki:')) return null
+  const parts = raw.split(':')
+  if (parts.length < 3) return null
+  return { kbId: parts[1] || '', slug: parts.slice(2).join(':') }
+}
+
+function resolveWikiSlug(item: KnowledgeReferenceLike): string {
+  if (item.chunk_type !== 'wiki_page') return ''
+  if (item.metadata?.slug) return item.metadata.slug
+  return parseWikiReferenceID(item.id)?.slug || ''
+}
+
 function isLikelyUrl(text: string): boolean {
   const trimmed = String(text || '').trim()
   if (!trimmed) return false
@@ -186,7 +202,9 @@ function buildDocumentItem(item: KnowledgeReferenceLike, index: number): Referen
     chunkIds: item.chunk_ids,
     sourceChunkId: item.source_chunk_id,
     knowledgeId: item.knowledge_id,
-    knowledgeBaseId: item.knowledge_base_id,
+    knowledgeBaseId: item.knowledge_base_id || parseWikiReferenceID(item.id)?.kbId,
+    chunkType: item.chunk_type,
+    wikiSlug: resolveWikiSlug(item) || undefined,
     snippet: truncateText(item.content || '', 220) || undefined,
     content: item.content,
   }
