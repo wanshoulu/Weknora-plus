@@ -32,6 +32,9 @@ function headingIds(markdown: string): Set<string> {
 test('every linked doc page and anchor exists in website-docs', () => {
   for (const [key, target] of Object.entries(DOC_PAGES)) {
     const [page, anchor] = target.split('#')
+    // `home` links to the published docs site root, which is not embedded in
+    // this repository (see website-docs/embed.go).
+    if (!page) continue
     const file = resolve(WEBSITE_DOCS, page ? `${page}.md` : 'index.md')
     assert.ok(existsSync(file), `${key}: ${file} not found`)
     if (anchor) {

@@ -23,7 +23,9 @@ test('steer seals animation while keeping the preceding timeline open without co
   const props = reactive({ ragMode: false, session: { steerForked: true, is_completed: true } })
   const state = vm.runInNewContext(`${stateBlock}\n${collapseBlock}\n({ isConversationDone, isSegmentDone, shouldShowCollapsedSteps })`, {
     props, computed, isAssistantTurnComplete, intermediateStepsCount: { value: 2 },
-    useDeferredTimelineCompletion, readingHistory: ref(false), eventStream: ref([]),
+    useDeferredTimelineCompletion, readingHistory: ref(false), eventStream: ref([]), ref,
+    watch: () => {}, onMounted: () => {},
+    hasGraphIntentStep: computed(() => false),
     collaborationWaitState, collaborationActivity,
     isAwaitingInput: (m) => m?.run_state === 'awaiting_input',
   })

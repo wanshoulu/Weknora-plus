@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
 const componentSource = readFileSync(new URL('./WikiBrowser.vue', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n')
 const start = componentSource.indexOf('const groupedPages = computed(() => {')
 const end = componentSource.indexOf('\n\n// hasContentPages is', start)
 const groupedPagesSource = componentSource.slice(start, end)

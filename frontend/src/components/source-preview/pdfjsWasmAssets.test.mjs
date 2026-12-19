@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const viewer = readFileSync(new URL('./PdfSourceViewer.vue', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n')
 const viteConfig = readFileSync(new URL('../../../vite.config.ts', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n')
 const renderCode = viewer.match(/async function paintPage\([\s\S]*?\n}\n\nfunction touchRendered/)?.[0] ?? ''
 
 test('PDF preview resolves the decoder from the configured frontend base path', () => {
