@@ -40,7 +40,13 @@ class TestSandboxExecutorProcessGroup(unittest.TestCase):
             while True:
                 try:
                     os.kill(child_pid, 0)
-                except ProcessLookupError:
+                    stat = Path(f"/proc/{child_pid}/stat").read_text()
+                    state = stat.rsplit(")", 1)[1].strip()[0]
+                    if state == "Z":
+                        # In containers PID 1 may not reap reparented zombies;
+                        # a zombie is already dead and no longer running.
+                        break
+                except (ProcessLookupError, FileNotFoundError):
                     break
                 if time.monotonic() >= deadline:
                     self.fail("timed-out command left a child process running")
