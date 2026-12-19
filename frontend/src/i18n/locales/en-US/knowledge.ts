@@ -2471,6 +2471,7 @@ graphTemplate: {
       analysisTruncatedSuffix: ' (snapshot truncated)',
       analysisRunning: 'Analyzing...',
       analysisFailed: 'Graph analysis failed, please try again later',
+      analysisNodeOutsideCanvas: 'This node is not on the current canvas. Search the graph or load more nodes before locating it.',
       analysisPathDepthExceeded: 'No path found within the maximum depth',
       analysisPathDisconnected: 'The two entities are not connected',
       analysisPathTruncated: 'Path not found because the graph snapshot is truncated',

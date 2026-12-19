@@ -19,13 +19,14 @@ import (
 // so they share one deterministic, testable code path independent of the
 // backing graph database.
 type graphQuerySnapshot struct {
-	kbID       string
-	nodes      map[string]*types.GraphNode
-	order      []string
-	relations  []*types.GraphRelation
-	adjacency  map[string][]string
-	degree     map[string]int
-	truncated  bool
+	kbID      string
+	nodes     map[string]*types.GraphNode
+	order     []string
+	relations []*types.GraphRelation
+	adjacency map[string][]string
+	degree    map[string]int
+	aliases   map[string]string
+	truncated bool
 }
 
 func (s *graphSearchService) authorizeGraphQueryRead(ctx context.Context, kb *types.KnowledgeBase) error {
@@ -59,6 +60,7 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 		nodes:     map[string]*types.GraphNode{},
 		adjacency: map[string][]string{},
 		degree:    map[string]int{},
+		aliases:   map[string]string{},
 	}
 	if graph == nil {
 		return snapshot, nil
@@ -72,6 +74,12 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 			continue
 		}
 		key := graphQueryNodeKey(node)
+		if node.ID != "" {
+			// Relations reference the backend element ID; keep an alias so
+			// duplicate backend nodes that share the same public identity are
+			// merged without dropping their edges.
+			snapshot.aliases[node.ID] = key
+		}
 		if _, exists := snapshot.nodes[key]; exists {
 			continue
 		}
@@ -99,6 +107,9 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 	}
 	resolveEndpoint := func(preferredID, name string) (string, bool) {
 		if preferredID != "" {
+			if key, ok := snapshot.aliases[preferredID]; ok {
+				return key, true
+			}
 			if _, ok := snapshot.nodes[preferredID]; ok {
 				return preferredID, true
 			}
@@ -161,10 +172,13 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 }
 
 func graphQueryNodeKey(node *types.GraphNode) string {
-	if node.ID != "" {
-		return node.ID
+	// The public node ID is derived from (knowledge_id, name); key the
+	// snapshot by the same identity so duplicate backend rows do not surface
+	// as two nodes with the same public ID.
+	if node.KnowledgeID != "" || node.Name != "" {
+		return node.KnowledgeID + "\x00" + node.Name
 	}
-	return node.KnowledgeID + "\x00" + node.Name
+	return node.ID
 }
 
 // findNode resolves an entity name exactly first, then by a unique
@@ -497,6 +511,9 @@ func (s *graphSearchService) Analytics(
 	if len(snapshot.order) == 0 {
 		return result, nil
 	}
+	result.AverageDegree = math.Round(
+		float64(result.RelationCount*2)/float64(result.NodeCount)*1e4,
+	) / 1e4
 
 	typeCounts := map[string]int{}
 	for _, relation := range snapshot.relations {
@@ -517,7 +534,10 @@ func (s *graphSearchService) Analytics(
 		if degreeItems[i].Degree != degreeItems[j].Degree {
 			return degreeItems[i].Degree > degreeItems[j].Degree
 		}
-		return degreeItems[i].Name < degreeItems[j].Name
+		if degreeItems[i].Name != degreeItems[j].Name {
+			return degreeItems[i].Name < degreeItems[j].Name
+		}
+		return degreeItems[i].ID < degreeItems[j].ID
 	})
 	if len(degreeItems) > req.TopN {
 		degreeItems = degreeItems[:req.TopN]
@@ -608,7 +628,10 @@ func (s *graphQuerySnapshot) pageRank(topN int) []types.GraphRankItem {
 		if items[i].Score != items[j].Score {
 			return items[i].Score > items[j].Score
 		}
-		return items[i].Name < items[j].Name
+		if items[i].Name != items[j].Name {
+			return items[i].Name < items[j].Name
+		}
+		return items[i].ID < items[j].ID
 	})
 	if len(items) > topN {
 		items = items[:topN]
@@ -678,6 +701,7 @@ func (s *graphQuerySnapshot) communities() []types.GraphCommunity {
 	communities := make([]types.GraphCommunity, 0, len(groups))
 	for _, members := range groups {
 		names := make([]string, 0, len(members))
+		nodeIDs := make([]string, 0, len(members))
 		memberKeys := make([]string, 0, len(members))
 		memberSet := make(map[int]bool, len(members))
 		for _, member := range members {
@@ -698,8 +722,10 @@ func (s *graphQuerySnapshot) communities() []types.GraphCommunity {
 			return memberKeys[i] < memberKeys[j]
 		})
 		names = names[:0]
+		nodeIDs = nodeIDs[:0]
 		for _, key := range memberKeys {
 			names = append(names, s.nodes[key].Name)
+			nodeIDs = append(nodeIDs, s.publicNodeID(key))
 		}
 		relationCount := 0
 		typeCounts := map[string]int{}
@@ -712,13 +738,14 @@ func (s *graphQuerySnapshot) communities() []types.GraphCommunity {
 			relationCount++
 			typeCounts[relation.Type]++
 		}
-		topNodes := names
-		if len(topNodes) > types.GraphQueryCommunityNodeLimit {
-			topNodes = topNodes[:types.GraphQueryCommunityNodeLimit]
+		limit := len(names)
+		if limit > types.GraphQueryCommunityNodeLimit {
+			limit = types.GraphQueryCommunityNodeLimit
 		}
 		communities = append(communities, types.GraphCommunity{
 			Size:          len(members),
-			Nodes:         topNodes,
+			Nodes:         append([]string(nil), names[:limit]...),
+			NodeIDs:       append([]string(nil), nodeIDs[:limit]...),
 			RelationCount: relationCount,
 			RelationTypes: sortedGraphTypeCounts(typeCounts),
 		})
@@ -727,7 +754,10 @@ func (s *graphQuerySnapshot) communities() []types.GraphCommunity {
 		if communities[i].Size != communities[j].Size {
 			return communities[i].Size > communities[j].Size
 		}
-		return strings.Join(communities[i].Nodes, "\x00") < strings.Join(communities[j].Nodes, "\x00")
+		if ni, nj := strings.Join(communities[i].Nodes, "\x00"), strings.Join(communities[j].Nodes, "\x00"); ni != nj {
+			return ni < nj
+		}
+		return strings.Join(communities[i].NodeIDs, "\x00") < strings.Join(communities[j].NodeIDs, "\x00")
 	})
 	for i := range communities {
 		communities[i].ID = i + 1

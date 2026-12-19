@@ -709,6 +709,7 @@ export default {
       analysisTruncatedSuffix: '（スナップショットは切り詰められています）',
       analysisRunning: '分析中...',
       analysisFailed: 'グラフ分析に失敗しました。後でもう一度お試しください',
+      analysisNodeOutsideCanvas: 'このノードは現在のキャンバスにありません。グラフで検索するか読み込み数を増やしてから位置を確認してください',
       analysisPathDepthExceeded: '最大ホップ数を超えてもパスが見つかりません',
       analysisPathDisconnected: '2 つのエンティティは接続されていません',
       analysisPathTruncated: 'グラフスナップショットが切り詰められているため、パスが見つかりません',

@@ -709,6 +709,7 @@ export default {
       analysisTruncatedSuffix: ' (스냅샷이 잘렸습니다)',
       analysisRunning: '분석 중...',
       analysisFailed: '그래프 분석에 실패했습니다. 나중에 다시 시도하세요',
+      analysisNodeOutsideCanvas: '이 노드는 현재 캔버스에 없습니다. 그래프에서 검색하거나 로드 수를 늘린 후 다시 찾아보세요',
       analysisPathDepthExceeded: '최대 홉 수를 초과해도 경로를 찾지 못했습니다',
       analysisPathDisconnected: '두 엔티티가 연결되어 있지 않습니다',
       analysisPathTruncated: '그래프 스냅샷이 잘려 경로를 찾지 못했습니다',

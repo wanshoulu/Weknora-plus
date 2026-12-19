@@ -2421,10 +2421,13 @@ const runAnalysis = async () => {
     if (isNative.value) {
       const r = await getKbGraphAnalytics(props.knowledgeBaseId, 50);
       const items = r.communities.map(c => {
-        const first = doc.nodes.find(n => c.nodes.includes(n.name));
+        const first = (c.node_ids || [])
+          .map(id => doc.nodes.find(n => n.id === id))
+          .find(Boolean)
+          || doc.nodes.find(n => c.nodes.includes(n.name));
         return {
           id: `community-${c.id}`,
-          label: t('knowledgeEditor.graphExplorer.analysisCommunity', { n: c.id + 1 }),
+          label: t('knowledgeEditor.graphExplorer.analysisCommunity', { n: c.id }),
           value: c.size,
           extra: c.nodes.join('、').slice(0, 60),
           focusId: first?.id,
@@ -2549,7 +2552,7 @@ const runAnalysis = async () => {
   } else {
     if (isNative.value) {
       const r = await getKbGraphAnalytics(props.knowledgeBaseId, 15);
-      const avg = doc.nodes.length ? (doc.edges.length * 2 / doc.nodes.length) : 0;
+      const avg = r.average_degree ?? (r.node_count ? (r.relation_count * 2 / r.node_count) : 0);
       const items = r.top_degree.map(item => ({
         id: item.id || `degree-${item.name}`,
         label: item.name,
@@ -2582,7 +2585,12 @@ const runAnalysis = async () => {
 };
 
 const onAnalysisItemClick = (item: AnalysisItem) => {
-  if (item.focusId) focusNode(item.focusId);
+  if (!item.focusId) return;
+  if (!graphDoc.value?.nodes.some(n => n.id === item.focusId)) {
+    MessagePlugin.info(t('knowledgeEditor.graphExplorer.analysisNodeOutsideCanvas'));
+    return;
+  }
+  focusNode(item.focusId);
 };
 
 /* ---------- 节点编辑（编辑模式下的属性面板） ---------- */

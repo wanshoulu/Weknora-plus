@@ -596,6 +596,7 @@ export interface GraphCommunity {
   id: number;
   size: number;
   nodes: string[];
+  node_ids?: string[];
   relation_count: number;
   relation_types: GraphTypeCount[];
 }
@@ -612,6 +613,7 @@ export interface GraphAnalyticsResult {
   knowledge_base_id: string;
   node_count: number;
   relation_count: number;
+  average_degree?: number;
   snapshot_limit: number;
   truncated: boolean;
   build_status?: EntityGraphBuildStatus;

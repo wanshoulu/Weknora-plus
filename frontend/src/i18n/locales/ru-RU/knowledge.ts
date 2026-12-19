@@ -709,6 +709,7 @@ export default {
       analysisTruncatedSuffix: ' (снимок усечён)',
       analysisRunning: 'Анализ...',
       analysisFailed: 'Не удалось выполнить анализ графа, попробуйте позже',
+      analysisNodeOutsideCanvas: 'Этот узел отсутствует на текущем холсте. Найдите его в графе или увеличьте число загружаемых узлов.',
       analysisPathDepthExceeded: 'Путь не найден в пределах максимальной глубины',
       analysisPathDisconnected: 'Две сущности не связаны',
       analysisPathTruncated: 'Путь не найден: снимок графа усечён',

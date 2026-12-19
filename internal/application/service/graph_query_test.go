@@ -121,6 +121,7 @@ func TestGraphQueryAnalyticsRanksCommunitiesAndTypes(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 5, result.NodeCount)
 	require.Equal(t, 4, result.RelationCount)
+	require.InDelta(t, 1.6, result.AverageDegree, 1e-9)
 	require.Len(t, result.TopDegree, 2)
 	require.Equal(t, "A", result.TopDegree[0].Name)
 	require.Equal(t, 2, result.TopDegree[0].Degree)
@@ -130,10 +131,43 @@ func TestGraphQueryAnalyticsRanksCommunitiesAndTypes(t *testing.T) {
 	require.Len(t, result.Communities, 1)
 	require.Equal(t, 5, result.Communities[0].Size)
 	require.Equal(t, []string{"A", "B", "C", "D", "E"}, graphCommunityNames(result.Communities[0].Nodes))
+	require.Len(t, result.Communities[0].NodeIDs, len(result.Communities[0].Nodes))
+	require.NotEmpty(t, result.Communities[0].NodeIDs[0])
 	require.Equal(t, 4, result.Communities[0].RelationCount)
 	require.NotEmpty(t, result.RelationTypes)
 	require.Equal(t, "KNOWS", result.RelationTypes[0].Type)
 	require.Equal(t, 3, result.RelationTypes[0].Count)
+}
+
+func TestGraphQuerySnapshotMergesDuplicatePublicNodes(t *testing.T) {
+	kb := graphSearchTestKB()
+	svc := graphQueryTestService(&types.GraphData{
+		Node: []*types.GraphNode{
+			{ID: "n1", KnowledgeID: "doc-1", Name: "A"},
+			{ID: "n2", KnowledgeID: "doc-1", Name: "A"},
+			{ID: "n3", KnowledgeID: "doc-1", Name: "B"},
+		},
+		Relation: []*types.GraphRelation{
+			{SourceID: "n1", TargetID: "n3", Node1: "A", Node2: "B", Type: "KNOWS"},
+			{SourceID: "n2", TargetID: "n3", Node1: "A", Node2: "B", Type: "KNOWS"},
+		},
+	})
+	ctx := graphSearchTestContext(kb)
+
+	result, err := svc.Analytics(ctx, kb, types.GraphAnalyticsRequest{TopN: 10})
+	require.NoError(t, err)
+	require.Equal(t, 2, result.NodeCount)
+	require.Equal(t, 1, result.RelationCount)
+	require.InDelta(t, 1.0, result.AverageDegree, 1e-9)
+	require.Len(t, result.Communities, 1)
+	require.Len(t, result.Communities[0].NodeIDs, 2)
+	require.NotEqual(t, result.Communities[0].NodeIDs[0], result.Communities[0].NodeIDs[1])
+
+	neighbors, err := svc.Neighbors(ctx, kb, types.GraphNeighborsRequest{Name: "A"})
+	require.NoError(t, err)
+	require.True(t, neighbors.Found)
+	require.Len(t, neighbors.Nodes, 2)
+	require.Len(t, neighbors.Relations, 1)
 }
 
 func TestGraphQueryAuthorizationAndErrors(t *testing.T) {

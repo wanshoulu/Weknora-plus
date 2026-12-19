@@ -1849,6 +1849,7 @@ graphTemplate: {
       analysisTruncatedSuffix: '（快照已截断）',
       analysisRunning: '分析中...',
       analysisFailed: '图分析失败，请稍后重试',
+      analysisNodeOutsideCanvas: '该节点不在当前画布中，可搜索图谱或调整加载数量后再定位',
       analysisPathDepthExceeded: '超过最大跳数仍未找到路径',
       analysisPathDisconnected: '两个实体不连通',
       analysisPathTruncated: '图谱快照已截断，未找到路径',

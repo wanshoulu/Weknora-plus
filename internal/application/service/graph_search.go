@@ -291,7 +291,7 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 	result.Truncated = graph.NodeTruncated || graph.RelationTruncated
 
 	idByElement := map[string]string{}
-	seen := map[string]bool{}
+	indexByPublic := map[string]int{}
 	for _, node := range graph.Node {
 		if node == nil || node.Name == "" {
 			continue
@@ -302,12 +302,29 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 			// the historical name-based identity for those stores only.
 			elementKey = "name:" + node.Name
 		}
-		if seen[elementKey] {
-			continue
-		}
-		seen[elementKey] = true
 		publicID := graphSearchPublicID("graph-node", kb.ID, node.KnowledgeID, node.Name)
 		idByElement[elementKey] = publicID
+		if idx, exists := indexByPublic[publicID]; exists {
+			// Backend rows that resolve to the same public identity are one
+			// entity; merge their evidence instead of emitting duplicate node
+			// IDs that the browser cannot distinguish.
+			existing := &result.Nodes[idx]
+			seenAttributes := make(map[string]bool, len(existing.Attributes))
+			for _, attribute := range existing.Attributes {
+				seenAttributes[attribute] = true
+			}
+			for _, attribute := range node.Attributes {
+				if !seenAttributes[attribute] {
+					existing.Attributes = append(existing.Attributes, attribute)
+					seenAttributes[attribute] = true
+				}
+			}
+			if len(node.Chunks) > existing.SourceChunkCount {
+				existing.SourceChunkCount = len(node.Chunks)
+			}
+			continue
+		}
+		indexByPublic[publicID] = len(result.Nodes)
 		result.Nodes = append(result.Nodes, types.EntityGraphNode{
 			ID:               publicID,
 			KnowledgeID:      node.KnowledgeID,
@@ -318,8 +335,9 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 	}
 
 	degree := map[string]int{}
+	seenRelations := map[string]bool{}
 	for _, relation := range graph.Relation {
-		if relation == nil || relation.Node1 == "" || relation.Node2 == "" {
+		if relation == nil || relation.Node1 == "" || relation.Node2 == "" || relation.Type == "" {
 			continue
 		}
 		sourceKey := relation.SourceID
@@ -335,6 +353,11 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 		if !sourceOK || !targetOK {
 			continue
 		}
+		relationKey := sourceID + "\x00" + targetID + "\x00" + relation.Type
+		if seenRelations[relationKey] {
+			continue
+		}
+		seenRelations[relationKey] = true
 		degree[sourceID]++
 		degree[targetID]++
 		result.Relations = append(result.Relations, types.EntityGraphRelation{

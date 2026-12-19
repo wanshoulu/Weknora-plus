@@ -379,6 +379,34 @@ func TestEntityGraphPreservesSameNameNodesAndIdentity(t *testing.T) {
 	require.Equal(t, 1, result.Nodes[1].Degree)
 }
 
+func TestEntityGraphMergesDuplicatePublicNodesAndRelations(t *testing.T) {
+	kb := graphSearchTestKB()
+	store := &graphSearchStoreStub{graphData: &types.GraphData{
+		Node: []*types.GraphNode{
+			{ID: "n1", KnowledgeID: "doc-1", Name: "张三", Attributes: []string{"a"}, Chunks: []string{"c1"}},
+			{ID: "n2", KnowledgeID: "doc-1", Name: "张三", Attributes: []string{"a", "b"}, Chunks: []string{"c2", "c3"}},
+			{ID: "n3", KnowledgeID: "doc-1", Name: "李四", Chunks: []string{"c4"}},
+		},
+		Relation: []*types.GraphRelation{
+			{SourceID: "n1", TargetID: "n3", Node1: "张三", Node2: "李四", Type: "认识"},
+			{SourceID: "n2", TargetID: "n3", Node1: "张三", Node2: "李四", Type: "认识"},
+		},
+	}}
+	svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, nil, nil)
+
+	result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+	require.NoError(t, err)
+	require.Len(t, result.Nodes, 2, "rows with the same public identity are one node")
+	require.Equal(t, "张三", result.Nodes[0].Name)
+	require.Equal(t, []string{"a", "b"}, result.Nodes[0].Attributes)
+	require.Equal(t, 2, result.Nodes[0].SourceChunkCount)
+	require.Len(t, result.Relations, 1, "duplicate relations are collapsed")
+	require.Equal(t, result.Nodes[0].ID, result.Relations[0].SourceID)
+	require.Equal(t, result.Nodes[1].ID, result.Relations[0].TargetID)
+	require.Equal(t, 1, result.Nodes[0].Degree)
+	require.Equal(t, 1, result.Nodes[1].Degree)
+}
+
 // TestEntityGraphBuildStatusFailed verifies the core #129 fix: when every
 // document's graph extraction terminally failed and the graph is empty, the
 // browse view reports build_status=failed with the failed documents and a

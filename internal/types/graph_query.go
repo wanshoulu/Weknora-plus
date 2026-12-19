@@ -59,11 +59,11 @@ func (r *GraphNeighborsRequest) Normalize() error {
 
 // GraphPathRequest asks for a shortest path between two entities.
 type GraphPathRequest struct {
-	Source              string `json:"source"`
-	Target              string `json:"target"`
-	SourceKnowledgeID   string `json:"source_knowledge_id,omitempty"`
-	TargetKnowledgeID   string `json:"target_knowledge_id,omitempty"`
-	MaxDepth            int    `json:"max_depth"`
+	Source            string `json:"source"`
+	Target            string `json:"target"`
+	SourceKnowledgeID string `json:"source_knowledge_id,omitempty"`
+	TargetKnowledgeID string `json:"target_knowledge_id,omitempty"`
+	MaxDepth          int    `json:"max_depth"`
 }
 
 // Normalize validates and fills defaults for direct service and HTTP callers.
@@ -142,17 +142,17 @@ type GraphNeighborsResult struct {
 
 // GraphPathResult is the shortest path between two entities.
 type GraphPathResult struct {
-	KnowledgeBaseID string               `json:"knowledge_base_id"`
-	Source          string               `json:"source"`
-	Target          string               `json:"target"`
-	Found           bool                 `json:"found"`
-	Truncated       bool                 `json:"truncated"`
-	MaxDepth        int                  `json:"max_depth"`
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	Source          string `json:"source"`
+	Target          string `json:"target"`
+	Found           bool   `json:"found"`
+	Truncated       bool   `json:"truncated"`
+	MaxDepth        int    `json:"max_depth"`
 	// Reason explains a not-found result: source_not_found, target_not_found,
 	// depth_exceeded, disconnected, or snapshot_truncated.
-	Reason          string               `json:"reason,omitempty"`
-	Nodes           []GraphQueryNode     `json:"nodes"`
-	Relations       []GraphQueryRelation `json:"relations"`
+	Reason    string               `json:"reason,omitempty"`
+	Nodes     []GraphQueryNode     `json:"nodes"`
+	Relations []GraphQueryRelation `json:"relations"`
 }
 
 // GraphTypeCount is a relation-type histogram row.
@@ -163,9 +163,13 @@ type GraphTypeCount struct {
 
 // GraphCommunity is one label-propagation community summary.
 type GraphCommunity struct {
-	ID            int              `json:"id"`
-	Size          int              `json:"size"`
-	Nodes         []string         `json:"nodes"`
+	ID    int      `json:"id"`
+	Size  int      `json:"size"`
+	Nodes []string `json:"nodes"`
+	// NodeIDs is aligned with Nodes and carries the public IDs used by the
+	// bounded graph query APIs, so duplicate entity names can still be focused
+	// unambiguously in the browser.
+	NodeIDs       []string         `json:"node_ids"`
 	RelationCount int              `json:"relation_count"`
 	RelationTypes []GraphTypeCount `json:"relation_types"`
 }
@@ -181,19 +185,20 @@ type GraphRankItem struct {
 
 // GraphAnalyticsResult reports bounded graph statistics computed over a snapshot.
 type GraphAnalyticsResult struct {
-	KnowledgeBaseID string                         `json:"knowledge_base_id"`
-	NodeCount       int                            `json:"node_count"`
-	RelationCount   int                            `json:"relation_count"`
-	SnapshotLimit   int                            `json:"snapshot_limit"`
-	Truncated       bool                           `json:"truncated"`
-	BuildStatus     string                         `json:"build_status,omitempty"`
-	BuildReason     string                         `json:"build_reason,omitempty"`
-	BuildFailedDocs int                            `json:"build_failed_docs,omitempty"`
-	BuildFailures   []EntityGraphBuildFailure      `json:"build_failures,omitempty"`
-	CommunityCount  int                            `json:"community_count"`
-	CommunityLimit  int                            `json:"community_limit"`
-	Communities     []GraphCommunity               `json:"communities"`
-	TopDegree       []GraphRankItem                `json:"top_degree"`
-	TopPageRank     []GraphRankItem                `json:"top_pagerank"`
-	RelationTypes   []GraphTypeCount               `json:"relation_types"`
+	KnowledgeBaseID string                    `json:"knowledge_base_id"`
+	NodeCount       int                       `json:"node_count"`
+	RelationCount   int                       `json:"relation_count"`
+	AverageDegree   float64                   `json:"average_degree"`
+	SnapshotLimit   int                       `json:"snapshot_limit"`
+	Truncated       bool                      `json:"truncated"`
+	BuildStatus     string                    `json:"build_status,omitempty"`
+	BuildReason     string                    `json:"build_reason,omitempty"`
+	BuildFailedDocs int                       `json:"build_failed_docs,omitempty"`
+	BuildFailures   []EntityGraphBuildFailure `json:"build_failures,omitempty"`
+	CommunityCount  int                       `json:"community_count"`
+	CommunityLimit  int                       `json:"community_limit"`
+	Communities     []GraphCommunity          `json:"communities"`
+	TopDegree       []GraphRankItem           `json:"top_degree"`
+	TopPageRank     []GraphRankItem           `json:"top_pagerank"`
+	RelationTypes   []GraphTypeCount          `json:"relation_types"`
 }

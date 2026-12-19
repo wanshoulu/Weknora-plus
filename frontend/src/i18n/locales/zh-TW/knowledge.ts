@@ -709,6 +709,7 @@ export default {
       analysisTruncatedSuffix: '（快照已截斷）',
       analysisRunning: '分析中...',
       analysisFailed: '圖分析失敗，請稍後重試',
+      analysisNodeOutsideCanvas: '此節點不在目前畫布中，可搜尋圖譜或調整載入數量後再定位',
       analysisPathDepthExceeded: '超過最大跳數仍未找到路徑',
       analysisPathDisconnected: '兩個實體不連通',
       analysisPathTruncated: '圖譜快照已截斷，未找到路徑',
