@@ -28,6 +28,10 @@ type graphSearchService struct {
 	// the frontend falls back to its generic empty state.
 	knowledgeRepo interfaces.KnowledgeRepository
 	spanRepo      repository.KnowledgeSpanRepository
+	// schemaGraph loads graph-builder assets for schema/template KBs. Native
+	// KBs keep using graph (ListGraph); nil keeps the old behavior for tests
+	// and deployments without graph-builder.
+	schemaGraph interfaces.GraphBuilderGraphLoader
 }
 
 // NewGraphSearchService constructs the public-query provenance boundary.
@@ -36,10 +40,60 @@ func NewGraphSearchService(graph interfaces.GraphSearchRepository,
 	knowledgeRepo interfaces.KnowledgeRepository,
 	spanRepo repository.KnowledgeSpanRepository,
 ) interfaces.GraphSearchService {
+	return NewGraphSearchServiceWithSchemaGraph(graph, evidence, knowledgeRepo, spanRepo, nil)
+}
+
+// NewGraphSearchServiceWithSchemaGraph additionally wires schema/template
+// graph-builder loading so Neighbors/ShortestPath/Analytics and EntityGraph
+// work for both graph build modes.
+func NewGraphSearchServiceWithSchemaGraph(graph interfaces.GraphSearchRepository,
+	evidence interfaces.GraphSearchEvidenceRepository,
+	knowledgeRepo interfaces.KnowledgeRepository,
+	spanRepo repository.KnowledgeSpanRepository,
+	schemaGraph interfaces.GraphBuilderGraphLoader,
+) interfaces.GraphSearchService {
 	return &graphSearchService{
 		graph: graph, evidence: evidence,
-		knowledgeRepo: knowledgeRepo, spanRepo: spanRepo,
+		knowledgeRepo: knowledgeRepo, spanRepo: spanRepo, schemaGraph: schemaGraph,
 	}
+}
+
+// loadQueryGraph selects the graph source for the KB build mode and bounds the
+// result to limit nodes. A schema asset can exceed the snapshot bound just like
+// a native graph, so it is truncated here rather than in the loader.
+func (s *graphSearchService) loadQueryGraph(
+	ctx context.Context, kb *types.KnowledgeBase, limit int,
+) (*types.GraphData, error) {
+	var graph *types.GraphData
+	var err error
+	if s.schemaGraph != nil && !kb.IsNativeGraphBuild() {
+		graph, err = s.schemaGraph.LoadGraph(ctx, kb.ID)
+	} else {
+		graph, err = s.graph.ListGraph(ctx, types.NameSpace{KnowledgeBase: kb.ID}, limit)
+	}
+	if err != nil {
+		logger.ErrorWithFields(ctx, err, nil)
+		return nil, apperrors.NewServiceUnavailableError("Knowledge graph query is temporarily unavailable")
+	}
+	return boundGraphData(graph, limit), nil
+}
+
+// graphQueryReadable reports whether the KB exposes a readable graph. Graph
+// KBs built by graph-builder (schema/template mode) do not set the native
+// extraction flags, so IsGraphEnabled alone would reject every schema asset.
+func graphQueryReadable(kb *types.KnowledgeBase) bool {
+	return kb != nil && (kb.IsGraphEnabled() || kb.Type == types.KnowledgeBaseTypeGraph)
+}
+
+func boundGraphData(graph *types.GraphData, limit int) *types.GraphData {
+	if graph == nil || limit <= 0 || len(graph.Node) <= limit {
+		return graph
+	}
+	bounded := *graph
+	bounded.Node = graph.Node[:limit]
+	bounded.NodeTruncated = true
+	bounded.RelationTruncated = true
+	return &bounded
 }
 
 func (s *graphSearchService) Search(
@@ -260,7 +314,7 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 		!scope.HasCapability(types.APIKeyCapabilityRetrieve) {
 		return nil, apperrors.NewForbiddenError("The API key requires retrieve capability")
 	}
-	if !kb.IsGraphEnabled() {
+	if !graphQueryReadable(kb) {
 		return nil, apperrors.NewConflictError("Knowledge graph is not enabled for this knowledge base")
 	}
 	if limit <= 0 || limit > types.EntityGraphMaxNodes {
@@ -270,10 +324,9 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 	ctx, cancel := context.WithTimeout(ctx, types.GraphSearchTimeout)
 	defer cancel()
 
-	graph, err := s.graph.ListGraph(ctx, types.NameSpace{KnowledgeBase: kb.ID}, limit)
+	graph, err := s.loadQueryGraph(ctx, kb, limit)
 	if err != nil {
-		logger.ErrorWithFields(ctx, err, nil)
-		return nil, apperrors.NewServiceUnavailableError("Knowledge graph query is temporarily unavailable")
+		return nil, err
 	}
 
 	result := &types.EntityGraphResult{
@@ -302,7 +355,7 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 			// the historical name-based identity for those stores only.
 			elementKey = "name:" + node.Name
 		}
-		publicID := graphSearchPublicID("graph-node", kb.ID, node.KnowledgeID, node.Name)
+		publicID := graphQueryNodePublicID(kb.ID, node)
 		idByElement[elementKey] = publicID
 		if idx, exists := indexByPublic[publicID]; exists {
 			// Backend rows that resolve to the same public identity are one

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -308,6 +309,128 @@ func TestGraphQueryAnalyticsCarriesBuildStatus(t *testing.T) {
 	require.Equal(t, 1, result.BuildFailedDocs)
 	require.Len(t, result.BuildFailures, 1)
 	require.Equal(t, "doc-2", result.BuildFailures[0].KnowledgeID)
+}
+
+type graphSchemaLoaderStub struct {
+	graph *types.GraphData
+	err   error
+	calls int
+	kbID  string
+}
+
+func (s *graphSchemaLoaderStub) LoadGraph(_ context.Context, kbID string) (*types.GraphData, error) {
+	s.calls++
+	s.kbID = kbID
+	return s.graph, s.err
+}
+
+func TestGraphQuerySchemaGraphUsesGraphBuilderLoader(t *testing.T) {
+	kb := graphSearchTestKB()
+	kb.Type = types.KnowledgeBaseTypeGraph
+	kb.GraphBuildMode = types.GraphBuildModeSchema
+	graph := &types.GraphData{
+		Node: []*types.GraphNode{
+			{ID: "n1", Name: "Same", Attributes: []string{"role: owner"}},
+			{ID: "n2", Name: "Same"},
+			{ID: "n3", Name: "Other"},
+		},
+		Relation: []*types.GraphRelation{
+			{ID: "e1", SourceID: "n1", TargetID: "n3", Node1: "Same", Node2: "Other", Type: "REL"},
+			{ID: "e2", SourceID: "n2", TargetID: "n3", Node1: "Same", Node2: "Other", Type: "REL"},
+		},
+	}
+	loader := &graphSchemaLoaderStub{graph: graph}
+	store := &graphSearchStoreStub{graphErr: errors.New("native store must not be called")}
+	svc := NewGraphSearchServiceWithSchemaGraph(
+		store, &graphSearchEvidenceStub{}, nil, nil, loader).(*graphSearchService)
+	ctx := graphSearchTestContext(kb)
+
+	entity, err := svc.EntityGraph(ctx, kb, 300)
+	require.NoError(t, err)
+	require.Equal(t, 1, loader.calls)
+	require.Equal(t, kb.ID, loader.kbID)
+	require.Len(t, entity.Nodes, 3, "same-named schema nodes keep distinct identities")
+	require.Len(t, entity.Relations, 2)
+	require.NotEqual(t, entity.Nodes[0].ID, entity.Nodes[1].ID)
+
+	analytics, err := svc.Analytics(ctx, kb, types.GraphAnalyticsRequest{TopN: 10})
+	require.NoError(t, err)
+	require.Equal(t, 3, analytics.NodeCount)
+	require.Equal(t, 2, analytics.RelationCount)
+	require.False(t, analytics.Truncated)
+
+	neighbors, err := svc.Neighbors(ctx, kb, types.GraphNeighborsRequest{Name: "Other"})
+	require.NoError(t, err)
+	require.True(t, neighbors.Found)
+	require.Len(t, neighbors.Nodes, 3)
+	require.Len(t, neighbors.Relations, 2)
+
+	// Schema nodes have no document identity, so a duplicate name cannot be
+	// silently collapsed onto one arbitrary entity.
+	_, err = svc.Neighbors(ctx, kb, types.GraphNeighborsRequest{Name: "Same"})
+	requireGraphQueryErrorCode(t, err, apperrors.ErrBadRequest)
+}
+
+func TestGraphQuerySchemaGraphBoundsSnapshot(t *testing.T) {
+	kb := graphSearchTestKB()
+	kb.Type = types.KnowledgeBaseTypeGraph
+	kb.GraphBuildMode = types.GraphBuildModeSchema
+	nodes := make([]*types.GraphNode, 0, types.GraphQuerySnapshotMaxNodes+1)
+	for i := 0; i <= types.GraphQuerySnapshotMaxNodes; i++ {
+		nodes = append(nodes, &types.GraphNode{
+			ID:   "n-" + strconv.Itoa(i),
+			Name: "node",
+		})
+	}
+	loader := &graphSchemaLoaderStub{graph: &types.GraphData{Node: nodes}}
+	svc := NewGraphSearchServiceWithSchemaGraph(
+		&graphSearchStoreStub{}, &graphSearchEvidenceStub{}, nil, nil, loader).(*graphSearchService)
+
+	result, err := svc.Analytics(graphSearchTestContext(kb), kb, types.GraphAnalyticsRequest{})
+	require.NoError(t, err)
+	require.Equal(t, types.GraphQuerySnapshotMaxNodes, result.NodeCount)
+	require.True(t, result.Truncated)
+}
+
+func TestGraphQuerySchemaGraphDoesNotRequireNativeExtractionFlags(t *testing.T) {
+	kb := graphSearchTestKB()
+	kb.Type = types.KnowledgeBaseTypeGraph
+	kb.GraphBuildMode = types.GraphBuildModeSchema
+	kb.IndexingStrategy = types.IndexingStrategy{}
+	kb.ExtractConfig = nil
+	require.False(t, kb.IsGraphEnabled(), "schema KBs are not extracted natively")
+
+	loader := &graphSchemaLoaderStub{graph: graphQueryTestGraph()}
+	svc := NewGraphSearchServiceWithSchemaGraph(
+		&graphSearchStoreStub{}, &graphSearchEvidenceStub{}, nil, nil, loader).(*graphSearchService)
+	ctx := graphSearchTestContext(kb)
+
+	entity, err := svc.EntityGraph(ctx, kb, 300)
+	require.NoError(t, err)
+	require.NotEmpty(t, entity.Nodes)
+
+	neighbors, err := svc.Neighbors(ctx, kb, types.GraphNeighborsRequest{Name: "A"})
+	require.NoError(t, err)
+	require.True(t, neighbors.Found)
+
+	analytics, err := svc.Analytics(ctx, kb, types.GraphAnalyticsRequest{})
+	require.NoError(t, err)
+	require.Equal(t, 5, analytics.NodeCount)
+}
+
+func TestBoundGraphDataTruncatesNodesAndRelations(t *testing.T) {
+	graph := &types.GraphData{
+		Node: []*types.GraphNode{{ID: "n1"}, {ID: "n2"}, {ID: "n3"}},
+		Relation: []*types.GraphRelation{
+			{SourceID: "n1", TargetID: "n3", Type: "REL"},
+		},
+	}
+	bounded := boundGraphData(graph, 2)
+	require.Len(t, bounded.Node, 2)
+	require.True(t, bounded.NodeTruncated)
+	require.True(t, bounded.RelationTruncated)
+	require.Len(t, graph.Node, 3, "source graph must not be mutated")
+	require.Same(t, graph, boundGraphData(graph, 3))
 }
 
 func requireGraphQueryErrorCode(t *testing.T, err error, code apperrors.ErrorCode) {

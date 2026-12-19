@@ -266,7 +266,16 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewAuditLogService))
 	must(container.Provide(service.NewAuditLogRetentionRunner))
 	must(container.Provide(service.NewKnowledgeBaseService))
-	must(container.Provide(service.NewGraphSearchService))
+	must(container.Provide(func(
+		graph interfaces.GraphSearchRepository,
+		evidence interfaces.GraphSearchEvidenceRepository,
+		knowledgeRepo interfaces.KnowledgeRepository,
+		spanRepo repository.KnowledgeSpanRepository,
+		schemaGraph interfaces.GraphBuilderGraphLoader,
+	) interfaces.GraphSearchService {
+		return service.NewGraphSearchServiceWithSchemaGraph(
+			graph, evidence, knowledgeRepo, spanRepo, schemaGraph)
+	}))
 	must(container.Provide(service.NewOrganizationService))
 	must(
 		container.Provide(service.NewKBShareService),
@@ -699,6 +708,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewKnowledgeBaseHandler))
 	must(container.Provide(handler.NewGraphSearchHandler))
 	must(container.Provide(handler.NewGraphBuilderProxyHandler))
+	must(container.Provide(func(h *handler.GraphBuilderProxyHandler) interfaces.GraphBuilderGraphLoader {
+		return h
+	}))
 	must(container.Provide(handler.NewKnowledgeHandler))
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))

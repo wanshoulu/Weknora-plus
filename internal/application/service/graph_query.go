@@ -10,7 +10,6 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -37,7 +36,7 @@ func (s *graphSearchService) authorizeGraphQueryRead(ctx context.Context, kb *ty
 		!scope.HasCapability(types.APIKeyCapabilityRetrieve) {
 		return apperrors.NewForbiddenError("The API key requires retrieve capability")
 	}
-	if !kb.IsGraphEnabled() {
+	if !graphQueryReadable(kb) {
 		return apperrors.NewConflictError("Knowledge graph is not enabled for this knowledge base")
 	}
 	return nil
@@ -49,10 +48,9 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 	ctx, cancel := context.WithTimeout(ctx, types.GraphSearchTimeout)
 	defer cancel()
 
-	graph, err := s.graph.ListGraph(ctx, types.NameSpace{KnowledgeBase: kb.ID}, types.GraphQuerySnapshotMaxNodes)
+	graph, err := s.loadQueryGraph(ctx, kb, types.GraphQuerySnapshotMaxNodes)
 	if err != nil {
-		logger.ErrorWithFields(ctx, err, nil)
-		return nil, apperrors.NewServiceUnavailableError("Knowledge graph query is temporarily unavailable")
+		return nil, err
 	}
 
 	snapshot := &graphQuerySnapshot{
@@ -175,10 +173,30 @@ func graphQueryNodeKey(node *types.GraphNode) string {
 	// The public node ID is derived from (knowledge_id, name); key the
 	// snapshot by the same identity so duplicate backend rows do not surface
 	// as two nodes with the same public ID.
-	if node.KnowledgeID != "" || node.Name != "" {
+	if node == nil {
+		return ""
+	}
+	if node.KnowledgeID != "" || node.Name == "" {
 		return node.KnowledgeID + "\x00" + node.Name
 	}
-	return node.ID
+	if node.ID != "" {
+		// Schema-mode nodes have no document identity; their graph-builder
+		// node ID is the stable entity identity.
+		return "id:" + node.ID
+	}
+	return node.Name
+}
+
+// graphQueryNodePublicID derives the public ID consistently for native
+// (knowledge_id + name) and schema (node ID + name) entities.
+func graphQueryNodePublicID(kbID string, node *types.GraphNode) string {
+	if node == nil {
+		return ""
+	}
+	if node.KnowledgeID != "" || node.ID == "" {
+		return graphSearchPublicID("graph-node", kbID, node.KnowledgeID, node.Name)
+	}
+	return graphSearchPublicID("graph-node", kbID, node.ID, node.Name)
 }
 
 // findNode resolves an entity name exactly first, then by a unique
@@ -228,7 +246,7 @@ func (s *graphQuerySnapshot) publicNodeID(key string) string {
 	if node == nil {
 		return ""
 	}
-	return graphSearchPublicID("graph-node", s.kbID, node.KnowledgeID, node.Name)
+	return graphQueryNodePublicID(s.kbID, node)
 }
 
 func (s *graphQuerySnapshot) publicNode(key string) types.GraphQueryNode {

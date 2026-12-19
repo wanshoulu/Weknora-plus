@@ -22,6 +22,14 @@ type GraphSearchEvidenceRepository interface {
 	GetGraphSourceChunks(context.Context, uint64, string, []string) ([]types.GraphSearchSourceChunk, error)
 }
 
+// GraphBuilderGraphLoader loads a schema/template graph-builder asset as the
+// same GraphData shape used by native graph queries. Implementations must be
+// read-only and must return an empty GraphData (not an error) when the asset
+// has not been built yet.
+type GraphBuilderGraphLoader interface {
+	LoadGraph(context.Context, string) (*types.GraphData, error)
+}
+
 // GraphSearchService requires an exact KB grant before any graph/database read.
 type GraphSearchService interface {
 	Search(context.Context, *types.KnowledgeBase, types.GraphSearchRequest) (*types.GraphSearchResult, error)

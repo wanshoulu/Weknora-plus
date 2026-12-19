@@ -2829,6 +2829,71 @@ func (h *GraphBuilderProxyHandler) gbLoadCanvasGraph(ctx context.Context, kbId, 
 	}, nil
 }
 
+// LoadGraph implements interfaces.GraphBuilderGraphLoader for schema/template
+// KBs. It converts the canvas payload into the same bounded GraphData shape
+// used by native graph queries; an unbuilt asset is an empty graph, while an
+// upstream outage stays an error so callers can return 503.
+func (h *GraphBuilderProxyHandler) LoadGraph(ctx context.Context, kbID string) (*types.GraphData, error) {
+	payload, err := h.gbLoadCanvasGraph(ctx, kbID, gbAssetKey(kbID))
+	if err != nil {
+		if errors.Is(err, errGraphNotBuilt) {
+			return &types.GraphData{}, nil
+		}
+		return nil, err
+	}
+
+	graph := &types.GraphData{}
+	nodeNames := map[string]string{}
+	rawNodes, _ := payload["nodes"].([]gin.H)
+	for _, item := range rawNodes {
+		id, _ := item["id"].(string)
+		name, _ := item["name"].(string)
+		if strings.TrimSpace(name) == "" {
+			name = id
+		}
+		if id == "" && name == "" {
+			continue
+		}
+		nodeNames[id] = name
+		attributes := []string{}
+		if props, ok := item["props"].(map[string]any); ok {
+			keys := make([]string, 0, len(props))
+			for key := range props {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				if len(attributes) >= 20 {
+					break
+				}
+				value := strings.TrimSpace(fmt.Sprint(props[key]))
+				if value != "" && value != "<nil>" {
+					attributes = append(attributes, key+": "+value)
+				}
+			}
+		}
+		graph.Node = append(graph.Node, &types.GraphNode{
+			ID: id, Name: name, Attributes: attributes,
+		})
+	}
+	rawEdges, _ := payload["edges"].([]gin.H)
+	for _, item := range rawEdges {
+		id, _ := item["id"].(string)
+		edgeType, _ := item["type"].(string)
+		source, _ := item["source"].(string)
+		target, _ := item["target"].(string)
+		if source == "" || target == "" || edgeType == "" {
+			continue
+		}
+		graph.Relation = append(graph.Relation, &types.GraphRelation{
+			ID: id, Type: edgeType,
+			Node1: nodeNames[source], Node2: nodeNames[target],
+			SourceID: source, TargetID: target,
+		})
+	}
+	return graph, nil
+}
+
 // ---------------------------------------------------------------------------
 // GET /kbs/{kbId}/versions — draft-history (+ published versions)
 // ---------------------------------------------------------------------------
