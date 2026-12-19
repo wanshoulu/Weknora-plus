@@ -305,7 +305,7 @@ func (n *Neo4jRepository) DeleteByGraphID(ctx context.Context, graphID string) e
 func (n *Neo4jRepository) ListGraph(ctx context.Context, namespace types.NameSpace, limit int) (*types.GraphData, error) {
 	if n.driver == nil {
 		logger.Warnf(ctx, "NOT SUPPORT RETRIEVE GRAPH")
-		return &types.GraphData{}, nil
+		return &types.GraphData{BackendUnavailable: true}, nil
 	}
 	if limit <= 0 {
 		limit = 200
@@ -314,17 +314,26 @@ func (n *Neo4jRepository) ListGraph(ctx context.Context, namespace types.NameSpa
 	defer session.Close(ctx)
 
 	result, err := session.ExecuteRead(ctx, func(tx neo4j.ManagedTransaction) (interface{}, error) {
-		label := n.Label(namespace)
+		label, err := n.graphSearchLabel(namespace)
+		if err != nil {
+			return nil, err
+		}
 		graph := &types.GraphData{}
 
 		nodeRes, err := tx.Run(ctx,
-			"MATCH (n:`"+label+"`) RETURN n LIMIT $limit",
-			map[string]any{"limit": limit})
+			"MATCH (n:"+label+") WITH n "+
+				"ORDER BY coalesce(n.name, ''), coalesce(n.kg, ''), elementId(n) "+
+				"RETURN n LIMIT $limit",
+			map[string]any{"limit": limit + 1})
 		if err != nil {
 			return nil, fmt.Errorf("failed to list graph nodes: %w", err)
 		}
-		names := map[string]bool{}
+		nodeIDs := map[string]bool{}
 		for nodeRes.Next(ctx) {
+			if len(graph.Node) >= limit {
+				graph.NodeTruncated = true
+				break
+			}
 			node, _, err := neo4j.GetRecordValue[neo4j.Node](nodeRes.Record(), "n")
 			if err != nil {
 				return nil, fmt.Errorf("failed to decode graph node record: %w", err)
@@ -333,33 +342,53 @@ func (n *Neo4jRepository) ListGraph(ctx context.Context, namespace types.NameSpa
 			if err != nil {
 				return nil, err
 			}
-			if decoded == nil || decoded.Name == "" || names[decoded.Name] {
+			if decoded == nil || decoded.Name == "" || nodeIDs[decoded.ID] {
 				continue
 			}
-			names[decoded.Name] = true
+			nodeIDs[decoded.ID] = true
 			graph.Node = append(graph.Node, decoded)
 		}
 		if err := nodeRes.Err(); err != nil {
 			return nil, fmt.Errorf("failed to read graph nodes: %w", err)
 		}
+		if len(graph.Node) == 0 {
+			return graph, nil
+		}
 
+		ids := make([]string, 0, len(graph.Node))
+		for _, node := range graph.Node {
+			ids = append(ids, node.ID)
+		}
+		relationLimit := limit * 2
 		relRes, err := tx.Run(ctx,
-			"MATCH (a:`"+label+"`)-[r]->(b:`"+label+"`) "+
-				"RETURN a.name AS node1, type(r) AS type, b.name AS node2 LIMIT $limit",
-			map[string]any{"limit": limit * 2})
+			"MATCH (a:"+label+")-[r]->(b:"+label+") "+
+				"WHERE elementId(a) IN $node_ids AND elementId(b) IN $node_ids "+
+				"RETURN elementId(r) AS id, elementId(a) AS source_id, "+
+				"elementId(b) AS target_id, a.name AS node1, type(r) AS type, "+
+				"b.name AS node2 ORDER BY id LIMIT $limit",
+			map[string]any{"node_ids": ids, "limit": relationLimit + 1})
 		if err != nil {
 			return nil, fmt.Errorf("failed to list graph relations: %w", err)
 		}
 		for relRes.Next(ctx) {
+			if len(graph.Relation) >= relationLimit {
+				graph.RelationTruncated = true
+				break
+			}
 			record := relRes.Record()
+			relID, _, _ := neo4j.GetRecordValue[string](record, "id")
+			sourceID, _, _ := neo4j.GetRecordValue[string](record, "source_id")
+			targetID, _, _ := neo4j.GetRecordValue[string](record, "target_id")
 			node1, _, _ := neo4j.GetRecordValue[string](record, "node1")
 			relType, _, _ := neo4j.GetRecordValue[string](record, "type")
 			node2, _, _ := neo4j.GetRecordValue[string](record, "node2")
-			if node1 == "" || node2 == "" || !names[node1] || !names[node2] {
+			if node1 == "" || node2 == "" || relType == "" ||
+				!nodeIDs[sourceID] || !nodeIDs[targetID] {
 				continue
 			}
 			graph.Relation = append(graph.Relation, &types.GraphRelation{
 				Node1: node1, Node2: node2, Type: relType,
+				ID: relID, SourceID: sourceID, TargetID: targetID,
 			})
 		}
 		if err := relRes.Err(); err != nil {

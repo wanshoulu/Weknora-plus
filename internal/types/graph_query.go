@@ -25,9 +25,10 @@ const (
 
 // GraphNeighborsRequest asks for the bounded neighborhood of one entity.
 type GraphNeighborsRequest struct {
-	Name  string `json:"name"`
-	Depth int    `json:"depth"`
-	Limit int    `json:"limit"`
+	Name        string `json:"name"`
+	KnowledgeID string `json:"knowledge_id,omitempty"`
+	Depth       int    `json:"depth"`
+	Limit       int    `json:"limit"`
 }
 
 // Normalize validates and fills defaults for direct service and HTTP callers.
@@ -35,6 +36,11 @@ func (r *GraphNeighborsRequest) Normalize() error {
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Name == "" || !utf8.ValidString(r.Name) || utf8.RuneCountInString(r.Name) > GraphSearchMaxNameRunes {
 		return fmt.Errorf("name must contain 1 to %d characters", GraphSearchMaxNameRunes)
+	}
+	r.KnowledgeID = strings.TrimSpace(r.KnowledgeID)
+	if r.KnowledgeID != "" &&
+		(!utf8.ValidString(r.KnowledgeID) || utf8.RuneCountInString(r.KnowledgeID) > 128) {
+		return fmt.Errorf("knowledge_id must contain at most 128 characters")
 	}
 	if r.Depth < 0 || r.Depth > GraphQueryNeighborsMaxDepth {
 		return fmt.Errorf("depth must be between 1 and %d, or 0 for the default", GraphQueryNeighborsMaxDepth)
@@ -53,18 +59,30 @@ func (r *GraphNeighborsRequest) Normalize() error {
 
 // GraphPathRequest asks for a shortest path between two entities.
 type GraphPathRequest struct {
-	Source   string `json:"source"`
-	Target   string `json:"target"`
-	MaxDepth int    `json:"max_depth"`
+	Source              string `json:"source"`
+	Target              string `json:"target"`
+	SourceKnowledgeID   string `json:"source_knowledge_id,omitempty"`
+	TargetKnowledgeID   string `json:"target_knowledge_id,omitempty"`
+	MaxDepth            int    `json:"max_depth"`
 }
 
 // Normalize validates and fills defaults for direct service and HTTP callers.
 func (r *GraphPathRequest) Normalize() error {
 	r.Source = strings.TrimSpace(r.Source)
 	r.Target = strings.TrimSpace(r.Target)
+	r.SourceKnowledgeID = strings.TrimSpace(r.SourceKnowledgeID)
+	r.TargetKnowledgeID = strings.TrimSpace(r.TargetKnowledgeID)
 	for field, value := range map[string]string{"source": r.Source, "target": r.Target} {
 		if value == "" || !utf8.ValidString(value) || utf8.RuneCountInString(value) > GraphSearchMaxNameRunes {
 			return fmt.Errorf("%s must contain 1 to %d characters", field, GraphSearchMaxNameRunes)
+		}
+	}
+	for field, value := range map[string]string{
+		"source_knowledge_id": r.SourceKnowledgeID,
+		"target_knowledge_id": r.TargetKnowledgeID,
+	} {
+		if value != "" && (!utf8.ValidString(value) || utf8.RuneCountInString(value) > 128) {
+			return fmt.Errorf("%s must contain at most 128 characters", field)
 		}
 	}
 	if r.MaxDepth < 0 || r.MaxDepth > GraphQueryPathMaxDepth {
@@ -94,10 +112,11 @@ func (r *GraphAnalyticsRequest) Normalize() error {
 
 // GraphQueryNode is the public, bounded view of one native graph entity.
 type GraphQueryNode struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Attributes []string `json:"attributes"`
-	Degree     int      `json:"degree"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	KnowledgeID string   `json:"knowledge_id,omitempty"`
+	Attributes  []string `json:"attributes"`
+	Degree      int      `json:"degree"`
 }
 
 // GraphQueryRelation is the public view of one directed relation.
@@ -127,6 +146,11 @@ type GraphPathResult struct {
 	Source          string               `json:"source"`
 	Target          string               `json:"target"`
 	Found           bool                 `json:"found"`
+	Truncated       bool                 `json:"truncated"`
+	MaxDepth        int                  `json:"max_depth"`
+	// Reason explains a not-found result: source_not_found, target_not_found,
+	// depth_exceeded, disconnected, or snapshot_truncated.
+	Reason          string               `json:"reason,omitempty"`
 	Nodes           []GraphQueryNode     `json:"nodes"`
 	Relations       []GraphQueryRelation `json:"relations"`
 }
@@ -148,22 +172,28 @@ type GraphCommunity struct {
 
 // GraphRankItem is one node ranking row.
 type GraphRankItem struct {
-	Name   string  `json:"name"`
-	Score  float64 `json:"score"`
-	Degree int     `json:"degree"`
+	ID          string  `json:"id,omitempty"`
+	Name        string  `json:"name"`
+	KnowledgeID string  `json:"knowledge_id,omitempty"`
+	Score       float64 `json:"score"`
+	Degree      int     `json:"degree"`
 }
 
 // GraphAnalyticsResult reports bounded graph statistics computed over a snapshot.
 type GraphAnalyticsResult struct {
-	KnowledgeBaseID string           `json:"knowledge_base_id"`
-	NodeCount       int              `json:"node_count"`
-	RelationCount   int              `json:"relation_count"`
-	SnapshotLimit   int              `json:"snapshot_limit"`
-	Truncated       bool             `json:"truncated"`
-	CommunityCount  int              `json:"community_count"`
-	CommunityLimit  int              `json:"community_limit"`
-	Communities     []GraphCommunity `json:"communities"`
-	TopDegree       []GraphRankItem  `json:"top_degree"`
-	TopPageRank     []GraphRankItem  `json:"top_pagerank"`
-	RelationTypes   []GraphTypeCount `json:"relation_types"`
+	KnowledgeBaseID string                         `json:"knowledge_base_id"`
+	NodeCount       int                            `json:"node_count"`
+	RelationCount   int                            `json:"relation_count"`
+	SnapshotLimit   int                            `json:"snapshot_limit"`
+	Truncated       bool                           `json:"truncated"`
+	BuildStatus     string                         `json:"build_status,omitempty"`
+	BuildReason     string                         `json:"build_reason,omitempty"`
+	BuildFailedDocs int                            `json:"build_failed_docs,omitempty"`
+	BuildFailures   []EntityGraphBuildFailure      `json:"build_failures,omitempty"`
+	CommunityCount  int                            `json:"community_count"`
+	CommunityLimit  int                            `json:"community_limit"`
+	Communities     []GraphCommunity               `json:"communities"`
+	TopDegree       []GraphRankItem                `json:"top_degree"`
+	TopPageRank     []GraphRankItem                `json:"top_pagerank"`
+	RelationTypes   []GraphTypeCount               `json:"relation_types"`
 }

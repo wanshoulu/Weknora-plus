@@ -39,6 +39,12 @@ type GraphData struct {
 	Text     string           `json:"text,omitempty"`
 	Node     []*GraphNode     `json:"node,omitempty"`
 	Relation []*GraphRelation `json:"relation,omitempty"`
+
+	// Read-path completeness markers. They are deliberately not serialized:
+	// extraction prompts/imports must not be able to forge truncation state.
+	NodeTruncated      bool `json:"-" yaml:"-"`
+	RelationTruncated  bool `json:"-" yaml:"-"`
+	BackendUnavailable bool `json:"-" yaml:"-"`
 }
 
 // NameSpace represents the name space of the knowledge base and knowledge
@@ -130,7 +136,12 @@ type EntityGraphBuildFailure struct {
 
 // EntityGraphNode is one extracted entity in the browse view.
 type EntityGraphNode struct {
-	Name string `json:"name"`
+	// ID is the public, stable identity of this node within the knowledge
+	// base. Unlike Name it stays unique when two documents mention the same
+	// entity name.
+	ID          string `json:"id"`
+	KnowledgeID string `json:"knowledge_id,omitempty"`
+	Name        string `json:"name"`
 	// Attributes carries the entity type labels produced by extraction
 	// (the LLM few-shot "Tags"), e.g. ["person"].
 	Attributes []string `json:"attributes"`
@@ -142,7 +153,11 @@ type EntityGraphNode struct {
 
 // EntityGraphRelation is one extracted relation between two in-view nodes.
 type EntityGraphRelation struct {
-	Source string `json:"source"`
-	Target string `json:"target"`
-	Type   string `json:"type"`
+	// SourceID and TargetID reference EntityGraphNode.ID. Source and Target
+	// remain as display names for older clients.
+	SourceID string `json:"source_id"`
+	TargetID string `json:"target_id"`
+	Source   string `json:"source"`
+	Target   string `json:"target"`
+	Type     string `json:"type"`
 }

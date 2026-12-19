@@ -349,6 +349,36 @@ func entityGraphDoc(id, title, parseStatus string) *types.Knowledge {
 	return &types.Knowledge{ID: id, Title: title, ParseStatus: parseStatus}
 }
 
+func TestEntityGraphPreservesSameNameNodesAndIdentity(t *testing.T) {
+	kb := graphSearchTestKB()
+	store := &graphSearchStoreStub{graphData: &types.GraphData{
+		Node: []*types.GraphNode{
+			{ID: "n1", KnowledgeID: "doc-1", Name: "张三", Chunks: []string{"c1", "c2"}},
+			{ID: "n2", KnowledgeID: "doc-2", Name: "张三", Chunks: []string{"c3"}},
+		},
+		Relation: []*types.GraphRelation{
+			{SourceID: "n1", TargetID: "n2", Node1: "张三", Node2: "张三", Type: "同名"},
+		},
+		NodeTruncated: true,
+	}}
+	svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, nil, nil)
+
+	result, err := svc.EntityGraph(graphSearchTestContext(kb), kb, 300)
+	require.NoError(t, err)
+	require.True(t, result.Truncated)
+	require.Len(t, result.Nodes, 2, "same-name entities from different documents must stay distinct")
+	require.NotEqual(t, result.Nodes[0].ID, result.Nodes[1].ID)
+	require.Equal(t, "doc-1", result.Nodes[0].KnowledgeID)
+	require.Equal(t, "doc-2", result.Nodes[1].KnowledgeID)
+	require.Equal(t, 2, result.Nodes[0].SourceChunkCount)
+	require.Equal(t, 1, result.Nodes[1].SourceChunkCount)
+	require.Len(t, result.Relations, 1)
+	require.Equal(t, result.Nodes[0].ID, result.Relations[0].SourceID)
+	require.Equal(t, result.Nodes[1].ID, result.Relations[0].TargetID)
+	require.Equal(t, 1, result.Nodes[0].Degree)
+	require.Equal(t, 1, result.Nodes[1].Degree)
+}
+
 // TestEntityGraphBuildStatusFailed verifies the core #129 fix: when every
 // document's graph extraction terminally failed and the graph is empty, the
 // browse view reports build_status=failed with the failed documents and a

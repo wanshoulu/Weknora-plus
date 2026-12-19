@@ -94,7 +94,8 @@ func TestGraphQueryShortestPathPreservesDirection(t *testing.T) {
 	require.Equal(t, "C", reverse.Relations[0].Source, "original edge direction is preserved")
 	require.Equal(t, "D", reverse.Relations[0].Target)
 
-	tooShort, err := svc.ShortestPath(ctx, kb, types.GraphPathRequest{
+	untruncated := graphQueryTestService(graphQueryTestGraph())
+	tooShort, err := untruncated.ShortestPath(ctx, kb, types.GraphPathRequest{
 		Source: "A", Target: "D", MaxDepth: 2,
 	})
 	require.NoError(t, err)
@@ -160,6 +161,119 @@ func TestGraphQueryAuthorizationAndErrors(t *testing.T) {
 	failing := NewGraphSearchService(store, &graphSearchEvidenceStub{}, nil, nil).(*graphSearchService)
 	_, err = failing.Neighbors(graphSearchTestContext(kb), kb, types.GraphNeighborsRequest{Name: "A"})
 	requireGraphQueryErrorCode(t, err, apperrors.ErrServiceUnavailable)
+}
+
+func TestGraphQuerySameNameEntitiesStayDistinct(t *testing.T) {
+	kb := graphSearchTestKB()
+	graph := &types.GraphData{
+		Node: []*types.GraphNode{
+			{ID: "n1", Name: "Acme", KnowledgeID: "doc-1"},
+			{ID: "n2", Name: "Acme", KnowledgeID: "doc-2"},
+			{ID: "n3", Name: "Beta", KnowledgeID: "doc-2"},
+		},
+		Relation: []*types.GraphRelation{
+			{ID: "r1", SourceID: "n1", TargetID: "n3", Node1: "Acme", Node2: "Beta", Type: "OWNS"},
+			{ID: "r2", SourceID: "n2", TargetID: "n3", Node1: "Acme", Node2: "Beta", Type: "OWNS"},
+		},
+	}
+	svc := graphQueryTestService(graph)
+	ctx := graphSearchTestContext(kb)
+
+	_, err := svc.Neighbors(ctx, kb, types.GraphNeighborsRequest{Name: "Acme"})
+	requireGraphQueryErrorCode(t, err, apperrors.ErrBadRequest)
+
+	neighbors, err := svc.Neighbors(ctx, kb, types.GraphNeighborsRequest{
+		Name: "Acme", KnowledgeID: "doc-1",
+	})
+	require.NoError(t, err)
+	require.True(t, neighbors.Found)
+	require.Len(t, neighbors.Nodes, 2)
+	require.Equal(t, "doc-1", neighbors.Nodes[0].KnowledgeID)
+	require.Len(t, neighbors.Relations, 1)
+	require.Equal(t, neighbors.Nodes[0].ID, neighbors.Relations[0].SourceID)
+	require.NotEqual(t, "n1", neighbors.Nodes[0].ID, "Neo4j element IDs must not leak")
+
+	path, err := svc.ShortestPath(ctx, kb, types.GraphPathRequest{
+		Source: "Acme", Target: "Acme",
+		SourceKnowledgeID: "doc-1", TargetKnowledgeID: "doc-2",
+	})
+	require.NoError(t, err)
+	require.True(t, path.Found)
+	require.Len(t, path.Nodes, 3)
+	require.Equal(t, []string{"doc-1", "doc-2", "doc-2"}, []string{
+		path.Nodes[0].KnowledgeID, path.Nodes[1].KnowledgeID, path.Nodes[2].KnowledgeID,
+	})
+}
+
+func TestGraphQueryTruncationAndPathReasons(t *testing.T) {
+	kb := graphSearchTestKB()
+	ctx := graphSearchTestContext(kb)
+
+	truncatedGraph := graphQueryTestGraph()
+	truncatedGraph.RelationTruncated = true
+	svc := graphQueryTestService(truncatedGraph)
+	neighbors, err := svc.Neighbors(ctx, kb, types.GraphNeighborsRequest{Name: "A"})
+	require.NoError(t, err)
+	require.True(t, neighbors.Truncated, "relation truncation must be reported even below the node limit")
+
+	path, err := svc.ShortestPath(ctx, kb, types.GraphPathRequest{Source: "A", Target: "D"})
+	require.NoError(t, err)
+	require.True(t, path.Found)
+	require.True(t, path.Truncated)
+
+	missingPath, err := svc.ShortestPath(ctx, kb, types.GraphPathRequest{Source: "A", Target: "missing"})
+	require.NoError(t, err)
+	require.False(t, missingPath.Found)
+	require.Equal(t, "target_not_found", missingPath.Reason)
+
+	tooShort, err := svc.ShortestPath(ctx, kb, types.GraphPathRequest{
+		Source: "A", Target: "D", MaxDepth: 2,
+	})
+	require.NoError(t, err)
+	require.False(t, tooShort.Found)
+	// Relations are truncated in this fixture, so a shorter omitted path could
+	// exist; snapshot_truncated takes precedence over depth_exceeded.
+	require.Equal(t, "snapshot_truncated", tooShort.Reason)
+	require.Equal(t, 2, tooShort.MaxDepth)
+
+	disconnectedGraph := graphQueryTestGraph()
+	disconnectedGraph.Node = append(disconnectedGraph.Node, &types.GraphNode{ID: "n6", Name: "F"})
+	disconnected := graphQueryTestService(disconnectedGraph)
+	disconnectedPath, err := disconnected.ShortestPath(ctx, kb, types.GraphPathRequest{Source: "A", Target: "F"})
+	require.NoError(t, err)
+	require.False(t, disconnectedPath.Found)
+	require.Equal(t, "disconnected", disconnectedPath.Reason)
+
+	truncatedMissing := graphQueryTestService(truncatedGraph)
+	truncatedPath, err := truncatedMissing.ShortestPath(ctx, kb, types.GraphPathRequest{Source: "A", Target: "D", MaxDepth: 1})
+	require.NoError(t, err)
+	require.False(t, truncatedPath.Found)
+	require.Equal(t, "snapshot_truncated", truncatedPath.Reason)
+
+	unavailable := graphQueryTestService(&types.GraphData{BackendUnavailable: true})
+	_, err = unavailable.Neighbors(ctx, kb, types.GraphNeighborsRequest{Name: "A"})
+	requireGraphQueryErrorCode(t, err, apperrors.ErrServiceUnavailable)
+}
+
+func TestGraphQueryAnalyticsCarriesBuildStatus(t *testing.T) {
+	kb := graphSearchTestKB()
+	store := &graphSearchStoreStub{graphData: graphQueryTestGraph()}
+	kRepo := &entityGraphKnowledgeRepoStub{items: []*types.Knowledge{
+		entityGraphDoc("doc-1", "a.pdf", types.ParseStatusCompleted),
+		entityGraphDoc("doc-2", "b.pdf", types.ParseStatusCompleted),
+	}}
+	spanRepo := &entityGraphSpanRepoStub{status: map[string]types.GraphExtractAggregate{
+		"doc-1": {Attempt: 1, Done: 2},
+		"doc-2": {Attempt: 1, Failed: 1, ErrorCode: "GRAPH_EXTRACT_FAILED", ErrorMessage: "boom"},
+	}}
+	svc := NewGraphSearchService(store, &graphSearchEvidenceStub{}, kRepo, spanRepo).(*graphSearchService)
+
+	result, err := svc.Analytics(graphSearchTestContext(kb), kb, types.GraphAnalyticsRequest{TopN: 2})
+	require.NoError(t, err)
+	require.Equal(t, types.EntityGraphBuildReady, result.BuildStatus)
+	require.Equal(t, 1, result.BuildFailedDocs)
+	require.Len(t, result.BuildFailures, 1)
+	require.Equal(t, "doc-2", result.BuildFailures[0].KnowledgeID)
 }
 
 func requireGraphQueryErrorCode(t *testing.T, err error, code apperrors.ErrorCode) {

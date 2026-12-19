@@ -456,7 +456,7 @@
         </label>
       </div>
 
-      <!-- 图分析：graph-builder GraphDisplayView 同款 6 类算法，纯前端本地计算 -->
+      <!-- 图分析：graph-builder 模式本地计算；native 模式中心性/社区/度/路径走有界后端查询 -->
       <div class="graph-explorer__panel graph-explorer__analysis">
         <div class="graph-explorer__panel-head">
           <p class="graph-explorer__panel-title">{{ t('knowledgeEditor.graphExplorer.analysisTitle') }}</p>
@@ -495,7 +495,7 @@
                   v-for="n in graphDoc?.nodes || []"
                   :key="'path-src-' + n.id"
                   :value="n.id"
-                  :label="n.name || n.id"
+                  :label="analysisNodeLabel(n)"
                 />
               </t-select>
               <t-select
@@ -510,14 +510,15 @@
                   v-for="n in graphDoc?.nodes || []"
                   :key="'path-dst-' + n.id"
                   :value="n.id"
-                  :label="n.name || n.id"
+                  :label="analysisNodeLabel(n)"
                 />
               </t-select>
             </template>
-            <t-button size="small" theme="primary" block @click="runAnalysis">
-              {{ t('knowledgeEditor.graphExplorer.analysisRun') }}
+            <t-button size="small" theme="primary" block :loading="analysisLoading" :disabled="analysisLoading" @click="runAnalysis">
+              {{ analysisLoading ? t('knowledgeEditor.graphExplorer.analysisRunning') : t('knowledgeEditor.graphExplorer.analysisRun') }}
             </t-button>
           </div>
+          <p v-if="analysisError" class="graph-explorer__panel-empty" role="alert">{{ analysisError }}</p>
           <template v-if="analysisResult">
             <p class="graph-explorer__analysis-result-label">{{ analysisResult.label }}</p>
             <template v-if="analysisResult.items.length">
@@ -1899,6 +1900,8 @@ import {
   getKnowledgeDetailsCon,
   listKnowledgeFiles,
   getKbEntityGraph,
+  getKbGraphAnalytics,
+  getKbGraphPath,
   reparseKnowledge,
   type EntityGraphBuildFailure,
   type EntityGraphBuildStatus,
@@ -2317,7 +2320,7 @@ const nativeNodeAttributes = (n: { props?: Record<string, unknown> }): string[] 
 };
 const mapNativeToDocument = (res: EntityGraphResult): GraphDocument => {
   const nodes = (res.nodes || []).map(n => ({
-    id: n.name,
+    id: n.id || n.name,
     name: n.name,
     type: nativeCategoryOf(n),
     description: '',
@@ -2325,14 +2328,18 @@ const mapNativeToDocument = (res: EntityGraphResult): GraphDocument => {
       attributes: n.attributes || [],
       degree: n.degree ?? 0,
       source_chunk_count: n.source_chunk_count ?? 0,
+      knowledge_id: n.knowledge_id || '',
     },
   }));
-  const edges = (res.relations || []).map((r, i) => ({
-    id: `native-${i}`,
-    source: r.source,
-    target: r.target,
-    type: r.type,
-  }));
+  const nodeIds = new Set(nodes.map(n => n.id));
+  const edges = (res.relations || [])
+    .map((r, i) => ({
+      id: `native-${i}`,
+      source: r.source_id && nodeIds.has(r.source_id) ? r.source_id : r.source,
+      target: r.target_id && nodeIds.has(r.target_id) ? r.target_id : r.target,
+      type: r.type,
+    }))
+    .filter(e => nodeIds.has(e.source) && nodeIds.has(e.target));
   return { meta: {}, nodes, edges };
 };
 
@@ -2341,7 +2348,7 @@ const nodeCount = computed(() => graphDoc.value?.nodes.length || 0);
 const graphNotBuilt = computed(() => loadError.value === t('knowledgeEditor.graphExplorer.graphNotBuilt'));
 const nodeName = (id: string) => graphDoc.value?.nodes.find(n => n.id === id)?.name || id;
 
-/* ---------- 图分析（对齐 graph-builder：6 类图算法，纯本地计算） ---------- */
+/* ---------- 图分析（graph-builder 本地算法；native 模式优先走有界后端图查询） ---------- */
 type AnalysisKind = 'centrality' | 'communities' | 'connected' | 'cycles' | 'kcore' | 'degree' | 'path';
 interface AnalysisItem {
   id: string;
@@ -2356,17 +2363,47 @@ const analysisType = ref<AnalysisKind>('centrality');
 const analysisPathSource = ref('');
 const analysisPathTarget = ref('');
 const analysisResult = ref<{ label: string; items: AnalysisItem[] } | null>(null);
+const analysisLoading = ref(false);
+const analysisError = ref('');
+const analysisNodeLabel = (n: { name: string; props?: Record<string, unknown> }) => {
+  const kid = String(n.props?.knowledge_id || '');
+  return kid ? `${n.name || kid} · ${kid.slice(0, 8)}` : (n.name || '');
+};
 
-const runAnalysis = () => {
+const nativeAnalysisErrorText = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error || '');
+  return message || t('knowledgeEditor.graphExplorer.analysisFailed');
+};
+
+const runAnalysis = async () => {
   const doc = graphDoc.value;
   if (!doc || !doc.nodes.length) {
     analysisResult.value = null;
     return;
   }
+  analysisError.value = '';
+  analysisLoading.value = true;
+  try {
   const label = (id: string) => doc.nodes.find(n => n.id === id)?.name || id;
   let result: { label: string; items: AnalysisItem[] };
+  const truncatedSuffix = (truncated?: boolean) =>
+    truncated ? t('knowledgeEditor.graphExplorer.analysisTruncatedSuffix') : '';
 
   if (analysisType.value === 'centrality') {
+    if (isNative.value) {
+      const r = await getKbGraphAnalytics(props.knowledgeBaseId, 15);
+      const items = r.top_pagerank.map(item => ({
+        id: item.id || `rank-${item.name}`,
+        label: item.name,
+        value: item.score.toFixed(3),
+        focusId: item.id,
+        extra: `度=${item.degree} PageRank=${item.score.toFixed(3)}`,
+      }));
+      result = {
+        label: t('knowledgeEditor.graphExplorer.analysisResultCentralityNative') + truncatedSuffix(r.truncated),
+        items,
+      };
+    } else {
     const r = computeCentrality(doc.nodes, doc.edges);
     const items = Array.from(r.betweennessCentrality.entries())
       .sort((a, b) => b[1] - a[1]).slice(0, 15)
@@ -2379,7 +2416,25 @@ const runAnalysis = () => {
         };
       });
     result = { label: t('knowledgeEditor.graphExplorer.analysisResultCentrality'), items };
+    }
   } else if (analysisType.value === 'communities') {
+    if (isNative.value) {
+      const r = await getKbGraphAnalytics(props.knowledgeBaseId, 50);
+      const items = r.communities.map(c => {
+        const first = doc.nodes.find(n => c.nodes.includes(n.name));
+        return {
+          id: `community-${c.id}`,
+          label: t('knowledgeEditor.graphExplorer.analysisCommunity', { n: c.id + 1 }),
+          value: c.size,
+          extra: c.nodes.join('、').slice(0, 60),
+          focusId: first?.id,
+        };
+      });
+      result = {
+        label: t('knowledgeEditor.graphExplorer.analysisResultCommunities', { n: r.community_count }) + truncatedSuffix(r.truncated),
+        items,
+      };
+    } else {
     const r = detectCommunities(doc.nodes, doc.edges);
     const items = r.communities.map(c => ({
       id: `community-${c.communityId}`,
@@ -2392,6 +2447,7 @@ const runAnalysis = () => {
       label: t('knowledgeEditor.graphExplorer.analysisResultCommunities', { n: r.count }) + ` · Q=${r.modularity.toFixed(3)}`,
       items,
     };
+    }
   } else if (analysisType.value === 'connected') {
     const r = findConnectedComponents(doc.nodes, doc.edges);
     const items = r.components.map((c, i) => ({
@@ -2434,6 +2490,43 @@ const runAnalysis = () => {
       };
       return;
     }
+    if (isNative.value) {
+      const source = doc.nodes.find(n => n.id === analysisPathSource.value);
+      const target = doc.nodes.find(n => n.id === analysisPathTarget.value);
+      if (!source || !target) {
+        analysisResult.value = { label: t('knowledgeEditor.graphExplorer.analysisPathSelect'), items: [] };
+        return;
+      }
+      const res = await getKbGraphPath(props.knowledgeBaseId, {
+        source: source.name,
+        target: target.name,
+        source_knowledge_id: String(source.props?.knowledge_id || '') || undefined,
+        target_knowledge_id: String(target.props?.knowledge_id || '') || undefined,
+      });
+      if (!res.found) {
+        const key = res.reason === 'depth_exceeded'
+          ? 'analysisPathDepthExceeded'
+          : res.reason === 'disconnected'
+            ? 'analysisPathDisconnected'
+            : res.reason === 'snapshot_truncated'
+              ? 'analysisPathTruncated'
+              : 'analysisPathMissing';
+        analysisResult.value = { label: t(`knowledgeEditor.graphExplorer.${key}`), items: [] };
+        return;
+      }
+      const items = res.nodes.map((n, i) => ({
+        id: `path-${i}-${n.id}`,
+        label: n.name,
+        value: i,
+        extra: i < res.relations.length ? `${n.name} → ${res.nodes[i + 1]?.name || ''}` : '',
+        focusId: n.id,
+      }));
+      analysisResult.value = {
+        label: t('knowledgeEditor.graphExplorer.analysisResultPath', { n: Math.max(0, res.nodes.length - 1) }) + truncatedSuffix(res.truncated),
+        items,
+      };
+      return;
+    }
     const r = findShortestPath(doc.nodes, doc.edges, analysisPathSource.value, analysisPathTarget.value);
     if (!r.found) {
       analysisResult.value = {
@@ -2454,6 +2547,21 @@ const runAnalysis = () => {
       items,
     };
   } else {
+    if (isNative.value) {
+      const r = await getKbGraphAnalytics(props.knowledgeBaseId, 15);
+      const avg = doc.nodes.length ? (doc.edges.length * 2 / doc.nodes.length) : 0;
+      const items = r.top_degree.map(item => ({
+        id: item.id || `degree-${item.name}`,
+        label: item.name,
+        value: item.degree,
+        focusId: item.id,
+        extra: `PageRank=${item.score.toFixed(3)}`,
+      }));
+      result = {
+        label: t('knowledgeEditor.graphExplorer.analysisResultDegree', { n: avg.toFixed(2) }) + truncatedSuffix(r.truncated),
+        items,
+      };
+    } else {
     const r = computeDegreeDistribution(doc.nodes, doc.edges);
     const items = r.nodes
       .sort((a, b) => b.totalDegree - a.totalDegree).slice(0, 15)
@@ -2462,8 +2570,15 @@ const runAnalysis = () => {
         extra: `入度=${n.inDegree} 出度=${n.outDegree}`,
       }));
     result = { label: t('knowledgeEditor.graphExplorer.analysisResultDegree', { n: r.averageDegree.toFixed(2) }), items };
+    }
   }
   analysisResult.value = result;
+  } catch (error) {
+    analysisResult.value = null;
+    analysisError.value = nativeAnalysisErrorText(error);
+  } finally {
+    analysisLoading.value = false;
+  }
 };
 
 const onAnalysisItemClick = (item: AnalysisItem) => {

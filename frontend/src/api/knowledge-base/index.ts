@@ -496,6 +496,9 @@ export function setGraphIntentThresholds(kbId: string, matchThreshold: number, c
 
 /** 原生实体图节点（native 模式）。attributes[0] 可作为类型分色依据。 */
 export interface EntityGraphNode {
+  /** Stable public identity shared with the graph query APIs. */
+  id?: string;
+  knowledge_id?: string;
   name: string;
   attributes: string[];
   source_chunk_count: number;
@@ -504,6 +507,9 @@ export interface EntityGraphNode {
 
 /** 原生实体图关系（native 模式）。source/target 为节点 name。 */
 export interface EntityGraphRelation {
+  /** Endpoints reference EntityGraphNode.id when returned by the backend. */
+  source_id?: string;
+  target_id?: string;
   source: string;
   target: string;
   type: string;
@@ -547,6 +553,106 @@ export interface EntityGraphResult {
 export async function getKbEntityGraph(kbId: string, limit = 300): Promise<EntityGraphResult> {
   const res = await get<{ success: boolean; data: EntityGraphResult }>(
     `/api/v1/knowledge-bases/${kbId}/entity-graph?limit=${limit}`,
+  );
+  return res.data;
+}
+
+/** Public node shape returned by the bounded native graph query APIs. */
+export interface GraphQueryNode {
+  id: string;
+  name: string;
+  knowledge_id?: string;
+  attributes: string[];
+  degree: number;
+}
+
+export interface GraphQueryRelation {
+  id: string;
+  source_id: string;
+  target_id: string;
+  source: string;
+  target: string;
+  type: string;
+}
+
+export interface GraphPathResult {
+  knowledge_base_id: string;
+  source: string;
+  target: string;
+  found: boolean;
+  truncated: boolean;
+  max_depth: number;
+  reason?: string;
+  nodes: GraphQueryNode[];
+  relations: GraphQueryRelation[];
+}
+
+export interface GraphTypeCount {
+  type: string;
+  count: number;
+}
+
+export interface GraphCommunity {
+  id: number;
+  size: number;
+  nodes: string[];
+  relation_count: number;
+  relation_types: GraphTypeCount[];
+}
+
+export interface GraphRankItem {
+  id?: string;
+  name: string;
+  knowledge_id?: string;
+  score: number;
+  degree: number;
+}
+
+export interface GraphAnalyticsResult {
+  knowledge_base_id: string;
+  node_count: number;
+  relation_count: number;
+  snapshot_limit: number;
+  truncated: boolean;
+  build_status?: EntityGraphBuildStatus;
+  build_reason?: string;
+  build_failed_docs?: number;
+  build_failures?: EntityGraphBuildFailure[];
+  community_count: number;
+  community_limit: number;
+  communities: GraphCommunity[];
+  top_degree: GraphRankItem[];
+  top_pagerank: GraphRankItem[];
+  relation_types: GraphTypeCount[];
+}
+
+/** GET /api/v1/knowledge-bases/{id}/graph-path */
+export async function getKbGraphPath(
+  kbId: string,
+  params: {
+    source: string;
+    target: string;
+    source_knowledge_id?: string;
+    target_knowledge_id?: string;
+    max_depth?: number;
+  },
+): Promise<GraphPathResult> {
+  const query = new URLSearchParams();
+  query.set('source', params.source);
+  query.set('target', params.target);
+  if (params.source_knowledge_id) query.set('source_knowledge_id', params.source_knowledge_id);
+  if (params.target_knowledge_id) query.set('target_knowledge_id', params.target_knowledge_id);
+  if (params.max_depth) query.set('max_depth', String(params.max_depth));
+  const res = await get<{ success: boolean; data: GraphPathResult }>(
+    `/api/v1/knowledge-bases/${kbId}/graph-path?${query.toString()}`,
+  );
+  return res.data;
+}
+
+/** GET /api/v1/knowledge-bases/{id}/graph-analytics */
+export async function getKbGraphAnalytics(kbId: string, topN = 10): Promise<GraphAnalyticsResult> {
+  const res = await get<{ success: boolean; data: GraphAnalyticsResult }>(
+    `/api/v1/knowledge-bases/${kbId}/graph-analytics?top_n=${topN}`,
   );
   return res.data;
 }

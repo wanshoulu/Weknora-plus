@@ -285,17 +285,35 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 		s.enrichBuildStatus(ctx, kb, result)
 		return result, nil
 	}
-	result.Truncated = len(graph.Node) >= limit
+	if graph.BackendUnavailable {
+		return nil, apperrors.NewServiceUnavailableError("Knowledge graph query is temporarily unavailable")
+	}
+	result.Truncated = graph.NodeTruncated || graph.RelationTruncated
 
-	names := map[string]bool{}
+	idByElement := map[string]string{}
+	seen := map[string]bool{}
 	for _, node := range graph.Node {
-		if node == nil || node.Name == "" || names[node.Name] {
+		if node == nil || node.Name == "" {
 			continue
 		}
-		names[node.Name] = true
+		elementKey := node.ID
+		if elementKey == "" {
+			// Test/legacy stores may omit the backend identity; fall back to
+			// the historical name-based identity for those stores only.
+			elementKey = "name:" + node.Name
+		}
+		if seen[elementKey] {
+			continue
+		}
+		seen[elementKey] = true
+		publicID := graphSearchPublicID("graph-node", kb.ID, node.KnowledgeID, node.Name)
+		idByElement[elementKey] = publicID
 		result.Nodes = append(result.Nodes, types.EntityGraphNode{
-			Name:       node.Name,
-			Attributes: append([]string{}, node.Attributes...),
+			ID:               publicID,
+			KnowledgeID:      node.KnowledgeID,
+			Name:             node.Name,
+			Attributes:       append([]string{}, node.Attributes...),
+			SourceChunkCount: len(node.Chunks),
 		})
 	}
 
@@ -304,20 +322,31 @@ func (s *graphSearchService) EntityGraph(ctx context.Context, kb *types.Knowledg
 		if relation == nil || relation.Node1 == "" || relation.Node2 == "" {
 			continue
 		}
-		degree[relation.Node1]++
-		degree[relation.Node2]++
-		if !names[relation.Node1] || !names[relation.Node2] {
+		sourceKey := relation.SourceID
+		targetKey := relation.TargetID
+		if sourceKey == "" {
+			sourceKey = "name:" + relation.Node1
+		}
+		if targetKey == "" {
+			targetKey = "name:" + relation.Node2
+		}
+		sourceID, sourceOK := idByElement[sourceKey]
+		targetID, targetOK := idByElement[targetKey]
+		if !sourceOK || !targetOK {
 			continue
 		}
+		degree[sourceID]++
+		degree[targetID]++
 		result.Relations = append(result.Relations, types.EntityGraphRelation{
-			Source: relation.Node1,
-			Target: relation.Node2,
-			Type:   relation.Type,
+			SourceID: sourceID,
+			TargetID: targetID,
+			Source:   relation.Node1,
+			Target:   relation.Node2,
+			Type:     relation.Type,
 		})
 	}
 	for i := range result.Nodes {
-		result.Nodes[i].SourceChunkCount = 0
-		result.Nodes[i].Degree = degree[result.Nodes[i].Name]
+		result.Nodes[i].Degree = degree[result.Nodes[i].ID]
 	}
 	// Even a non-empty graph is enriched: a KB where one document extracted
 	// cleanly and another terminally failed silently looks complete, so the
@@ -337,23 +366,36 @@ const entityGraphBuildReasonRunes = 200
 // spanRepo (tests, or a deployment without span tracing) means the generic
 // empty state stays, which is the pre-#129 behaviour.
 func (s *graphSearchService) enrichBuildStatus(ctx context.Context, kb *types.KnowledgeBase, result *types.EntityGraphResult) {
+	status := s.deriveGraphBuildStatus(ctx, kb, len(result.Nodes) > 0)
+	result.BuildStatus = status.Status
+	result.BuildReason = status.Reason
+	result.BuildFailedDocs = status.FailedDocs
+	result.BuildFailures = status.Failures
+}
+
+type graphBuildStatus struct {
+	Status     string
+	Reason     string
+	FailedDocs int
+	Failures   []types.EntityGraphBuildFailure
+}
+
+func (s *graphSearchService) deriveGraphBuildStatus(
+	ctx context.Context, kb *types.KnowledgeBase, hasNodes bool,
+) graphBuildStatus {
 	if s.knowledgeRepo == nil || s.spanRepo == nil || kb == nil {
-		return
+		return graphBuildStatus{}
 	}
-	hasNodes := len(result.Nodes) > 0
 	knowledges, err := s.knowledgeRepo.ListKnowledgeByKnowledgeBaseID(ctx, kb.TenantID, kb.ID)
 	if err != nil {
 		logger.Warnf(ctx, "entity-graph build status: list knowledge failed for kb %s: %v", kb.ID, err)
 		if hasNodes {
-			result.BuildStatus = types.EntityGraphBuildReady
-		} else {
-			result.BuildStatus = types.EntityGraphBuildNone
+			return graphBuildStatus{Status: types.EntityGraphBuildReady}
 		}
-		return
+		return graphBuildStatus{Status: types.EntityGraphBuildNone}
 	}
 	if len(knowledges) == 0 {
-		result.BuildStatus = types.EntityGraphBuildNone
-		return
+		return graphBuildStatus{Status: types.EntityGraphBuildNone}
 	}
 
 	// A document still parsing (or finalizing) means extraction may not have
@@ -377,13 +419,11 @@ func (s *graphSearchService) enrichBuildStatus(ctx context.Context, kb *types.Kn
 	if err != nil {
 		logger.Warnf(ctx, "entity-graph build status: span query failed for kb %s: %v", kb.ID, err)
 		if hasNodes {
-			result.BuildStatus = types.EntityGraphBuildReady
+			return graphBuildStatus{Status: types.EntityGraphBuildReady}
 		} else if parseInFlight > 0 {
-			result.BuildStatus = types.EntityGraphBuildRunning
-		} else {
-			result.BuildStatus = types.EntityGraphBuildNone
+			return graphBuildStatus{Status: types.EntityGraphBuildRunning}
 		}
-		return
+		return graphBuildStatus{Status: types.EntityGraphBuildNone}
 	}
 
 	// Classify each document and collect the terminally-failed ones.
@@ -435,30 +475,32 @@ func (s *graphSearchService) enrichBuildStatus(ctx context.Context, kb *types.Kn
 	// a done-span (e.g. a chunk the model declined, contributing zero entities)
 	// must not downgrade a real terminal failure to the benign "empty" state.
 	// Surfacing the actionable failure wins.
+	status := graphBuildStatus{}
 	switch {
 	case anyInFlight:
-		result.BuildStatus = types.EntityGraphBuildRunning
+		status.Status = types.EntityGraphBuildRunning
 	case hasNodes:
-		result.BuildStatus = types.EntityGraphBuildReady
+		status.Status = types.EntityGraphBuildReady
 	case len(failedDocs) > 0:
-		result.BuildStatus = types.EntityGraphBuildFailed
+		status.Status = types.EntityGraphBuildFailed
 	case anyExtracted:
-		result.BuildStatus = types.EntityGraphBuildEmpty
+		status.Status = types.EntityGraphBuildEmpty
 	default:
-		result.BuildStatus = types.EntityGraphBuildNone
+		status.Status = types.EntityGraphBuildNone
 	}
 
 	if len(failedDocs) > 0 {
-		result.BuildFailedDocs = len(failedDocs)
+		status.FailedDocs = len(failedDocs)
 		if repCode != "" || repMsg != "" {
-			result.BuildReason = boundRunes(strings.TrimSpace(repCode+" "+repMsg), entityGraphBuildReasonRunes)
+			status.Reason = boundRunes(strings.TrimSpace(repCode+" "+repMsg), entityGraphBuildReasonRunes)
 		}
 		shown := failedDocs
 		if len(shown) > types.EntityGraphBuildFailureLimit {
 			shown = shown[:types.EntityGraphBuildFailureLimit]
 		}
-		result.BuildFailures = shown
+		status.Failures = shown
 	}
+	return status
 }
 
 // boundRunes truncates s to at most n runes, appending an ellipsis when it

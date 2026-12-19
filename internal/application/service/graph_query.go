@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -62,36 +63,63 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 	if graph == nil {
 		return snapshot, nil
 	}
-	snapshot.truncated = len(graph.Node) >= types.GraphQuerySnapshotMaxNodes
+	if graph.BackendUnavailable {
+		return nil, apperrors.NewServiceUnavailableError("Knowledge graph query is temporarily unavailable")
+	}
+	snapshot.truncated = graph.NodeTruncated || graph.RelationTruncated
 	for _, node := range graph.Node {
 		if node == nil || strings.TrimSpace(node.Name) == "" {
 			continue
 		}
-		if _, exists := snapshot.nodes[node.Name]; exists {
+		key := graphQueryNodeKey(node)
+		if _, exists := snapshot.nodes[key]; exists {
 			continue
 		}
-		snapshot.nodes[node.Name] = node
-		snapshot.order = append(snapshot.order, node.Name)
+		snapshot.nodes[key] = node
+		snapshot.order = append(snapshot.order, key)
 	}
-	slices.Sort(snapshot.order)
+	sort.Slice(snapshot.order, func(i, j int) bool {
+		a, b := snapshot.nodes[snapshot.order[i]], snapshot.nodes[snapshot.order[j]]
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		if a.KnowledgeID != b.KnowledgeID {
+			return a.KnowledgeID < b.KnowledgeID
+		}
+		return snapshot.order[i] < snapshot.order[j]
+	})
 
 	seenRelations := map[string]bool{}
 	neighborSets := make(map[string]map[string]bool, len(snapshot.order))
-	for _, name := range snapshot.order {
-		neighborSets[name] = map[string]bool{}
+	nameToKeys := make(map[string][]string, len(snapshot.order))
+	for _, key := range snapshot.order {
+		neighborSets[key] = map[string]bool{}
+		name := snapshot.nodes[key].Name
+		nameToKeys[name] = append(nameToKeys[name], key)
+	}
+	resolveEndpoint := func(preferredID, name string) (string, bool) {
+		if preferredID != "" {
+			if _, ok := snapshot.nodes[preferredID]; ok {
+				return preferredID, true
+			}
+		}
+		keys := nameToKeys[name]
+		if len(keys) != 1 {
+			return "", false
+		}
+		return keys[0], true
 	}
 	for _, relation := range graph.Relation {
 		if relation == nil {
 			continue
 		}
-		source, target, relationType := relation.Node1, relation.Node2, relation.Type
-		if source == "" || target == "" || relationType == "" {
+		relationType := relation.Type
+		if relation.Node1 == "" || relation.Node2 == "" || relationType == "" {
 			continue
 		}
-		if _, ok := snapshot.nodes[source]; !ok {
-			continue
-		}
-		if _, ok := snapshot.nodes[target]; !ok {
+		source, sourceOK := resolveEndpoint(relation.SourceID, relation.Node1)
+		target, targetOK := resolveEndpoint(relation.TargetID, relation.Node2)
+		if !sourceOK || !targetOK {
 			continue
 		}
 		key := source + "\x00" + target + "\x00" + relationType
@@ -99,7 +127,12 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 			continue
 		}
 		seenRelations[key] = true
-		snapshot.relations = append(snapshot.relations, relation)
+		copied := *relation
+		copied.SourceID = source
+		copied.TargetID = target
+		copied.Node1 = snapshot.nodes[source].Name
+		copied.Node2 = snapshot.nodes[target].Name
+		snapshot.relations = append(snapshot.relations, &copied)
 		snapshot.degree[source]++
 		snapshot.degree[target]++
 		if source != target {
@@ -107,7 +140,7 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 			neighborSets[target][source] = true
 		}
 	}
-	for name, set := range neighborSets {
+	for key, set := range neighborSets {
 		if len(set) == 0 {
 			continue
 		}
@@ -115,38 +148,79 @@ func (s *graphSearchService) loadGraphQuerySnapshot(
 		for neighbor := range set {
 			neighbors = append(neighbors, neighbor)
 		}
-		slices.Sort(neighbors)
-		snapshot.adjacency[name] = neighbors
+		sort.Slice(neighbors, func(i, j int) bool {
+			a, b := snapshot.nodes[neighbors[i]], snapshot.nodes[neighbors[j]]
+			if a.Name != b.Name {
+				return a.Name < b.Name
+			}
+			return neighbors[i] < neighbors[j]
+		})
+		snapshot.adjacency[key] = neighbors
 	}
 	return snapshot, nil
 }
 
-// findNode resolves an entity name exactly first, then by a unique
-// case-insensitive match.
-func (s *graphQuerySnapshot) findNode(name string) (string, bool) {
-	if _, ok := s.nodes[name]; ok {
-		return name, true
+func graphQueryNodeKey(node *types.GraphNode) string {
+	if node.ID != "" {
+		return node.ID
 	}
-	lowered := strings.ToLower(strings.TrimSpace(name))
-	match := ""
-	for _, candidate := range s.order {
-		if strings.ToLower(candidate) != lowered {
-			continue
-		}
-		if match != "" {
-			return "", false
-		}
-		match = candidate
-	}
-	if match == "" {
-		return "", false
-	}
-	return match, true
+	return node.KnowledgeID + "\x00" + node.Name
 }
 
-func (s *graphQuerySnapshot) publicNode(name string) types.GraphQueryNode {
+// findNode resolves an entity name exactly first, then by a unique
+// case-insensitive match. Same-named entities from different documents stay
+// distinct; callers can disambiguate with knowledgeID.
+func (s *graphQuerySnapshot) findNode(name, knowledgeID string) (string, bool, error) {
+	matches := s.findNodeMatches(name, knowledgeID, true)
+	if len(matches) == 0 {
+		matches = s.findNodeMatches(name, knowledgeID, false)
+	}
+	if len(matches) == 0 {
+		return "", false, nil
+	}
+	if len(matches) > 1 {
+		return "", false, apperrors.NewBadRequestError(
+			fmt.Sprintf("entity %q matches multiple documents; specify knowledge_id", name))
+	}
+	return matches[0], true, nil
+}
+
+func (s *graphQuerySnapshot) findNodeMatches(name, knowledgeID string, exact bool) []string {
+	name = strings.TrimSpace(name)
+	lowered := strings.ToLower(name)
+	matches := make([]string, 0, 1)
+	for _, key := range s.order {
+		node := s.nodes[key]
+		if node == nil {
+			continue
+		}
+		if knowledgeID != "" && node.KnowledgeID != knowledgeID {
+			continue
+		}
+		if exact {
+			if node.Name != name {
+				continue
+			}
+		} else if strings.ToLower(node.Name) != lowered {
+			continue
+		}
+		matches = append(matches, key)
+	}
+	return matches
+}
+
+func (s *graphQuerySnapshot) publicNodeID(key string) string {
+	node := s.nodes[key]
+	if node == nil {
+		return ""
+	}
+	return graphSearchPublicID("graph-node", s.kbID, node.KnowledgeID, node.Name)
+}
+
+func (s *graphQuerySnapshot) publicNode(key string) types.GraphQueryNode {
 	attributes := []string{}
-	if node := s.nodes[name]; node != nil {
+	node := s.nodes[key]
+	if node != nil {
 		limit := len(node.Attributes)
 		if limit > types.GraphSearchMaxAttributes {
 			limit = types.GraphSearchMaxAttributes
@@ -155,21 +229,30 @@ func (s *graphQuerySnapshot) publicNode(name string) types.GraphQueryNode {
 			attributes = append(attributes, boundRunes(attribute, types.GraphSearchMaxAttributeRunes))
 		}
 	}
-	return types.GraphQueryNode{
-		ID:         graphSearchPublicID("graph-node", s.kbID, name),
-		Name:       name,
+	result := types.GraphQueryNode{
+		ID:         s.publicNodeID(key),
 		Attributes: attributes,
-		Degree:     s.degree[name],
+		Degree:     s.degree[key],
 	}
+	if node != nil {
+		result.Name = node.Name
+		result.KnowledgeID = node.KnowledgeID
+	}
+	return result
 }
 
 func (s *graphQuerySnapshot) publicRelation(relation *types.GraphRelation) types.GraphQueryRelation {
+	source, target := s.nodes[relation.SourceID], s.nodes[relation.TargetID]
+	if source == nil || target == nil {
+		return types.GraphQueryRelation{}
+	}
 	return types.GraphQueryRelation{
-		ID:       graphSearchPublicID("graph-relation", s.kbID, relation.Node1, relation.Node2, relation.Type),
-		SourceID: graphSearchPublicID("graph-node", s.kbID, relation.Node1),
-		TargetID: graphSearchPublicID("graph-node", s.kbID, relation.Node2),
-		Source:   relation.Node1,
-		Target:   relation.Node2,
+		ID: graphSearchPublicID("graph-relation", s.kbID,
+			source.KnowledgeID, source.Name, target.KnowledgeID, target.Name, relation.Type),
+		SourceID: s.publicNodeID(relation.SourceID),
+		TargetID: s.publicNodeID(relation.TargetID),
+		Source:   source.Name,
+		Target:   target.Name,
 		Type:     relation.Type,
 	}
 }
@@ -177,10 +260,10 @@ func (s *graphQuerySnapshot) publicRelation(relation *types.GraphRelation) types
 func (s *graphQuerySnapshot) edgeBetween(source, target string) *types.GraphRelation {
 	var reverse *types.GraphRelation
 	for _, relation := range s.relations {
-		if relation.Node1 == source && relation.Node2 == target {
+		if relation.SourceID == source && relation.TargetID == target {
 			return relation
 		}
-		if relation.Node1 == target && relation.Node2 == source && reverse == nil {
+		if relation.SourceID == target && relation.TargetID == source && reverse == nil {
 			reverse = relation
 		}
 	}
@@ -209,12 +292,15 @@ func (s *graphSearchService) Neighbors(
 		Relations:       []types.GraphQueryRelation{},
 		Truncated:       snapshot.truncated,
 	}
-	center, ok := snapshot.findNode(req.Name)
+	center, ok, err := snapshot.findNode(req.Name, req.KnowledgeID)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return result, nil
 	}
 	result.Found = true
-	result.Name = center
+	result.Name = snapshot.nodes[center].Name
 
 	distances := map[string]int{center: 0}
 	order := []string{center}
@@ -242,12 +328,12 @@ func (s *graphSearchService) Neighbors(
 	}
 
 	included := make(map[string]bool, len(order))
-	for _, name := range order {
-		included[name] = true
-		result.Nodes = append(result.Nodes, snapshot.publicNode(name))
+	for _, key := range order {
+		included[key] = true
+		result.Nodes = append(result.Nodes, snapshot.publicNode(key))
 	}
 	for _, relation := range snapshot.relations {
-		if !included[relation.Node1] || !included[relation.Node2] {
+		if !included[relation.SourceID] || !included[relation.TargetID] {
 			continue
 		}
 		if len(result.Relations) >= types.GraphQueryMaxResultRelations {
@@ -278,12 +364,25 @@ func (s *graphSearchService) ShortestPath(
 		KnowledgeBaseID: kb.ID,
 		Source:          req.Source,
 		Target:          req.Target,
+		Truncated:       snapshot.truncated,
+		MaxDepth:        req.MaxDepth,
 		Nodes:           []types.GraphQueryNode{},
 		Relations:       []types.GraphQueryRelation{},
 	}
-	source, sourceOK := snapshot.findNode(req.Source)
-	target, targetOK := snapshot.findNode(req.Target)
-	if !sourceOK || !targetOK {
+	source, sourceOK, err := snapshot.findNode(req.Source, req.SourceKnowledgeID)
+	if err != nil {
+		return nil, err
+	}
+	if !sourceOK {
+		result.Reason = "source_not_found"
+		return result, nil
+	}
+	target, targetOK, err := snapshot.findNode(req.Target, req.TargetKnowledgeID)
+	if err != nil {
+		return nil, err
+	}
+	if !targetOK {
+		result.Reason = "target_not_found"
 		return result, nil
 	}
 	if source == target {
@@ -315,6 +414,14 @@ func (s *graphSearchService) ShortestPath(
 		}
 	}
 	if !found {
+		switch {
+		case snapshot.truncated:
+			result.Reason = "snapshot_truncated"
+		case pathDepthExceeded(snapshot.adjacency, parent, depth, req.MaxDepth):
+			result.Reason = "depth_exceeded"
+		default:
+			result.Reason = "disconnected"
+		}
 		return result, nil
 	}
 
@@ -327,8 +434,8 @@ func (s *graphSearchService) ShortestPath(
 	}
 	slices.Reverse(path)
 	result.Found = true
-	for _, name := range path {
-		result.Nodes = append(result.Nodes, snapshot.publicNode(name))
+	for _, key := range path {
+		result.Nodes = append(result.Nodes, snapshot.publicNode(key))
 	}
 	for i := 0; i+1 < len(path); i++ {
 		if edge := snapshot.edgeBetween(path[i], path[i+1]); edge != nil {
@@ -336,6 +443,24 @@ func (s *graphSearchService) ShortestPath(
 		}
 	}
 	return result, nil
+}
+
+// pathDepthExceeded reports whether the BFS stopped only because it reached the
+// requested depth: a frontier node still has an unvisited neighbor. Without
+// this, found=false would conflate "not connected" with "path is deeper than
+// max_depth".
+func pathDepthExceeded(adjacency map[string][]string, parent map[string]string, depth map[string]int, maxDepth int) bool {
+	for current, currentDepth := range depth {
+		if currentDepth < maxDepth {
+			continue
+		}
+		for _, neighbor := range adjacency[current] {
+			if _, seen := parent[neighbor]; !seen {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Analytics returns bounded graph statistics computed over the snapshot.
@@ -364,6 +489,11 @@ func (s *graphSearchService) Analytics(
 		TopPageRank:     []types.GraphRankItem{},
 		RelationTypes:   []types.GraphTypeCount{},
 	}
+	status := s.deriveGraphBuildStatus(ctx, kb, len(snapshot.order) > 0)
+	result.BuildStatus = status.Status
+	result.BuildReason = status.Reason
+	result.BuildFailedDocs = status.FailedDocs
+	result.BuildFailures = status.Failures
 	if len(snapshot.order) == 0 {
 		return result, nil
 	}
@@ -375,9 +505,13 @@ func (s *graphSearchService) Analytics(
 	result.RelationTypes = sortedGraphTypeCounts(typeCounts)
 
 	degreeItems := make([]types.GraphRankItem, 0, len(snapshot.order))
-	for _, name := range snapshot.order {
-		degree := snapshot.degree[name]
-		degreeItems = append(degreeItems, types.GraphRankItem{Name: name, Score: float64(degree), Degree: degree})
+	for _, key := range snapshot.order {
+		node := snapshot.nodes[key]
+		degree := snapshot.degree[key]
+		degreeItems = append(degreeItems, types.GraphRankItem{
+			ID: snapshot.publicNodeID(key), Name: node.Name, KnowledgeID: node.KnowledgeID,
+			Score: float64(degree), Degree: degree,
+		})
 	}
 	sort.Slice(degreeItems, func(i, j int) bool {
 		if degreeItems[i].Degree != degreeItems[j].Degree {
@@ -412,8 +546,8 @@ func (s *graphQuerySnapshot) pageRank(topN int) []types.GraphRankItem {
 	outgoing := make([][]int, nodeCount)
 	outDegree := make([]int, nodeCount)
 	for _, relation := range s.relations {
-		from, fromOK := index[relation.Node1]
-		to, toOK := index[relation.Node2]
+		from, fromOK := index[relation.SourceID]
+		to, toOK := index[relation.TargetID]
 		if !fromOK || !toOK {
 			continue
 		}
@@ -460,11 +594,14 @@ func (s *graphQuerySnapshot) pageRank(topN int) []types.GraphRankItem {
 	}
 
 	items := make([]types.GraphRankItem, 0, nodeCount)
-	for i, name := range s.order {
+	for i, key := range s.order {
+		node := s.nodes[key]
 		items = append(items, types.GraphRankItem{
-			Name:   name,
-			Score:  math.Round(rank[i]*1e6) / 1e6,
-			Degree: s.degree[name],
+			ID:          s.publicNodeID(key),
+			Name:        node.Name,
+			KnowledgeID: node.KnowledgeID,
+			Score:       math.Round(rank[i]*1e6) / 1e6,
+			Degree:      s.degree[key],
 		})
 	}
 	sort.Slice(items, func(i, j int) bool {
@@ -493,8 +630,8 @@ func (s *graphQuerySnapshot) communities() []types.GraphCommunity {
 		neighborSets[i] = map[int]bool{}
 	}
 	for _, relation := range s.relations {
-		from, fromOK := index[relation.Node1]
-		to, toOK := index[relation.Node2]
+		from, fromOK := index[relation.SourceID]
+		to, toOK := index[relation.TargetID]
 		if !fromOK || !toOK || from == to {
 			continue
 		}
@@ -541,23 +678,34 @@ func (s *graphQuerySnapshot) communities() []types.GraphCommunity {
 	communities := make([]types.GraphCommunity, 0, len(groups))
 	for _, members := range groups {
 		names := make([]string, 0, len(members))
+		memberKeys := make([]string, 0, len(members))
 		memberSet := make(map[int]bool, len(members))
 		for _, member := range members {
-			names = append(names, s.order[member])
+			key := s.order[member]
+			names = append(names, s.nodes[key].Name)
+			memberKeys = append(memberKeys, key)
 			memberSet[member] = true
 		}
-		sort.Slice(names, func(i, j int) bool {
-			di, dj := s.degree[names[i]], s.degree[names[j]]
+		sort.Slice(memberKeys, func(i, j int) bool {
+			di, dj := s.degree[memberKeys[i]], s.degree[memberKeys[j]]
 			if di != dj {
 				return di > dj
 			}
-			return names[i] < names[j]
+			ni, nj := s.nodes[memberKeys[i]].Name, s.nodes[memberKeys[j]].Name
+			if ni != nj {
+				return ni < nj
+			}
+			return memberKeys[i] < memberKeys[j]
 		})
+		names = names[:0]
+		for _, key := range memberKeys {
+			names = append(names, s.nodes[key].Name)
+		}
 		relationCount := 0
 		typeCounts := map[string]int{}
 		for _, relation := range s.relations {
-			from, fromOK := index[relation.Node1]
-			to, toOK := index[relation.Node2]
+			from, fromOK := index[relation.SourceID]
+			to, toOK := index[relation.TargetID]
 			if !fromOK || !toOK || !memberSet[from] || !memberSet[to] {
 				continue
 			}

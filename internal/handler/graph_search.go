@@ -122,6 +122,7 @@ func (h *GraphSearchHandler) GetEntityGraph(c *gin.Context) {
 // @Produce      json
 // @Param        id    path string true  "知识库ID"
 // @Param        name  query string true "实体名称"
+// @Param        knowledge_id query string false "文档ID（同名实体消歧）"
 // @Param        depth query int false "邻域深度，默认 1，最大 3"
 // @Param        limit query int false "节点上限，默认 50，最大 200"
 // @Success      200 {object} handler.DataResponse{data=types.GraphNeighborsResult}
@@ -140,7 +141,10 @@ func (h *GraphSearchHandler) Neighbors(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	req := types.GraphNeighborsRequest{Name: c.Query("name")}
+	req := types.GraphNeighborsRequest{
+		Name:        c.Query("name"),
+		KnowledgeID: c.Query("knowledge_id"),
+	}
 	depth, ok := parseOptionalGraphInt(c, "depth")
 	if !ok {
 		return
@@ -171,6 +175,8 @@ func (h *GraphSearchHandler) Neighbors(c *gin.Context) {
 // @Param        id        path string true  "知识库ID"
 // @Param        source    query string true "起点实体名称"
 // @Param        target    query string true "终点实体名称"
+// @Param        source_knowledge_id query string false "起点文档ID（同名实体消歧）"
+// @Param        target_knowledge_id query string false "终点文档ID（同名实体消歧）"
 // @Param        max_depth query int false "最大跳数，默认 3，最大 5"
 // @Success      200 {object} handler.DataResponse{data=types.GraphPathResult}
 // @Failure      400 {object} apperrors.AppError "参数错误"
@@ -193,9 +199,11 @@ func (h *GraphSearchHandler) ShortestPath(c *gin.Context) {
 		return
 	}
 	req := types.GraphPathRequest{
-		Source:   c.Query("source"),
-		Target:   c.Query("target"),
-		MaxDepth: maxDepth,
+		Source:            c.Query("source"),
+		Target:            c.Query("target"),
+		SourceKnowledgeID: c.Query("source_knowledge_id"),
+		TargetKnowledgeID: c.Query("target_knowledge_id"),
+		MaxDepth:          maxDepth,
 	}
 	if err := req.Normalize(); err != nil {
 		_ = c.Error(apperrors.NewBadRequestError(err.Error()))
