@@ -2117,17 +2117,17 @@ loadIgnores();
 }
 .graph-quality__import-hint {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.6;
   color: var(--td-text-color-secondary);
 }
 .graph-quality__import-area :deep(textarea) {
   font-family: var(--td-font-family-code, monospace);
-  font-size: 12px;
+  font-size: var(--app-text-sm);
 }
 .graph-quality__import-error {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-error-color);
 }
 
@@ -2242,7 +2242,7 @@ loadIgnores();
   width: 38px;
   height: 38px;
   border-radius: var(--app-radius-md);
-  background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+  background: var(--td-brand-color-1);
   color: var(--td-brand-color);
 }
 .graph-quality__head-text {
@@ -2501,7 +2501,7 @@ loadIgnores();
   &.is-b { border-color: var(--td-warning-color); color: var(--td-warning-color); }
   &.is-c, &.is-d, &.is-e { border-color: var(--td-error-color); color: var(--td-error-color); }
 }
-.graph-quality__audit-score-num { font-size: 22px; font-weight: 700; line-height: 1; }
+.graph-quality__audit-score-num { font-size: var(--app-text-3xl); font-weight: 700; line-height: 1; }
 .graph-quality__audit-score-info { min-width: 0; }
 .graph-quality__audit-score-title {
   margin: 0 0 2px;
@@ -2553,7 +2553,7 @@ loadIgnores();
 .graph-quality__repair-done { font-size: var(--app-text-sm); color: var(--td-success-color); }
 .graph-quality__repair-summary { font-size: var(--app-text-sm); color: var(--td-text-color-secondary); margin: 6px 0; }
 .graph-quality__repair-empty { font-size: var(--app-text-sm); color: var(--td-text-color-placeholder); }
-.graph-quality__repair-item { border: 1px solid var(--td-component-stroke); border-radius: 4px; padding: var(--app-space-2); margin-bottom: var(--app-space-2); }
+.graph-quality__repair-item { border: 1px solid var(--td-component-stroke); border-radius: var(--app-radius-xs); padding: var(--app-space-2); margin-bottom: var(--app-space-2); }
 .graph-quality__repair-item.is-skipped { opacity: 0.55; }
 .graph-quality__repair-item-top { display: flex; align-items: center; gap: 6px; }
 .graph-quality__repair-item-title { font-size: var(--app-text-sm); font-weight: 500; }
@@ -2562,7 +2562,7 @@ loadIgnores();
 .graph-quality__repair-current { color: var(--td-error-color); word-break: break-all; }
 .graph-quality__repair-proposed { color: var(--td-success-color); word-break: break-all; }
 .graph-quality__repair-item-decisions { display: flex; gap: 4px; margin-top: 6px; }
-.graph-quality__repair-dec { font-size: var(--app-text-xs); padding: 2px 10px; border: 1px solid var(--td-component-stroke); border-radius: 3px; background: var(--td-bg-color-container); color: var(--td-text-color-secondary); cursor: pointer; }
+.graph-quality__repair-dec { font-size: var(--app-text-xs); padding: 2px 10px; border: 1px solid var(--td-component-stroke); border-radius: var(--app-radius-xs); background: var(--td-bg-color-container); color: var(--td-text-color-secondary); cursor: pointer; }
 .graph-quality__repair-dec.is-on { border-color: var(--td-brand-color); color: var(--td-brand-color); background: var(--td-brand-color-light); }
 
 /* ---------- 长任务进度 ---------- */

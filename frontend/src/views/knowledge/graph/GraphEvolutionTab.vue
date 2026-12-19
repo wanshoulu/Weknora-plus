@@ -1236,7 +1236,7 @@ onUnmounted(stopPolling);
   width: 38px;
   height: 38px;
   border-radius: var(--app-radius-md);
-  background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+  background: var(--td-brand-color-1);
   color: var(--td-brand-color);
 }
 .graph-evolution__head-text {

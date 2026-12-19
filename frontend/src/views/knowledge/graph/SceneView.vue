@@ -818,7 +818,7 @@ watch(scenes, (next, prev) => {
   color: var(--g-accent, var(--td-text-color-secondary));
   background: color-mix(in srgb, var(--g-accent, #888) 12%, transparent);
   padding: 1px 7px;
-  border-radius: 9px;
+  border-radius: var(--app-radius-md);
 }
 .scene-view__group-note {
   font-weight: 400;

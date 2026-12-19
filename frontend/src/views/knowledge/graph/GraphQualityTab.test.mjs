@@ -18,10 +18,8 @@ const parentSrc = readFileSync(join(here, '..', 'KnowledgeBase.vue'), 'utf8')
 
 test('SSE 请求复用统一鉴权口径（Authorization + X-Tenant-ID + 401 刷新）', () => {
   const sse = script.slice(script.indexOf('const sseHeaders'), script.indexOf('const startDeepAudit'))
-  assert.match(sse, /localStorage\.getItem\('weknora_token'\)/, '必须读取与 request.ts 相同的 token key')
-  assert.match(sse, /h\.Authorization\s*=\s*`Bearer \$\{token\}`/, '必须注入 Bearer token')
-  assert.match(sse, /localStorage\.getItem\('weknora_selected_tenant_id'\)/, '必须读取激活空间')
-  assert.match(sse, /h\['X-Tenant-ID'\]/, '必须注入 X-Tenant-ID')
+  assert.match(script, /import \{[^}]*getAuthHeaders[^}]*\} from '@\/utils\/request'/, '必须复用 request.ts 的统一鉴权头构造')
+  assert.match(sse, /getAuthHeaders\(\{[\s\S]*'Content-Type': 'application\/json'[\s\S]*Accept: 'text\/event-stream'/, 'SSE 头必须复用 getAuthHeaders')
   assert.match(sse, /refreshAccessTokenShared/, '401 必须走统一刷新通道重试一次')
   assert.match(sse, /fetch\(url,\s*\{[^}]*headers:\s*sseHeaders\(\)/s, 'fetch 必须用 sseHeaders()')
 })

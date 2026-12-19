@@ -32,7 +32,9 @@ def archive(*, root_kind="html", include_start=False, related=True):
 def parse(message):
     # Only markdown rendering is stubbed: MIME serialization, decoding and
     # selection use the real parser implementation.
-    with patch.object(MHTMLParser, "html_to_markdown", side_effect=lambda html, **kwargs: html):
+    with patch.object(
+        MHTMLParser, "html_to_markdown", side_effect=lambda html, *args, **kwargs: html
+    ):
         return MHTMLParser(file_name="page.mhtml").parse_into_text(message.as_bytes())
 
 
@@ -81,8 +83,11 @@ class MHTMLImplicitRootTest(unittest.TestCase):
         msg.get_payload()[0]["Content-Location"] = "https://example.test/docs/page.html"
         seen = []
 
-        def render(html, **kwargs):
-            seen.append(kwargs["base_location"])
+        def render(html, *args, **kwargs):
+            base_location = kwargs.get("base_location")
+            if base_location is None and len(args) >= 2:
+                base_location = args[1]
+            seen.append(base_location)
             return html
 
         with patch.object(MHTMLParser, "html_to_markdown", side_effect=render):

@@ -857,7 +857,7 @@ const openDeployPreview = async () => {
     width: 38px;
     height: 38px;
     border-radius: var(--app-radius-md);
-    background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+    background: var(--td-brand-color-1);
     color: var(--td-brand-color);
   }
 
@@ -897,7 +897,7 @@ const openDeployPreview = async () => {
   }
 
   &__stat-num {
-    font-size: 20px;
+    font-size: var(--app-text-3xl);
     font-weight: 700;
     line-height: 1.1;
     color: var(--td-text-color-primary);
@@ -905,7 +905,7 @@ const openDeployPreview = async () => {
   }
 
   &__stat-label {
-    font-size: 11px;
+    font-size: var(--app-text-xs);
     color: var(--td-text-color-secondary);
   }
 
@@ -917,12 +917,12 @@ const openDeployPreview = async () => {
 
   &__version {
     font-family: var(--td-font-family-code, monospace);
-    font-size: 13px;
+    font-size: var(--app-text-md);
   }
 
   &__remark {
     color: var(--td-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--app-text-sm);
   }
 
   &__row--latest {

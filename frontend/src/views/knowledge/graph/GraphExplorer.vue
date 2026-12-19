@@ -5965,7 +5965,7 @@ onUnmounted(() => {
     padding: 0;
     border-radius: var(--app-radius-md, 10px);
     background: var(--td-bg-color-container);
-    box-shadow: var(--td-shadow-2, 0 6px 20px rgba(0, 0, 0, 0.2));
+    box-shadow: var(--td-shadow-2);
   }
   .graph-explorer__main.is-sidebar-hidden .graph-explorer__sidebar {
     display: none;
@@ -6005,7 +6005,7 @@ onUnmounted(() => {
   font-size: var(--app-text-sm);
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--app-motion-fast) ease, color var(--app-motion-fast) ease, box-shadow var(--app-motion-fast) ease;
 }
 .graph-explorer__inspector-tab:hover {
   color: var(--td-text-color-primary);
@@ -6022,7 +6022,7 @@ onUnmounted(() => {
   border-radius: 50%;
   background: var(--td-brand-color);
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--app-motion-fast) ease;
 }
 .graph-explorer__inspector-tab-dot.is-on {
   opacity: 1;
@@ -6030,7 +6030,7 @@ onUnmounted(() => {
 .graph-explorer__panel {
   flex: 0 0 auto;
   border: 1px solid var(--td-component-stroke);
-  border-radius: 8px;
+  border-radius: var(--app-radius-md);
   padding: 14px 16px;
   background: var(--td-bg-color-container);
   min-width: 0;
@@ -6062,7 +6062,7 @@ onUnmounted(() => {
   width: 40px;
   height: 40px;
   margin-bottom: 2px;
-  border-radius: 10px;
+  border-radius: var(--app-radius-lg);
   background: var(--td-bg-color-component);
   color: var(--td-text-color-placeholder);
 }
@@ -6075,7 +6075,7 @@ onUnmounted(() => {
 .graph-explorer__detail-empty-desc {
   margin: 0;
   max-width: 240px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.6;
   color: var(--td-text-color-placeholder);
 }
@@ -6086,7 +6086,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--app-text-xs);
   line-height: 1.6;
   color: var(--td-text-color-secondary);
 }
@@ -6166,7 +6166,7 @@ onUnmounted(() => {
   color: var(--td-text-color-secondary);
   cursor: pointer;
   white-space: nowrap;
-  transition: color var(--app-motion-instant) ease, border-color 0.12s ease, background 0.12s ease;
+  transition: color var(--app-motion-instant) ease, border-color var(--app-motion-instant) ease, background var(--app-motion-instant) ease;
   &:hover { color: var(--td-brand-color); border-color: var(--td-brand-color); }
   &.is-active {
     color: var(--td-brand-color);
@@ -6477,7 +6477,7 @@ onUnmounted(() => {
   padding: 0;
   margin: 0 0 8px;
   border-bottom: 0;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 1.4;
   color: var(--td-text-color-placeholder);
   overflow-wrap: anywhere;
@@ -6486,7 +6486,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   padding: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: 0.02em;
@@ -6498,7 +6498,7 @@ onUnmounted(() => {
   flex: 0 1 auto;
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -6507,7 +6507,7 @@ onUnmounted(() => {
 .graph-explorer__detail-id-role {
   flex-shrink: 0;
   padding: 0 0 0 8px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 1.4;
   color: var(--td-text-color-secondary);
   background: transparent;
@@ -6523,7 +6523,7 @@ onUnmounted(() => {
 .graph-explorer__detail-typedesc {
   margin: 0 0 12px;
   padding: 0 0 0 8px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.6;
   color: var(--td-text-color-secondary);
   border-left: 2px solid var(--td-component-stroke);
@@ -6545,15 +6545,15 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   font-weight: 600;
   color: var(--td-text-color-primary);
-  background: var(--td-bg-color-secondarycontainer, #f3f3f3);
-  border-radius: 2px;
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: var(--app-radius-xs);
   cursor: pointer;
   list-style: none;
   user-select: none;
-  transition: background 0.15s ease;
+  transition: background var(--app-motion-fast) ease;
   &::before {
     content: '';
     width: 4px; height: 4px;
@@ -6562,7 +6562,7 @@ onUnmounted(() => {
     border-bottom: 1.5px solid currentColor;
     transform: rotate(45deg);
     opacity: 0.55;
-    transition: transform 0.18s ease;
+    transition: transform var(--app-motion-base) ease;
   }
   &:hover { background: var(--td-bg-color-container-hover); }
 }
@@ -6579,12 +6579,12 @@ onUnmounted(() => {
   min-width: 18px;
   height: 18px;
   padding: 0 6px;
-  font-size: 10.5px;
+  font-size: var(--app-text-2xs);
   font-weight: 500;
   line-height: 1;
   color: var(--td-text-color-placeholder);
   background: transparent;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
 }
@@ -6693,13 +6693,13 @@ onUnmounted(() => {
   padding: 10px 10px;
   max-height: 220px;
   overflow: auto;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
   color: var(--td-text-color-secondary);
   background: var(--td-bg-color-page);
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
 }
 .graph-explorer__neighbors {
   margin-top: 14px;
@@ -6722,12 +6722,12 @@ onUnmounted(() => {
   min-width: 18px;
   height: 18px;
   padding: 0 6px;
-  font-size: 10.5px;
+  font-size: var(--app-text-2xs);
   font-weight: 500;
   line-height: 1;
   color: var(--td-text-color-secondary);
   background: var(--td-bg-color-component);
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   font-variant-numeric: tabular-nums;
 }
 .graph-explorer__neighbor-row {
@@ -6739,10 +6739,10 @@ onUnmounted(() => {
   margin: 0;
   border: 0;
   background: transparent;
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   cursor: pointer;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.5;
   transition: background var(--app-motion-instant) ease;
   &:hover { background: var(--td-bg-color-container-hover); }
@@ -6752,7 +6752,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   width: 12px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
 }
 .graph-explorer__neighbor-name {
   flex: 1;
@@ -6769,11 +6769,11 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 1px 6px;
-  font-size: 10.5px;
+  font-size: var(--app-text-2xs);
   line-height: 16px;
   color: var(--td-text-color-secondary);
   background: var(--td-bg-color-component);
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
 }
 .graph-explorer__edge-dialog-tip {
   margin: 0 0 10px;
@@ -6801,8 +6801,8 @@ onUnmounted(() => {
   padding: 8px 10px;
   border-left: 3px solid var(--td-success-color);
   background: rgba(43, 164, 113, 0.06);
-  border-radius: 4px;
-  font-size: 11.5px;
+  border-radius: var(--app-radius-xs);
+  font-size: var(--app-text-xs);
   line-height: 1.5;
   color: var(--td-success-color);
 }
@@ -6823,7 +6823,7 @@ onUnmounted(() => {
 }
 .graph-explorer__detail-action-btn {
   width: 100%;
-  font-size: 11.5px;
+  font-size: var(--app-text-xs);
 }
 /* 浏览态 tags 字段：逗号文本 → 标签片 */
 .graph-explorer__detail-tags {
@@ -6969,12 +6969,12 @@ onUnmounted(() => {
   gap: 6px;
   height: 28px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   border: 1px solid var(--td-border-level-1-color);
   background: var(--td-bg-color-container);
   box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
   color: var(--td-text-color-primary);
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   font-weight: 600;
   opacity: 0.94;
   pointer-events: none;
@@ -6994,12 +6994,12 @@ onUnmounted(() => {
   gap: 10px;
   height: 28px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   border: 1px solid var(--td-border-level-1-color);
   background: var(--td-bg-color-container);
   box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
   color: var(--td-text-color-secondary);
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   opacity: 0.94;
   pointer-events: none;
 
@@ -7048,8 +7048,8 @@ onUnmounted(() => {
   height: 64px;
   margin-bottom: 4px;
   border-radius: 50%;
-  border: 1px dashed var(--td-brand-color-3, var(--td-border-level-2-color));
-  background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+  border: 1px dashed var(--td-brand-color-3);
+  background: var(--td-brand-color-1);
   color: var(--td-brand-color);
 }
 
@@ -7092,7 +7092,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--app-text-md);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--td-text-color-primary);
@@ -7110,7 +7110,7 @@ onUnmounted(() => {
 .graph-explorer__detail-kicker-line {
   width: 12px;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--app-radius-xs);
   flex-shrink: 0;
 }
 .graph-explorer__detail-title-row {
@@ -7122,7 +7122,7 @@ onUnmounted(() => {
 .graph-explorer__detail-title-row .graph-explorer__detail-name {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--app-text-lg);
   font-weight: 600;
   line-height: 1.4;
   white-space: normal;
@@ -7172,8 +7172,8 @@ onUnmounted(() => {
   margin-top: -3px;
   margin-right: -4px;
   padding: 0;
-  border-radius: 6px;
-  transition: background 0.15s ease, color 0.15s ease;
+  border-radius: var(--app-radius-sm);
+  transition: background var(--app-motion-fast) ease, color var(--app-motion-fast) ease;
 
   &:hover {
     color: var(--td-text-color-primary);
@@ -7214,7 +7214,7 @@ onUnmounted(() => {
 }
 .graph-explorer__edit-field-label {
   margin: 0 0 3px;
-  font-size: 11.5px;
+  font-size: var(--app-text-xs);
   font-weight: 500;
   line-height: 18px;
   color: var(--td-text-color-secondary);
@@ -7226,7 +7226,7 @@ onUnmounted(() => {
 }
 .graph-explorer__edit-field-hint {
   margin: 3px 0 0;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   line-height: 1.5;
   color: var(--td-text-color-placeholder);
 }
@@ -7259,7 +7259,7 @@ onUnmounted(() => {
 }
 .graph-explorer__detail-props-title {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--td-text-color-primary);
@@ -7279,23 +7279,23 @@ aside :deep(.t-select) {
   align-items: center;
   gap: 4px;
   padding: 0 2px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   font-weight: 400;
   line-height: 18px;
   color: var(--td-brand-color);
   background: transparent;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--app-radius-xs);
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, opacity 0.15s ease;
+  transition: background var(--app-motion-fast) ease, opacity var(--app-motion-fast) ease;
   &:hover { background: transparent; opacity: 0.8; }
   &:disabled { cursor: default; opacity: 0.65; background: transparent; }
 }
 .graph-explorer__group-ai-icon {
   display: inline-flex;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1;
 }
 .graph-explorer__group-ai-spinner {
@@ -7324,11 +7324,11 @@ aside :deep(.t-select) {
   width: 100%;
   min-height: 22px;
   padding: 1px 8px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 20px;
-  background: var(--td-bg-color-secondarycontainer, #fafafa);
-  border: 1px solid var(--td-component-stroke, #d9d9d9);
-  border-radius: 2px;
+  background: var(--td-bg-color-secondarycontainer);
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-xs);
 }
 .graph-explorer__tag-remove {
   display: inline-flex;
@@ -7341,7 +7341,7 @@ aside :deep(.t-select) {
   color: var(--td-text-color-placeholder);
   cursor: pointer;
   padding: 0;
-  border-radius: 3px;
+  border-radius: var(--app-radius-xs);
   &:hover { color: var(--td-error-color); background: var(--td-bg-color-container-hover); }
 }
 .graph-explorer__tag-input {
@@ -7349,15 +7349,15 @@ aside :deep(.t-select) {
   width: 100%;
   min-width: 0;
   height: 24px;
-  border: 1px solid var(--td-component-border, #d9d9d9);
-  border-radius: 2px;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--app-radius-xs);
   background: var(--td-bg-color-container);
   font-size: var(--app-text-sm);
   line-height: 20px;
   padding: 0 8px;
   color: var(--td-text-color-primary);
   outline: none;
-  &:hover { border-color: var(--td-brand-color-hover, #8ab4ff); }
+  &:hover { border-color: var(--td-brand-color-hover); }
   &:focus { border-color: var(--td-brand-color); }
 }
 /* ===== 表单式字段块（对齐 graph-builder PropertyPanel BlockField：label 上、值下）===== */
@@ -7365,14 +7365,14 @@ aside :deep(.t-select) {
 .graph-explorer__field-block :deep(.t-input),
 .graph-explorer__field-block :deep(.t-textarea__inner),
 .graph-explorer__field-block :deep(.t-select) {
-  border-radius: 2px;
+  border-radius: var(--app-radius-xs);
 }
 .graph-explorer__field-block :deep(.t-input) {
   background: var(--td-bg-color-container);
-  border-color: var(--td-component-border, #d9d9d9);
+  border-color: var(--td-component-border);
   padding-left: 8px;
   padding-right: 8px;
-  &:hover { border-color: var(--td-brand-color-hover, #8ab4ff); }
+  &:hover { border-color: var(--td-brand-color-hover); }
   &:focus-within,
   &.t-is-focused {
     border-color: var(--td-brand-color);
@@ -7380,10 +7380,10 @@ aside :deep(.t-select) {
 }
 .graph-explorer__field-block :deep(.t-textarea__inner) {
   background: var(--td-bg-color-container);
-  border: 1px solid var(--td-component-border, #d9d9d9);
-  border-radius: 2px;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--app-radius-xs);
   padding: 3px 8px;
-  &:hover { border-color: var(--td-brand-color-hover, #8ab4ff); }
+  &:hover { border-color: var(--td-brand-color-hover); }
   &:focus {
     border-color: var(--td-brand-color);
   }
@@ -7395,7 +7395,7 @@ aside :deep(.t-select) {
 }
 .graph-explorer__field-block-label {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   font-weight: 400;
   line-height: 18px;
   color: var(--td-text-color-primary);
@@ -7456,12 +7456,12 @@ aside :deep(.t-select) {
   display: inline-block;
   max-width: 100%;
   padding: 1px 7px;
-  font-size: 11.5px;
+  font-size: var(--app-text-xs);
   line-height: 20px;
   color: var(--td-text-color-primary);
   background: var(--td-bg-color-secondarycontainer);
   border: 1px solid var(--td-component-stroke);
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -7496,16 +7496,16 @@ aside :deep(.t-select) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   font-family: inherit;
   line-height: 1.5;
   color: var(--td-text-color-primary);
   background: var(--td-bg-color-container-hover);
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   border: 1px solid var(--td-component-stroke);
   padding: 4px 10px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--app-motion-fast) ease, background var(--app-motion-fast) ease;
 }
 .graph-explorer__endpoint:hover {
   border-color: var(--td-brand-color);
@@ -7659,7 +7659,7 @@ aside :deep(.t-select) {
 }
 
 .graph-explorer__result-value {
-  font-size: 22px;
+  font-size: var(--app-text-3xl);
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
@@ -7790,7 +7790,7 @@ aside :deep(.t-select) {
 }
 .graph-explorer__build-drawer .graph-explorer__tpl-badge {
   margin-left: auto; font-size: var(--app-text-xs); color: #6f7785; background: #fff;
-  border: 1px solid #e3e8ee; border-radius: 20px; padding: 2px 8px; white-space: nowrap;
+  border: 1px solid #e3e8ee; border-radius: var(--app-radius-pill); padding: 2px 8px; white-space: nowrap;
 }
 .graph-explorer__build-drawer .graph-explorer__build-footer { padding: 14px 16px; }
 .graph-explorer__build-drawer .graph-explorer__build-footer .graph-explorer__start {
@@ -7998,7 +7998,7 @@ aside :deep(.t-select) {
 .graph-explorer__native-reason {
   margin: 0;
   padding: 8px 12px;
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   background: var(--td-bg-color-component);
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-xs);
@@ -8020,7 +8020,7 @@ aside :deep(.t-select) {
   gap: 12px;
   padding: 8px 10px;
   border: 1px solid var(--td-border-level-1-color);
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   background: var(--td-bg-color-container);
 }
 .graph-explorer__native-failed-main {

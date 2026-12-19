@@ -3168,8 +3168,8 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
     }
 
     &.is-active {
-      border-color: var(--td-brand-color-3, var(--td-border-level-2-color));
-      background: var(--td-brand-color-1, rgb(7 192 202 / 10%));
+      border-color: var(--td-brand-color-3);
+      background: var(--td-brand-color-1);
       box-shadow: inset 3px 0 0 var(--td-brand-color);
 
       .graph-pipeline__index {
@@ -3194,7 +3194,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
     border-radius: 50%;
     background: var(--td-bg-color-secondarycontainer);
     color: var(--td-text-color-secondary);
-    font-size: 11px;
+    font-size: var(--app-text-xs);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
 
@@ -3215,7 +3215,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
   }
 
   &__desc {
-    font-size: 11px;
+    font-size: var(--app-text-xs);
     line-height: 14px;
     color: var(--td-text-color-secondary);
     white-space: nowrap;
@@ -3586,7 +3586,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
 
   &__caret {
     flex-shrink: 0;
-    transition: transform 0.2s ease;
+    transition: transform var(--app-motion-base) ease;
 
     &.open { transform: rotate(180deg); }
   }
@@ -3623,7 +3623,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
   pointer-events: none;
   border: 1px solid var(--td-brand-color);
   background: color-mix(in srgb, var(--td-brand-color) 12%, transparent);
-  border-radius: 2px;
+  border-radius: var(--app-radius-xs);
 
   &.is-add {
     border-color: var(--td-brand-color);
