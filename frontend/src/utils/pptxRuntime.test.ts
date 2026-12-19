@@ -11,7 +11,7 @@ test('PPTX preview bundles the ESM renderer with one shared Vue runtime', async 
   const entry = Array.isArray(aliases)
     ? aliases.find((alias) => alias?.find === '@vue-office/pptx')?.replacement
     : aliases['@vue-office/pptx']
-  assert.match(entry, /\/v3\/vue-office-pptx\.mjs$/)
+  assert.match(entry || '', /\/v3\/vue-office-pptx\.mjs$/)
   const result = await build({
     stdin: { contents: `export { createApp } from 'vue'; export { default as Pptx } from ${JSON.stringify(entry)}`,
       resolveDir: root },

@@ -5,7 +5,7 @@ import { bundleSavedWebPages } from './webArchiveBundle'
 
 function relativeFile(path: string, content: string | Uint8Array): File {
   const name = path.split('/').pop() || path
-  const file = new File([content], name)
+  const file = new File([content as BlobPart], name)
   Object.defineProperty(file, 'webkitRelativePath', { value: `saved/${path}` })
   return file
 }

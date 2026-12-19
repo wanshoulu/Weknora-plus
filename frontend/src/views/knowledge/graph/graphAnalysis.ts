@@ -143,6 +143,95 @@ export function findConnectedComponents(
 }
 
 // ═══════════════════════════════════════════════════════════════
+// 3.1 最短路径（BFS）
+// ═══════════════════════════════════════════════════════════════
+
+export interface ShortestPathResult {
+  /** 是否存在路径 */
+  found: boolean;
+  /** 路径上的节点 id（按起点到终点顺序） */
+  nodeIds: string[];
+  /** 路径经过的边 id（与 nodeIds 相邻两节点一一对应） */
+  edgeIds: string[];
+  /** 跳数（边数） */
+  hops: number;
+}
+
+/**
+ * 无向最短路径（BFS）
+ *
+ * 原理：将边按无向处理（与后端 graph-path 接口口径一致），从起点逐层扩展，
+ *   首次访问到目标即得到最少跳数路径；边方向在结果中通过 edgeIds 保留。
+ * 复杂度：O(V + E)。
+ *
+ * @param nodes 节点列表
+ * @param edges 边列表（按无向处理）
+ * @param sourceId 起点节点 id
+ * @param targetId 终点节点 id
+ * @param maxDepth 最大跳数，默认 5
+ * @returns 最短路径结果
+ */
+export function findShortestPath(
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+  sourceId: string,
+  targetId: string,
+  maxDepth = 5,
+): ShortestPathResult {
+  const empty: ShortestPathResult = { found: false, nodeIds: [], edgeIds: [], hops: 0 };
+  const nodeIds = nodes.map((n) => n.id);
+  const idSet = new Set(nodeIds);
+  if (!idSet.has(sourceId) || !idSet.has(targetId)) return empty;
+  if (sourceId === targetId) {
+    return { found: true, nodeIds: [sourceId], edgeIds: [], hops: 0 };
+  }
+  if (maxDepth < 1) return empty;
+
+  // 邻接表：邻居 + 连接边 id
+  const adj = new Map<string, Array<{ neighbor: string; edgeId: string }>>();
+  nodeIds.forEach((id) => adj.set(id, []));
+  edges.forEach((e) => {
+    if (!idSet.has(e.source) || !idSet.has(e.target) || e.source === e.target) return;
+    adj.get(e.source)!.push({ neighbor: e.target, edgeId: e.id });
+    adj.get(e.target)!.push({ neighbor: e.source, edgeId: e.id });
+  });
+
+  const parent = new Map<string, string>();
+  const parentEdge = new Map<string, string>();
+  const depth = new Map<string, number>([[sourceId, 0]]);
+  const queue: string[] = [sourceId];
+  let head = 0;
+  let found = false;
+  while (head < queue.length && !found) {
+    const current = queue[head++];
+    if ((depth.get(current) || 0) >= maxDepth) continue;
+    for (const { neighbor, edgeId } of adj.get(current) || []) {
+      if (depth.has(neighbor)) continue;
+      parent.set(neighbor, current);
+      parentEdge.set(neighbor, edgeId);
+      depth.set(neighbor, (depth.get(current) || 0) + 1);
+      queue.push(neighbor);
+      if (neighbor === targetId) {
+        found = true;
+        break;
+      }
+    }
+  }
+  if (!found) return empty;
+
+  const pathNodes: string[] = [];
+  const pathEdges: string[] = [];
+  for (let cur = targetId; ; cur = parent.get(cur)!) {
+    pathNodes.push(cur);
+    if (cur === sourceId) break;
+    pathEdges.push(parentEdge.get(cur)!);
+  }
+  pathNodes.reverse();
+  pathEdges.reverse();
+  return { found: true, nodeIds: pathNodes, edgeIds: pathEdges, hops: pathEdges.length };
+}
+
+// ═══════════════════════════════════════════════════════════════
 // 4. 社区发现（标签传播算法 LPA）
 // ═══════════════════════════════════════════════════════════════
 
@@ -658,5 +747,4 @@ export function kCoreDecomposition(
     maxCoreness,
   };
 }
-
 

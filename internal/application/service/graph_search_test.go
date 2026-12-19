@@ -26,6 +26,8 @@ type graphSearchStoreStub struct {
 	// graphData is what ListGraph returns (the native entity-graph browse
 	// source). nil by default, so Search-only tests keep an empty graph.
 	graphData *types.GraphData
+	graphErr  error
+	listLimit int
 }
 
 func (s *graphSearchStoreStub) SearchGraph(
@@ -40,9 +42,10 @@ func (s *graphSearchStoreStub) SearchGraph(
 // the native entity-graph path can be exercised against a populated or empty
 // graph without touching a real store.
 func (s *graphSearchStoreStub) ListGraph(
-	context.Context, types.NameSpace, int,
+	_ context.Context, _ types.NameSpace, limit int,
 ) (*types.GraphData, error) {
-	return s.graphData, nil
+	s.listLimit = limit
+	return s.graphData, s.graphErr
 }
 
 type graphSearchEvidenceStub struct {

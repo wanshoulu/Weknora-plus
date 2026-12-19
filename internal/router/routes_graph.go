@@ -18,6 +18,12 @@ func RegisterGraphSearchRoutes(r *gin.RouterGroup, h *handler.GraphSearchHandler
 	// 原生实体图浏览（通用建图模式的图谱 tab）— read-only，与 graph-search 同档鉴权。
 	g.apiKeyRoute(r, http.MethodGet, "/knowledge-bases/:id/entity-graph",
 		apiKeyRetrieve(apiKeyFullAccess()), g.Viewer(), g.KBAccessRead("id"), h.GetEntityGraph)
+	g.apiKeyRoute(r, http.MethodGet, "/knowledge-bases/:id/graph-neighbors",
+		apiKeyRetrieve(apiKeyFullAccess()), g.Viewer(), g.KBAccessRead("id"), h.Neighbors)
+	g.apiKeyRoute(r, http.MethodGet, "/knowledge-bases/:id/graph-path",
+		apiKeyRetrieve(apiKeyFullAccess()), g.Viewer(), g.KBAccessRead("id"), h.ShortestPath)
+	g.apiKeyRoute(r, http.MethodGet, "/knowledge-bases/:id/graph-analytics",
+		apiKeyRetrieve(apiKeyFullAccess()), g.Viewer(), g.KBAccessRead("id"), h.Analytics)
 }
 
 // RegisterGraphBuilderRoutes mounts the graph-builder proxy under

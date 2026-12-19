@@ -29,4 +29,13 @@ type GraphSearchService interface {
 	// extracted entity graph (native build mode); no seed query, no chunk
 	// provenance validation.
 	EntityGraph(context.Context, *types.KnowledgeBase, int) (*types.EntityGraphResult, error)
+	// Neighbors returns the bounded neighborhood of one entity in the KB's
+	// native entity graph, computed over a bounded graph snapshot.
+	Neighbors(context.Context, *types.KnowledgeBase, types.GraphNeighborsRequest) (*types.GraphNeighborsResult, error)
+	// ShortestPath returns the shortest path between two entities in the KB's
+	// native entity graph, computed over a bounded graph snapshot.
+	ShortestPath(context.Context, *types.KnowledgeBase, types.GraphPathRequest) (*types.GraphPathResult, error)
+	// Analytics returns bounded degree, PageRank, relation-type and community
+	// statistics for the KB's native entity graph.
+	Analytics(context.Context, *types.KnowledgeBase, types.GraphAnalyticsRequest) (*types.GraphAnalyticsResult, error)
 }

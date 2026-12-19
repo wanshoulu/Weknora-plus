@@ -18,11 +18,14 @@ import (
 )
 
 type graphSearchHandlerServiceStub struct {
-	calls int
-	req   types.GraphSearchRequest
-	kb    *types.KnowledgeBase
-	grant bool
-	err   error
+	calls      int
+	req        types.GraphSearchRequest
+	neighbors  types.GraphNeighborsRequest
+	path       types.GraphPathRequest
+	analytics  types.GraphAnalyticsRequest
+	kb         *types.KnowledgeBase
+	grant      bool
+	err        error
 }
 
 func (s *graphSearchHandlerServiceStub) Search(
@@ -43,6 +46,43 @@ func (s *graphSearchHandlerServiceStub) EntityGraph(
 ) (*types.EntityGraphResult, error) {
 	s.calls++
 	return &types.EntityGraphResult{KnowledgeBaseID: kb.ID, Truncated: false}, s.err
+}
+
+func (s *graphSearchHandlerServiceStub) Neighbors(
+	ctx context.Context, kb *types.KnowledgeBase, req types.GraphNeighborsRequest,
+) (*types.GraphNeighborsResult, error) {
+	s.calls++
+	s.neighbors, s.kb = req, kb
+	s.grant = access.HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer)
+	return &types.GraphNeighborsResult{
+		KnowledgeBaseID: kb.ID, Name: req.Name, Depth: req.Depth,
+		Nodes: []types.GraphQueryNode{}, Relations: []types.GraphQueryRelation{},
+	}, s.err
+}
+
+func (s *graphSearchHandlerServiceStub) ShortestPath(
+	ctx context.Context, kb *types.KnowledgeBase, req types.GraphPathRequest,
+) (*types.GraphPathResult, error) {
+	s.calls++
+	s.path, s.kb = req, kb
+	s.grant = access.HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer)
+	return &types.GraphPathResult{
+		KnowledgeBaseID: kb.ID, Source: req.Source, Target: req.Target,
+		Nodes: []types.GraphQueryNode{}, Relations: []types.GraphQueryRelation{},
+	}, s.err
+}
+
+func (s *graphSearchHandlerServiceStub) Analytics(
+	ctx context.Context, kb *types.KnowledgeBase, req types.GraphAnalyticsRequest,
+) (*types.GraphAnalyticsResult, error) {
+	s.calls++
+	s.analytics, s.kb = req, kb
+	s.grant = access.HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer)
+	return &types.GraphAnalyticsResult{
+		KnowledgeBaseID: kb.ID, Communities: []types.GraphCommunity{},
+		TopDegree: []types.GraphRankItem{}, TopPageRank: []types.GraphRankItem{},
+		RelationTypes: []types.GraphTypeCount{},
+	}, s.err
 }
 
 func graphSearchHandlerRouter(
@@ -66,6 +106,9 @@ func graphSearchHandlerRouter(
 	}
 	h := NewGraphSearchHandler(kbHandler, svc)
 	r.POST("/knowledge-bases/:id/graph-search", h.Search)
+	r.GET("/knowledge-bases/:id/graph-neighbors", h.Neighbors)
+	r.GET("/knowledge-bases/:id/graph-path", h.ShortestPath)
+	r.GET("/knowledge-bases/:id/graph-analytics", h.Analytics)
 	return r
 }
 
@@ -202,4 +245,58 @@ func TestGraphSearchHandlerSharedAgentScope(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGraphQueryHandlerValidationAndNormalization(t *testing.T) {
+	svc := &graphSearchHandlerServiceStub{}
+	r := graphSearchHandlerRouter(graphSearchHandlerKB(7), &handlerKBShareStub{}, svc, 1, nil)
+
+	for name, target := range map[string]string{
+		"missing name":       "/knowledge-bases/kb/graph-neighbors",
+		"non-integer depth":  "/knowledge-bases/kb/graph-neighbors?name=Acme&depth=x",
+		"negative limit":     "/knowledge-bases/kb/graph-neighbors?name=Acme&limit=-1",
+		"missing source":     "/knowledge-bases/kb/graph-path?target=Beta",
+		"missing target":     "/knowledge-bases/kb/graph-path?source=Acme",
+		"non-integer depth2": "/knowledge-bases/kb/graph-path?source=Acme&target=Beta&max_depth=x",
+		"negative top_n":     "/knowledge-bases/kb/graph-analytics?top_n=-1",
+		"non-integer top_n":  "/knowledge-bases/kb/graph-analytics?top_n=x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := svc.calls
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			require.Equal(t, before, svc.calls)
+		})
+	}
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
+		"/knowledge-bases/kb/graph-neighbors?name=Acme&depth=2&limit=20", nil))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "Acme", svc.neighbors.Name)
+	require.Equal(t, 2, svc.neighbors.Depth)
+	require.Equal(t, 20, svc.neighbors.Limit)
+	require.True(t, svc.grant)
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
+		"/knowledge-bases/kb/graph-path?source=Acme&target=Beta&max_depth=4", nil))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "Acme", svc.path.Source)
+	require.Equal(t, "Beta", svc.path.Target)
+	require.Equal(t, 4, svc.path.MaxDepth)
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
+		"/knowledge-bases/kb/graph-analytics?top_n=15", nil))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, 15, svc.analytics.TopN)
+
+	svc.err = apperrors.NewConflictError("graph disabled")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
+		"/knowledge-bases/kb/graph-analytics", nil))
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.NotContains(t, w.Body.String(), `"communities"`)
 }

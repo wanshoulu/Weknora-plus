@@ -480,7 +480,40 @@
               <t-option value="cycles" :label="t('knowledgeEditor.graphExplorer.analysisCycles')" />
               <t-option value="kcore" :label="t('knowledgeEditor.graphExplorer.analysisKcore')" />
               <t-option value="degree" :label="t('knowledgeEditor.graphExplorer.analysisDegree')" />
+              <t-option value="path" :label="t('knowledgeEditor.graphExplorer.analysisPath')" />
             </t-select>
+            <template v-if="analysisType === 'path'">
+              <t-select
+                v-model="analysisPathSource"
+                size="small"
+                filterable
+                clearable
+                class="graph-explorer__analysis-select"
+                :placeholder="t('knowledgeEditor.graphExplorer.analysisPathSource')"
+              >
+                <t-option
+                  v-for="n in graphDoc?.nodes || []"
+                  :key="'path-src-' + n.id"
+                  :value="n.id"
+                  :label="n.name || n.id"
+                />
+              </t-select>
+              <t-select
+                v-model="analysisPathTarget"
+                size="small"
+                filterable
+                clearable
+                class="graph-explorer__analysis-select"
+                :placeholder="t('knowledgeEditor.graphExplorer.analysisPathTarget')"
+              >
+                <t-option
+                  v-for="n in graphDoc?.nodes || []"
+                  :key="'path-dst-' + n.id"
+                  :value="n.id"
+                  :label="n.name || n.id"
+                />
+              </t-select>
+            </template>
             <t-button size="small" theme="primary" block @click="runAnalysis">
               {{ t('knowledgeEditor.graphExplorer.analysisRun') }}
             </t-button>
@@ -1926,6 +1959,7 @@ import {
   detectCycles,
   kCoreDecomposition,
   computeDegreeDistribution,
+  findShortestPath,
 } from './graphAnalysis';
 import {
   layoutFruchterman,
@@ -2308,7 +2342,7 @@ const graphNotBuilt = computed(() => loadError.value === t('knowledgeEditor.grap
 const nodeName = (id: string) => graphDoc.value?.nodes.find(n => n.id === id)?.name || id;
 
 /* ---------- 图分析（对齐 graph-builder：6 类图算法，纯本地计算） ---------- */
-type AnalysisKind = 'centrality' | 'communities' | 'connected' | 'cycles' | 'kcore' | 'degree';
+type AnalysisKind = 'centrality' | 'communities' | 'connected' | 'cycles' | 'kcore' | 'degree' | 'path';
 interface AnalysisItem {
   id: string;
   label: string;
@@ -2319,6 +2353,8 @@ interface AnalysisItem {
 }
 const analysisOpen = ref(false);
 const analysisType = ref<AnalysisKind>('centrality');
+const analysisPathSource = ref('');
+const analysisPathTarget = ref('');
 const analysisResult = ref<{ label: string; items: AnalysisItem[] } | null>(null);
 
 const runAnalysis = () => {
@@ -2390,6 +2426,33 @@ const runAnalysis = () => {
         extra: `K-Core=${coreness}`,
       }));
     result = { label: t('knowledgeEditor.graphExplorer.analysisResultKcore', { n: r.maxCoreness }), items };
+  } else if (analysisType.value === 'path') {
+    if (!analysisPathSource.value || !analysisPathTarget.value) {
+      analysisResult.value = {
+        label: t('knowledgeEditor.graphExplorer.analysisPathSelect'),
+        items: [],
+      };
+      return;
+    }
+    const r = findShortestPath(doc.nodes, doc.edges, analysisPathSource.value, analysisPathTarget.value);
+    if (!r.found) {
+      analysisResult.value = {
+        label: t('knowledgeEditor.graphExplorer.analysisPathMissing'),
+        items: [],
+      };
+      return;
+    }
+    const items = r.nodeIds.map((id, i) => ({
+      id: `path-${i}-${id}`,
+      label: label(id),
+      value: i,
+      extra: r.edgeIds[i] ? `${label(id)} → ${label(r.nodeIds[i + 1])}` : '',
+      focusId: id,
+    }));
+    result = {
+      label: t('knowledgeEditor.graphExplorer.analysisResultPath', { n: r.hops }),
+      items,
+    };
   } else {
     const r = computeDegreeDistribution(doc.nodes, doc.edges);
     const items = r.nodes
