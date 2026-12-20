@@ -62,7 +62,7 @@
 
 The [Quick Start](#quick-start) below clones this repository and builds the Plus-enhanced images (`frontend`, `app`, `docreader`) locally. Running `docker compose pull` alone pulls upstream WeKnora images.
 
-The graph workbench uses the graph-builder preview stack; see [deploy/README.md](./deploy/README.md) and [graph-builder/README.md](./graph-builder/README.md). Full change details are in [FEATURE_UPDATES.md](./FEATURE_UPDATES.md) (Chinese), including known boundaries and follow-up directions.
+The graph workbench uses the graph-builder preview stack. The complete Plus stack (graph-builder, intent-engine, Neo4j and local embedding) now has a one-command deploy script and Compose overlay: see [deploy/PLUS_DEPLOY_EN.md](./deploy/PLUS_DEPLOY_EN.md). The internal preview-host history is in [deploy/README.md](./deploy/README.md), and graph-builder settings are in [graph-builder/README.md](./graph-builder/README.md). Full change details are in [FEATURE_UPDATES.md](./FEATURE_UPDATES.md) (Chinese), including known boundaries and follow-up directions.
 
 ## Overview
 

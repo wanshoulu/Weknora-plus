@@ -52,7 +52,8 @@ import threading
 
 from fastembed import TextEmbedding
 
-ROOT = Path(__file__).parent
+ROOT = Path(os.environ.get('WEKNORA_EMBEDDING_ROOT') or Path(__file__).parent)
+ROOT.mkdir(parents=True, exist_ok=True)
 PRIVATE = ROOT / 'private'
 PRIVATE.mkdir(mode=0o700, exist_ok=True)
 token_file = PRIVATE / 'embedding-token'
@@ -60,12 +61,21 @@ if not token_file.exists():
     with token_file.open('x') as out:
         token_file.chmod(0o600)
         out.write(secrets.token_hex(32))
-TOKEN = token_file.read_text()
-network = json.loads(subprocess.check_output([
-    'docker', 'network', 'inspect', 'weknora-graph-preview-net']))[0]
-HOST = network['IPAM']['Config'][0]['Gateway']
-MODEL = 'BAAI/bge-small-zh-v1.5'
-model = TextEmbedding(MODEL, threads=1, local_files_only=True,
+TOKEN = (os.environ.get('WEKNORA_EMBEDDING_TOKEN') or '').strip() or token_file.read_text().strip()
+HOST = (os.environ.get('WEKNORA_EMBEDDING_BIND_HOST') or '').strip()
+if not HOST:
+    # Legacy deployment: bind the docker bridge gateway. Plain compose / local
+    # runs have no such network, so fall back to all interfaces.
+    try:
+        network = json.loads(subprocess.check_output([
+            'docker', 'network', 'inspect', 'weknora-graph-preview-net']))[0]
+        HOST = network['IPAM']['Config'][0]['Gateway']
+    except Exception:
+        HOST = '0.0.0.0'
+PORT = int(os.environ.get('WEKNORA_EMBEDDING_PORT') or 61462)
+MODEL = os.environ.get('WEKNORA_EMBEDDING_MODEL') or 'BAAI/bge-small-zh-v1.5'
+LOCAL_FILES_ONLY = (os.environ.get('WEKNORA_EMBEDDING_LOCAL_FILES_ONLY') or 'true').strip().lower() not in ('0', 'false', 'no')
+model = TextEmbedding(MODEL, threads=1, local_files_only=LOCAL_FILES_ONLY,
     cache_dir=os.environ.get('WEKNORA_EMBEDDING_MODEL_DIR',
         '/opt/linggan-knowledge-embedding/model'))
 
@@ -152,6 +162,6 @@ class Server(ThreadingHTTPServer):
 
 if __name__ == '__main__':
     (ROOT / 'evidence').mkdir(exist_ok=True)
-    print('Isolated real embedding ready', HOST, 61462,
+    print('Isolated real embedding ready', HOST, PORT,
           f'maxInflight={MAX_INFLIGHT} queue={QUEUE_SIZE}', flush=True)
-    Server((HOST, 61462), Handler).serve_forever()
+    Server((HOST, PORT), Handler).serve_forever()

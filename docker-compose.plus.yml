@@ -1,0 +1,144 @@
+# WeKnora-Plus overlay for the root docker-compose.yml.
+#
+# Usage (recommended, also generates/validates .env):
+#   ./scripts/start_plus.sh up
+#
+# Or manually:
+#   docker compose --profile neo4j \
+#     -f docker-compose.yml -f docker-compose.plus.yml up -d --build
+#
+# This overlay adds the graph workbench services on top of the upstream
+# WeKnora compose stack:
+#   - neo4j          graph database (activated by the "neo4j" profile)
+#   - embedding      local CPU OpenAI-compatible embedding endpoint
+#   - graph-builder  graph construction / quality / ontology service
+#   - intent-engine  graph intent sidecar used by KnowledgeQA
+#
+# Required values in .env:
+#   GRAPH_BUILDER_SERVICE_TOKEN, WEKNORA_EMBEDDING_TOKEN, NEO4J_PASSWORD
+# Optional graph-builder model settings:
+#   LLM_ENDPOINT, LLM_KEY, LLM_MODEL, QWEN_EMBEDDING_ENDPOINT,
+#   QWEN_EMBEDDING_API_KEY, QWEN_EMBEDDING_MODEL
+
+services:
+  app:
+    environment:
+      GRAPH_BUILDER_ADDR: http://graph-builder:18090
+      GRAPH_BUILDER_SERVICE_TOKEN: ${GRAPH_BUILDER_SERVICE_TOKEN:?set GRAPH_BUILDER_SERVICE_TOKEN in .env}
+      GRAPH_BUILDER_AUTO_APPROVE: ${GRAPH_BUILDER_AUTO_APPROVE:-false}
+      GRAPH_INTENT_ENGINE_ADDR: http://intent-engine:18091
+      NEO4J_ENABLE: "true"
+      NEO4J_URI: ${NEO4J_URI:-bolt://neo4j:7687}
+      NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+    depends_on:
+      graph-builder:
+        condition: service_healthy
+      intent-engine:
+        condition: service_started
+      neo4j:
+        condition: service_healthy
+
+  graph-builder:
+    build:
+      context: ./graph-builder
+      dockerfile: Dockerfile
+    image: weknora-graph-builder:${WEKNORA_VERSION:-latest}
+    container_name: WeKnora-graph-builder
+    restart: unless-stopped
+    entrypoint: ["java", "-Xmx${GRAPH_BUILDER_JAVA_XMX:-1g}", "-jar", "app.jar"]
+    environment:
+      PORT: "18090"
+      DATA_DIR: /data
+      GRAPH_BUILDER_SERVICE_TOKEN: ${GRAPH_BUILDER_SERVICE_TOKEN:?set GRAPH_BUILDER_SERVICE_TOKEN in .env}
+      LLM_ENDPOINT: ${LLM_ENDPOINT:-}
+      LLM_KEY: ${LLM_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT_MILLIS: ${LLM_TIMEOUT_MILLIS:-120000}
+      QWEN_EMBEDDING_ENDPOINT: ${QWEN_EMBEDDING_ENDPOINT:-http://embedding:61462/v1/embeddings}
+      QWEN_EMBEDDING_API_KEY: ${QWEN_EMBEDDING_API_KEY:-${WEKNORA_EMBEDDING_TOKEN:?set WEKNORA_EMBEDDING_TOKEN in .env}}
+      QWEN_EMBEDDING_MODEL: ${QWEN_EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      QWEN_EMBEDDING_API_STYLE: ${QWEN_EMBEDDING_API_STYLE:-openai}
+      QWEN_KEY: ${QWEN_KEY:-}
+      NEO4J_DEPLOY_URL: ${NEO4J_DEPLOY_URL:-bolt://neo4j:7687}
+      NEO4J_DEPLOY_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+      EMBEDDING_CACHE: ${EMBEDDING_CACHE:-true}
+      EMBEDDING_CACHE_MAX_ENTRIES: ${EMBEDDING_CACHE_MAX_ENTRIES:-3000}
+      INTENT_EMBEDDING_ROUTE: ${INTENT_EMBEDDING_ROUTE:-qwen}
+    volumes:
+      - graph-builder-data:/data
+    expose:
+      - "18090"
+    healthcheck:
+      # eclipse-temurin:17-jre has no curl; probe the port with bash /dev/tcp.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18090' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      embedding:
+        condition: service_healthy
+    networks:
+      - WeKnora-network
+
+  intent-engine:
+    build:
+      context: ./intent-engine
+      dockerfile: Dockerfile
+    image: weknora-intent-engine:${WEKNORA_VERSION:-latest}
+    container_name: WeKnora-intent-engine
+    restart: unless-stopped
+    environment:
+      PORT: "18091"
+      QWEN_KEY: ${QWEN_KEY:-}
+      DEEPSEEK_KEY: ${DEEPSEEK_KEY:-}
+      LOCAL_EMBED_TOKEN: ${LOCAL_EMBED_TOKEN:-${WEKNORA_EMBEDDING_TOKEN:-}}
+    ports:
+      - "127.0.0.1:${INTENT_ENGINE_PORT:-18091}:18091"
+    expose:
+      - "18091"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:18091/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - WeKnora-network
+
+  embedding:
+    build:
+      context: ./deploy/embedding
+      dockerfile: Dockerfile
+      args:
+        EMBEDDING_MODEL: ${QWEN_EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+    image: weknora-embedding:${WEKNORA_VERSION:-latest}
+    container_name: WeKnora-embedding
+    restart: unless-stopped
+    environment:
+      WEKNORA_EMBEDDING_BIND_HOST: 0.0.0.0
+      WEKNORA_EMBEDDING_PORT: "61462"
+      WEKNORA_EMBEDDING_ROOT: /app/data
+      WEKNORA_EMBEDDING_MODEL_DIR: /models
+      WEKNORA_EMBEDDING_MODEL: ${QWEN_EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      WEKNORA_EMBEDDING_TOKEN: ${WEKNORA_EMBEDDING_TOKEN:?set WEKNORA_EMBEDDING_TOKEN in .env}
+      WEKNORA_EMBEDDING_MAX_INFLIGHT: ${WEKNORA_EMBEDDING_MAX_INFLIGHT:-}
+      WEKNORA_EMBEDDING_QUEUE_SIZE: ${WEKNORA_EMBEDDING_QUEUE_SIZE:-128}
+    volumes:
+      - embedding-data:/app/data
+    expose:
+      - "61462"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:61462/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - WeKnora-network
+
+volumes:
+  graph-builder-data:
+  embedding-data:

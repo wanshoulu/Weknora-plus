@@ -2,9 +2,19 @@
 
 ## 这是什么
 
-`embedding.py` 是运行在**运行机**（192.144.137.185）上的独立 CPU embedding HTTP 服务，监听
-`61462`，供 WeKnora app / 质检评分 / 进化测评等调用。它**不随主应用 Docker 镜像构建**，而是以
-systemd 单元 `linggan-knowledge-embedding.service` 直接在宿主机 venv 里运行。
+`embedding.py` 是隔离的 CPU embedding HTTP 服务，默认监听 `61462`，供 WeKnora app / 质检评分 /
+进化测评等调用。历史上它以 systemd 单元 `linggan-knowledge-embedding.service` 直接在运行机
+venv 里运行；现在也可以通过 `docker-compose.plus.yml` 的 `embedding` 服务（`Dockerfile`）
+以容器方式启动，环境变量可覆盖监听地址、端口、模型目录和 token：
+
+- `WEKNORA_EMBEDDING_BIND_HOST`（容器内默认 `0.0.0.0`）
+- `WEKNORA_EMBEDDING_PORT`（默认 `61462`）
+- `WEKNORA_EMBEDDING_ROOT`（默认脚本所在目录）
+- `WEKNORA_EMBEDDING_MODEL_DIR`、`WEKNORA_EMBEDDING_MODEL`
+- `WEKNORA_EMBEDDING_TOKEN`（未设置时沿用 `private/embedding-token` 文件）
+- `WEKNORA_EMBEDDING_LOCAL_FILES_ONLY`（默认 `true`）
+
+通用一键部署见 `../PLUS_DEPLOY.md`；下面保留运行机 systemd 部署的历史记录。
 
 ## 为何放在 deploy/ 而非主线
 

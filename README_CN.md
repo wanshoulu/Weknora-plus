@@ -62,7 +62,7 @@
 
 下方[快速开始](#快速开始)会从本仓库克隆代码并本地构建 Plus 增强镜像（`frontend`、`app`、`docreader`）。仅执行 `docker compose pull` 会拉取上游 WeKnora 镜像。
 
-图谱工作台依赖 graph-builder 预览栈，部署说明见 [deploy/README.md](./deploy/README.md) 与 [graph-builder/README.md](./graph-builder/README.md)。完整更新清单见 [FEATURE_UPDATES.md](./FEATURE_UPDATES.md)，已知边界与后续方向也记录在该文档末尾。
+图谱工作台依赖 graph-builder 预览栈。Plus 完整栈（含 graph-builder、intent-engine、Neo4j 与本地 embedding）已提供一键部署脚本与 Compose overlay，见 [deploy/PLUS_DEPLOY.md](./deploy/PLUS_DEPLOY.md)；内部预览机部署历史见 [deploy/README.md](./deploy/README.md)，graph-builder 配置见 [graph-builder/README.md](./graph-builder/README.md)。完整更新清单见 [FEATURE_UPDATES.md](./FEATURE_UPDATES.md)，已知边界与后续方向也记录在该文档末尾。
 
 ## 项目介绍
 

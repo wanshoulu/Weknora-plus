@@ -74,6 +74,8 @@
 - 新增 graph-builder 内部鉴权 `ServiceTokenFilter`，支持 `GRAPH_BUILDER_SERVICE_TOKEN`。
 - 完善 `.gitignore`，新增 `*.env` 防密钥泄漏，修正 `web/` 忽略规则避免误忽略 graph-builder。
 - 增加图谱工作台部署文档、前端构建堆内存说明与多阶段/预构建镜像说明。
+- 新增 `docker-compose.plus.yml` 与 `scripts/start_plus.sh`，一键编排 `graph-builder`、`intent-engine`、Neo4j 和本地 embedding 服务；`init` 只补全空密钥，`up` 构建并启动，`verify` 检查健康接口。
+- 新增通用部署指南 `deploy/PLUS_DEPLOY.md` / `deploy/PLUS_DEPLOY_EN.md`，并在 `deploy/README.md` 标明其内部预览机历史属性；embedding 服务支持容器化环境变量覆盖。
 
 ## 8. 测试与质量
 

@@ -1,5 +1,8 @@
 # deploy/ — WeKnora Graph 预览栈的部署真相
 
+> **面向外部用户的一键部署请见 [PLUS_DEPLOY.md](./PLUS_DEPLOY.md)（英文版 [PLUS_DEPLOY_EN.md](./PLUS_DEPLOY_EN.md)）与根目录 `docker-compose.plus.yml`、`scripts/start_plus.sh`。**
+> 本文件记录内部预览机（`192.144.137.185`）上的历史部署真相，包含内网 IP、固定路径和手工 `docker run` 操作，仅供内部排查参考，不是通用安装指南。
+
 本目录记录运行机（`192.144.137.185`）上 8 容器预览栈的部署工件。它们历史上**从未纳入 git**，
 只散落在运行机本地。2026-12-15 运行机磁盘写满至 0 字节导致 sshd 无法 fork 会话（整机经 SSH
 不可达），暴露了这个单点：编排/部署文件一旦随机器丢失，整个栈无法重建。本目录是补救。
