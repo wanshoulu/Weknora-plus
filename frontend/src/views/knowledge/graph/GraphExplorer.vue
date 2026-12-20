@@ -2375,6 +2375,126 @@ const nativeAnalysisErrorText = (error: unknown) => {
   return message || t('knowledgeEditor.graphExplorer.analysisFailed');
 };
 
+type AnalysisResult = { label: string; items: AnalysisItem[] };
+
+/**
+ * 服务端分析路径：native 实体图与 schema 模板图统一走有界后端快照。
+ * 返回 null 表示该分析类型没有服务端实现（连通分量/环/K-Core），调用方走本地算法。
+ */
+const runServerAnalysis = async (
+  doc: GraphDocument,
+  truncatedSuffix: (truncated?: boolean) => string,
+): Promise<AnalysisResult | null> => {
+  const kbId = props.knowledgeBaseId;
+  // 服务端对 schema 节点返回的是按 (id, name) 派生的公共 ID，与画布原始
+  // graph-builder ID 不同；优先按 ID 命中，否则按唯一名称/文档身份回映射。
+  const resolveCanvasNode = (id?: string, name?: string, knowledgeId?: string) => {
+    if (id) {
+      const byId = doc.nodes.find(n => n.id === id);
+      if (byId) return byId;
+    }
+    if (!name) return undefined;
+    const matches = doc.nodes.filter(n =>
+      n.name === name
+      && (!knowledgeId || String(n.props?.knowledge_id || '') === knowledgeId),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  if (analysisType.value === 'centrality') {
+    const r = await getKbGraphAnalytics(kbId, 15);
+    if (r.node_count === 0 && doc.nodes.length > 0) return null;
+    const items = r.top_pagerank.map(item => {
+      const canvasNode = resolveCanvasNode(item.id, item.name, item.knowledge_id);
+      return {
+        id: item.id || `rank-${item.name}`,
+        label: item.name,
+        value: item.score.toFixed(3),
+        focusId: canvasNode?.id,
+        extra: `度=${item.degree} PageRank=${item.score.toFixed(3)}`,
+      };
+    });
+    return {
+      label: t('knowledgeEditor.graphExplorer.analysisResultCentralityNative') + truncatedSuffix(r.truncated),
+      items,
+    };
+  }
+  if (analysisType.value === 'communities') {
+    const r = await getKbGraphAnalytics(kbId, 50);
+    if (r.node_count === 0 && doc.nodes.length > 0) return null;
+    const items = r.communities.map(c => {
+      const first = (c.node_ids || [])
+        .map(id => resolveCanvasNode(id))
+        .find(Boolean)
+        || c.nodes.map(name => resolveCanvasNode(undefined, name)).find(Boolean);
+      return {
+        id: `community-${c.id}`,
+        label: t('knowledgeEditor.graphExplorer.analysisCommunity', { n: c.id }),
+        value: c.size,
+        extra: c.nodes.join('、').slice(0, 60),
+        focusId: first?.id,
+      };
+    });
+    return {
+      label: t('knowledgeEditor.graphExplorer.analysisResultCommunities', { n: r.community_count }) + truncatedSuffix(r.truncated),
+      items,
+    };
+  }
+  if (analysisType.value === 'path') {
+    const source = doc.nodes.find(n => n.id === analysisPathSource.value);
+    const target = doc.nodes.find(n => n.id === analysisPathTarget.value);
+    if (!source || !target) {
+      return { label: t('knowledgeEditor.graphExplorer.analysisPathSelect'), items: [] };
+    }
+    const res = await getKbGraphPath(kbId, {
+      source: source.name,
+      target: target.name,
+      source_knowledge_id: String(source.props?.knowledge_id || '') || undefined,
+      target_knowledge_id: String(target.props?.knowledge_id || '') || undefined,
+    });
+    if (!res.found) {
+      const key = res.reason === 'depth_exceeded'
+        ? 'analysisPathDepthExceeded'
+        : res.reason === 'disconnected'
+          ? 'analysisPathDisconnected'
+          : res.reason === 'snapshot_truncated'
+            ? 'analysisPathTruncated'
+            : 'analysisPathMissing';
+      return { label: t(`knowledgeEditor.graphExplorer.${key}`), items: [] };
+    }
+    const items = res.nodes.map((n, i) => ({
+      id: `path-${i}-${n.id}`,
+      label: n.name,
+      value: i,
+      extra: i < res.relations.length ? `${n.name} → ${res.nodes[i + 1]?.name || ''}` : '',
+      focusId: resolveCanvasNode(n.id, n.name, n.knowledge_id)?.id,
+    }));
+    return {
+      label: t('knowledgeEditor.graphExplorer.analysisResultPath', { n: Math.max(0, res.nodes.length - 1) }) + truncatedSuffix(res.truncated),
+      items,
+    };
+  }
+  if (analysisType.value === 'degree') {
+    const r = await getKbGraphAnalytics(kbId, 15);
+    if (r.node_count === 0 && doc.nodes.length > 0) return null;
+    const avg = r.average_degree ?? (r.node_count ? (r.relation_count * 2 / r.node_count) : 0);
+    const items = r.top_degree.map(item => {
+      const canvasNode = resolveCanvasNode(item.id, item.name, item.knowledge_id);
+      return {
+        id: item.id || `degree-${item.name}`,
+        label: item.name,
+        value: item.degree,
+        focusId: canvasNode?.id,
+        extra: `PageRank=${item.score.toFixed(3)}`,
+      };
+    });
+    return {
+      label: t('knowledgeEditor.graphExplorer.analysisResultDegree', { n: avg.toFixed(2) }) + truncatedSuffix(r.truncated),
+      items,
+    };
+  }
+  return null;
+};
+
 const runAnalysis = async () => {
   const doc = graphDoc.value;
   if (!doc || !doc.nodes.length) {
@@ -2385,25 +2505,33 @@ const runAnalysis = async () => {
   analysisLoading.value = true;
   try {
   const label = (id: string) => doc.nodes.find(n => n.id === id)?.name || id;
-  let result: { label: string; items: AnalysisItem[] };
+  let result: AnalysisResult;
   const truncatedSuffix = (truncated?: boolean) =>
     truncated ? t('knowledgeEditor.graphExplorer.analysisTruncatedSuffix') : '';
 
+  if (analysisType.value === 'path' && (!analysisPathSource.value || !analysisPathTarget.value)) {
+    analysisResult.value = {
+      label: t('knowledgeEditor.graphExplorer.analysisPathSelect'),
+      items: [],
+    };
+    return;
+  }
+
+  // native 与 schema 图谱都优先使用服务端有界快照；接口不可用时降级到
+  // 画布本地算法，保证离线/演示模式和旧版本后端仍可分析。
+  if (!demoMode.value) {
+    try {
+      const serverResult = await runServerAnalysis(doc, truncatedSuffix);
+      if (serverResult) {
+        analysisResult.value = serverResult;
+        return;
+      }
+    } catch (error) {
+      console.warn('[GraphExplorer] server graph analysis failed, falling back to local:', error);
+    }
+  }
+
   if (analysisType.value === 'centrality') {
-    if (isNative.value) {
-      const r = await getKbGraphAnalytics(props.knowledgeBaseId, 15);
-      const items = r.top_pagerank.map(item => ({
-        id: item.id || `rank-${item.name}`,
-        label: item.name,
-        value: item.score.toFixed(3),
-        focusId: item.id,
-        extra: `度=${item.degree} PageRank=${item.score.toFixed(3)}`,
-      }));
-      result = {
-        label: t('knowledgeEditor.graphExplorer.analysisResultCentralityNative') + truncatedSuffix(r.truncated),
-        items,
-      };
-    } else {
     const r = computeCentrality(doc.nodes, doc.edges);
     const items = Array.from(r.betweennessCentrality.entries())
       .sort((a, b) => b[1] - a[1]).slice(0, 15)
@@ -2416,28 +2544,7 @@ const runAnalysis = async () => {
         };
       });
     result = { label: t('knowledgeEditor.graphExplorer.analysisResultCentrality'), items };
-    }
   } else if (analysisType.value === 'communities') {
-    if (isNative.value) {
-      const r = await getKbGraphAnalytics(props.knowledgeBaseId, 50);
-      const items = r.communities.map(c => {
-        const first = (c.node_ids || [])
-          .map(id => doc.nodes.find(n => n.id === id))
-          .find(Boolean)
-          || doc.nodes.find(n => c.nodes.includes(n.name));
-        return {
-          id: `community-${c.id}`,
-          label: t('knowledgeEditor.graphExplorer.analysisCommunity', { n: c.id }),
-          value: c.size,
-          extra: c.nodes.join('、').slice(0, 60),
-          focusId: first?.id,
-        };
-      });
-      result = {
-        label: t('knowledgeEditor.graphExplorer.analysisResultCommunities', { n: r.community_count }) + truncatedSuffix(r.truncated),
-        items,
-      };
-    } else {
     const r = detectCommunities(doc.nodes, doc.edges);
     const items = r.communities.map(c => ({
       id: `community-${c.communityId}`,
@@ -2450,7 +2557,6 @@ const runAnalysis = async () => {
       label: t('knowledgeEditor.graphExplorer.analysisResultCommunities', { n: r.count }) + ` · Q=${r.modularity.toFixed(3)}`,
       items,
     };
-    }
   } else if (analysisType.value === 'connected') {
     const r = findConnectedComponents(doc.nodes, doc.edges);
     const items = r.components.map((c, i) => ({
@@ -2486,50 +2592,6 @@ const runAnalysis = async () => {
       }));
     result = { label: t('knowledgeEditor.graphExplorer.analysisResultKcore', { n: r.maxCoreness }), items };
   } else if (analysisType.value === 'path') {
-    if (!analysisPathSource.value || !analysisPathTarget.value) {
-      analysisResult.value = {
-        label: t('knowledgeEditor.graphExplorer.analysisPathSelect'),
-        items: [],
-      };
-      return;
-    }
-    if (isNative.value) {
-      const source = doc.nodes.find(n => n.id === analysisPathSource.value);
-      const target = doc.nodes.find(n => n.id === analysisPathTarget.value);
-      if (!source || !target) {
-        analysisResult.value = { label: t('knowledgeEditor.graphExplorer.analysisPathSelect'), items: [] };
-        return;
-      }
-      const res = await getKbGraphPath(props.knowledgeBaseId, {
-        source: source.name,
-        target: target.name,
-        source_knowledge_id: String(source.props?.knowledge_id || '') || undefined,
-        target_knowledge_id: String(target.props?.knowledge_id || '') || undefined,
-      });
-      if (!res.found) {
-        const key = res.reason === 'depth_exceeded'
-          ? 'analysisPathDepthExceeded'
-          : res.reason === 'disconnected'
-            ? 'analysisPathDisconnected'
-            : res.reason === 'snapshot_truncated'
-              ? 'analysisPathTruncated'
-              : 'analysisPathMissing';
-        analysisResult.value = { label: t(`knowledgeEditor.graphExplorer.${key}`), items: [] };
-        return;
-      }
-      const items = res.nodes.map((n, i) => ({
-        id: `path-${i}-${n.id}`,
-        label: n.name,
-        value: i,
-        extra: i < res.relations.length ? `${n.name} → ${res.nodes[i + 1]?.name || ''}` : '',
-        focusId: n.id,
-      }));
-      analysisResult.value = {
-        label: t('knowledgeEditor.graphExplorer.analysisResultPath', { n: Math.max(0, res.nodes.length - 1) }) + truncatedSuffix(res.truncated),
-        items,
-      };
-      return;
-    }
     const r = findShortestPath(doc.nodes, doc.edges, analysisPathSource.value, analysisPathTarget.value);
     if (!r.found) {
       analysisResult.value = {
@@ -2550,21 +2612,6 @@ const runAnalysis = async () => {
       items,
     };
   } else {
-    if (isNative.value) {
-      const r = await getKbGraphAnalytics(props.knowledgeBaseId, 15);
-      const avg = r.average_degree ?? (r.node_count ? (r.relation_count * 2 / r.node_count) : 0);
-      const items = r.top_degree.map(item => ({
-        id: item.id || `degree-${item.name}`,
-        label: item.name,
-        value: item.degree,
-        focusId: item.id,
-        extra: `PageRank=${item.score.toFixed(3)}`,
-      }));
-      result = {
-        label: t('knowledgeEditor.graphExplorer.analysisResultDegree', { n: avg.toFixed(2) }) + truncatedSuffix(r.truncated),
-        items,
-      };
-    } else {
     const r = computeDegreeDistribution(doc.nodes, doc.edges);
     const items = r.nodes
       .sort((a, b) => b.totalDegree - a.totalDegree).slice(0, 15)
@@ -2573,7 +2620,6 @@ const runAnalysis = async () => {
         extra: `入度=${n.inDegree} 出度=${n.outDegree}`,
       }));
     result = { label: t('knowledgeEditor.graphExplorer.analysisResultDegree', { n: r.averageDegree.toFixed(2) }), items };
-    }
   }
   analysisResult.value = result;
   } catch (error) {
