@@ -16,6 +16,10 @@ venv 里运行；现在也可以通过 `docker-compose.plus.yml` 的 `embedding`
 
 通用一键部署见 `../PLUS_DEPLOY.md`；下面保留运行机 systemd 部署的历史记录。
 
+> 默认模型 `BAAI/bge-small-zh-v1.5` 输出 **512 维**。`docker-compose.plus.yml` 会同时设置
+> `QWEN_EMBEDDING_DIM=512` 和 `INTENT_EMBEDDING_ROUTE=qwen3.7-text-embedding`，供 graph-builder
+> 正确创建向量索引；若改用外部 1024 维模型，请同步调整这两个变量。
+
 ## 为何放在 deploy/ 而非主线
 
 历史上这个文件从未纳入 git，只存在于运行机 `/home/ubuntu/weknora-finance-poc/embedding.py`。

@@ -288,6 +288,7 @@ public class GraphBuilderProperties {
          * （{@code DEEPSEEK_KEY} / {@code QWEN_KEY} / {@code KIMI_KEY} / {@code GLM_KEY} /
          * {@code VOLCANO_KEY} / {@code SILICONFLOW_KEY} / {@code QWEN_EMBEDDING_API_KEY} /
          * {@code QWEN_EMBEDDING_ENDPOINT} / {@code QWEN_EMBEDDING_MODEL} /
+         * {@code QWEN_EMBEDDING_DIM} /
          * {@code QWEN_EMBEDDING_API_STYLE} / {@code SILICONFLOW_EMBEDDING_MODEL} /
          * {@code INTENT_EMBEDDING_ROUTE}）。
          *

@@ -18,7 +18,7 @@
 #   GRAPH_BUILDER_SERVICE_TOKEN, WEKNORA_EMBEDDING_TOKEN, NEO4J_PASSWORD
 # Optional graph-builder model settings:
 #   LLM_ENDPOINT, LLM_KEY, LLM_MODEL, QWEN_EMBEDDING_ENDPOINT,
-#   QWEN_EMBEDDING_API_KEY, QWEN_EMBEDDING_MODEL
+#   QWEN_EMBEDDING_API_KEY, QWEN_EMBEDDING_MODEL, QWEN_EMBEDDING_DIM
 
 services:
   app:
@@ -58,13 +58,20 @@ services:
       QWEN_EMBEDDING_ENDPOINT: ${QWEN_EMBEDDING_ENDPOINT:-http://embedding:61462/v1/embeddings}
       QWEN_EMBEDDING_API_KEY: ${QWEN_EMBEDDING_API_KEY:-${WEKNORA_EMBEDDING_TOKEN:?set WEKNORA_EMBEDDING_TOKEN in .env}}
       QWEN_EMBEDDING_MODEL: ${QWEN_EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      # Actual vector dimension of QWEN_EMBEDDING_MODEL. The bundled local
+      # bge-small-zh-v1.5 model returns 512 dimensions; graph-builder uses this
+      # value for its embedding status and Neo4j vector index. Override to 1024
+      # when switching to a 1024-dimensional external embedding route.
+      QWEN_EMBEDDING_DIM: ${QWEN_EMBEDDING_DIM:-512}
       QWEN_EMBEDDING_API_STYLE: ${QWEN_EMBEDDING_API_STYLE:-openai}
       QWEN_KEY: ${QWEN_KEY:-}
       NEO4J_DEPLOY_URL: ${NEO4J_DEPLOY_URL:-bolt://neo4j:7687}
       NEO4J_DEPLOY_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
       EMBEDDING_CACHE: ${EMBEDDING_CACHE:-true}
       EMBEDDING_CACHE_MAX_ENTRIES: ${EMBEDDING_CACHE_MAX_ENTRIES:-3000}
-      INTENT_EMBEDDING_ROUTE: ${INTENT_EMBEDDING_ROUTE:-qwen}
+      # Must be a route key known to EmbeddingRoutes (qwen3.7-text-embedding
+      # is the configurable endpoint route; "qwen" is not a valid key).
+      INTENT_EMBEDDING_ROUTE: ${INTENT_EMBEDDING_ROUTE:-qwen3.7-text-embedding}
     volumes:
       - graph-builder-data:/data
     expose:

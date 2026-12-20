@@ -37,10 +37,11 @@ bash scripts/start_plus.sh verify
 启动后访问 `http://<服务器地址>/`（默认 80 端口）。如果修改了 `FRONTEND_PORT`，访问
 `http://<服务器地址>:<FRONTEND_PORT>/`。
 
-`start_plus.sh init` 只会填充空值，不会覆盖已有配置。它会自动生成：
+`start_plus.sh init` 只会填充空值，不会覆盖已有配置。首次生成 `.env` 时，它会自动生成：
 
 - `GRAPH_BUILDER_SERVICE_TOKEN`、`WEKNORA_EMBEDDING_TOKEN`
 - `NEO4J_PASSWORD`、`JWT_SECRET`、`SYSTEM_AES_KEY`
+- `DB_PASSWORD`、`REDIS_PASSWORD`（替换示例弱密码；已有 `.env` 不会被自动改密）
 - `QWEN_EMBEDDING_API_KEY`、`LOCAL_EMBED_TOKEN`（默认复用 `WEKNORA_EMBEDDING_TOKEN`）
 
 ## 3. 启动了什么
@@ -69,9 +70,13 @@ Embedding 模型时使用：
 - Endpoint：`http://embedding:61462/v1/embeddings`
 - Model：`BAAI/bge-small-zh-v1.5`
 - API Key：`.env` 里的 `WEKNORA_EMBEDDING_TOKEN`
+- 向量维度：`QWEN_EMBEDDING_DIM=512`（graph-builder 用它创建 Neo4j 向量索引）
 
 如果要接外部 Embedding，覆盖 `.env` 中的 `QWEN_EMBEDDING_ENDPOINT`、
-`QWEN_EMBEDDING_API_KEY`、`QWEN_EMBEDDING_MODEL`，并同步修改平台界面里的 Embedding 模型配置。
+`QWEN_EMBEDDING_API_KEY`、`QWEN_EMBEDDING_MODEL`、`QWEN_EMBEDDING_DIM`（例如 1024 维模型改为
+`1024`），并同步修改平台界面里的 Embedding 模型配置。`INTENT_EMBEDDING_ROUTE` 必须使用
+graph-builder 认识的键（默认 `qwen3.7-text-embedding`；旧的 `qwen` 是无效键，会自动回落到
+SiliconFlow）；外部 DashScope 可用 `text-embedding-v4` / `qwen3.7-text-embedding-flash`。
 
 ### 4.2 图谱抽取 LLM
 
@@ -94,7 +99,7 @@ bash scripts/start_plus.sh up --no-build # 用已有镜像启动
 bash scripts/start_plus.sh status        # 查看容器状态
 bash scripts/start_plus.sh logs          # 跟踪全部日志
 bash scripts/start_plus.sh logs app      # 跟踪单个服务日志
-bash scripts/start_plus.sh verify        # 检查前端/app 健康接口
+bash scripts/start_plus.sh verify        # 检查前端、app 及内部 Plus 服务健康
 bash scripts/start_plus.sh down          # 停止并移除容器（保留数据卷）
 bash scripts/start_plus.sh down --volumes # 同时删除数据卷（危险）
 ```
@@ -138,13 +143,16 @@ docker compose exec -T postgres sh -c 'pg_dump -U "$DB_USER" "$DB_NAME"' > backu
 
 **端口被占用**
 - 修改 `.env` 中的 `FRONTEND_PORT`、`APP_PORT`、`INTENT_ENGINE_PORT`。
-- 根 compose 的 Neo4j 默认映射 7474/7687；如与宿主服务冲突，请在 `docker-compose.plus.yml`
-  中调整或使用防火墙限制访问。
+- 根 compose 的 Neo4j 默认只映射到 `127.0.0.1:7474/7687`；如端口冲突可修改
+  `NEO4J_HTTP_PORT` / `NEO4J_BOLT_PORT`。确需远程直连时再设置
+  `NEO4J_HTTP_BIND=0.0.0.0` / `NEO4J_BOLT_BIND=0.0.0.0` 并配置防火墙。
 
 **graph-builder 启动后接口返回 503 / 图谱抽取失败**
 - 查看 `bash scripts/start_plus.sh logs graph-builder`。
 - 检查 `.env` 的 `LLM_ENDPOINT`、`LLM_KEY`、`LLM_MODEL`、`NEO4J_DEPLOY_PASSWORD` 是否正确。
 - 确认 Neo4j 健康：`docker compose ps neo4j`。
+- 若向量化失败，确认 `INTENT_EMBEDDING_ROUTE=qwen3.7-text-embedding` 且
+  `QWEN_EMBEDDING_DIM` 与模型实际维度一致（内置 `bge-small-zh-v1.5` 为 512）。
 
 **修改了 NEO4J_PASSWORD 后无法连接**
 - Neo4j 只在首次初始化数据卷时读取密码。修改 `.env` 后需要删除 Neo4j 数据卷并重新启动，
@@ -157,7 +165,9 @@ docker compose exec -T postgres sh -c 'pg_dump -U "$DB_USER" "$DB_NAME"' > backu
 
 ## 9. 安全提示
 
-- 生产环境请修改 `.env.example` 自带的 `DB_PASSWORD`、`REDIS_PASSWORD` 默认值。
+- 新的 `start_plus.sh init` 会为全新 `.env` 生成随机 `DB_PASSWORD`、`REDIS_PASSWORD`；已有
+  `.env` 若仍使用示例弱密码会收到警告，请在首次启动前手动修改（已初始化的 PostgreSQL 数据卷
+  需要同步改库密码）。
 - 不要把 Neo4j、PostgreSQL、Redis 等端口直接暴露到公网；建议只暴露前端端口，其余走内网或防火墙。
 - `.env` 中的 `LLM_KEY`、`QWEN_KEY`、`DEEPSEEK_KEY`、`SYSTEM_AES_KEY` 等均为敏感信息，请妥善保管。
 - `deploy/README.md` 记录的是内部预览机的历史部署真相（含内网 IP 和手工操作），仅供排查参考；

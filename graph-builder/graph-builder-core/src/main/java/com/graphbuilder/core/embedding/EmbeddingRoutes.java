@@ -72,8 +72,10 @@ public final class EmbeddingRoutes {
         String qwenModel = orDefault(environment.get("QWEN_EMBEDDING_MODEL"), DEFAULT_QWEN_MODEL);
         String apiStyle = orDefault(environment.get("QWEN_EMBEDDING_API_STYLE"), DEFAULT_QWEN_API_STYLE);
         String qwenEmbeddingKey = orDefault(environment.get("QWEN_EMBEDDING_API_KEY"), qwenKey);
+        double qwenDim = parseDimension(environment.get("QWEN_EMBEDDING_DIM"), 1024d);
+        Double qwenDimensions = QWEN3_EMBEDDING.matcher(qwenModel).find() ? qwenDim : null;
         table.put(QWEN_EMBEDDING, new EmbeddingRoute(QWEN_EMBEDDING, endpoint[0], endpoint[1], qwenModel,
-                qwenEmbeddingKey, "qwen", 1024d, apiStyle, 10d, null));
+                qwenEmbeddingKey, "qwen", qwenDim, apiStyle, 10d, qwenDimensions));
 
         table.put(QWEN_EMBEDDING_FLASH, new EmbeddingRoute(QWEN_EMBEDDING_FLASH, DASHSCOPE_HOST,
                 COMPATIBLE_EMBEDDINGS_PATH, "qwen3.7-text-embedding-flash", qwenKey, "qwen",
@@ -175,5 +177,25 @@ public final class EmbeddingRoutes {
 
     private static String orDefault(String value, String fallback) {
         return value == null || value.isEmpty() ? fallback : value;
+    }
+
+    /**
+     * 解析 {@code QWEN_EMBEDDING_DIM}：本地固定维度模型（如 bge-small-zh 为 512 维）
+     * 需要显式告诉 graph-builder 实际维度，否则 {@code embeddingStatus.dim} 会按 1024
+     * 建 Neo4j 向量索引，与实际返回向量不一致。非法/缺失值回落到 1024。
+     */
+    static double parseDimension(String raw, double fallback) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return fallback;
+        }
+        try {
+            double value = Double.parseDouble(raw.trim());
+            if (value > 0 && !Double.isNaN(value) && !Double.isInfinite(value)) {
+                return value;
+            }
+        } catch (NumberFormatException ignored) {
+            // fall through to default
+        }
+        return fallback;
     }
 }

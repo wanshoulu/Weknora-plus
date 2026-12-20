@@ -38,9 +38,10 @@ Open `http://<host>/` (port 80 by default), or
 `http://<host>:<FRONTEND_PORT>/` if you changed `FRONTEND_PORT`.
 
 `start_plus.sh init` only fills empty values and never overwrites existing
-settings. It generates `GRAPH_BUILDER_SERVICE_TOKEN`,
+settings. For a new `.env` it generates `GRAPH_BUILDER_SERVICE_TOKEN`,
 `WEKNORA_EMBEDDING_TOKEN`, `NEO4J_PASSWORD`, `JWT_SECRET`, `SYSTEM_AES_KEY`,
-`QWEN_EMBEDDING_API_KEY` and `LOCAL_EMBED_TOKEN`.
+`DB_PASSWORD`, `REDIS_PASSWORD`, `QWEN_EMBEDDING_API_KEY` and `LOCAL_EMBED_TOKEN`
+(an existing `.env` is not re-keyed; weak example passwords produce a warning).
 
 ## 3. Services
 
@@ -66,10 +67,16 @@ runs offline. Configure the platform Embedding model with:
 - Endpoint: `http://embedding:61462/v1/embeddings`
 - Model: `BAAI/bge-small-zh-v1.5`
 - API key: `WEKNORA_EMBEDDING_TOKEN` from `.env`
+- Dimension: `QWEN_EMBEDDING_DIM=512` (used by graph-builder for its Neo4j
+  vector index)
 
 To use an external embedding service, override `QWEN_EMBEDDING_ENDPOINT`,
-`QWEN_EMBEDDING_API_KEY` and `QWEN_EMBEDDING_MODEL`, and update the platform
-model settings accordingly.
+`QWEN_EMBEDDING_API_KEY`, `QWEN_EMBEDDING_MODEL` and `QWEN_EMBEDDING_DIM` (for
+example `1024` for a 1024-dimensional model), and update the platform model
+settings accordingly. `INTENT_EMBEDDING_ROUTE` must be a key known to
+graph-builder (default `qwen3.7-text-embedding`; the old `qwen` key is invalid
+and silently falls back to SiliconFlow). For external DashScope use
+`text-embedding-v4` or `qwen3.7-text-embedding-flash`.
 
 ### Graph extraction LLM
 
@@ -127,11 +134,17 @@ Never commit `.env`.
 - **Slow dependency downloads**: set `NPM_REGISTRY`, `APK_MIRROR_ARG`,
   `GOPROXY_ARG` or `PLAYWRIGHT_DOWNLOAD_HOST`; keep at least 10 GB free disk.
 - **Port conflicts**: change `FRONTEND_PORT`, `APP_PORT` or
-  `INTENT_ENGINE_PORT`. The root compose publishes Neo4j 7474/7687; adjust the
-  overlay or restrict them with a firewall if they conflict.
+  `INTENT_ENGINE_PORT`. The root compose binds Neo4j to
+  `127.0.0.1:7474/7687` by default; change `NEO4J_HTTP_PORT` /
+  `NEO4J_BOLT_PORT` if needed. Set `NEO4J_HTTP_BIND=0.0.0.0` /
+  `NEO4J_BOLT_BIND=0.0.0.0` only when remote access is required, behind a
+  firewall.
 - **graph-builder returns 503 / extraction fails**: inspect
   `bash scripts/start_plus.sh logs graph-builder`, and check `LLM_*`,
   `NEO4J_DEPLOY_PASSWORD` and Neo4j health.
+- **Embedding fails**: confirm `INTENT_EMBEDDING_ROUTE=qwen3.7-text-embedding`
+  and that `QWEN_EMBEDDING_DIM` matches the model (512 for bundled
+  `bge-small-zh-v1.5`).
 - **Neo4j password change does not take effect**: the password is read only
   when the data volume is first initialized. Remove the Neo4j volume (after
   backup) or change the password inside Neo4j.
@@ -140,8 +153,10 @@ Never commit `.env`.
 
 ## 9. Security Notes
 
-- Change the default `DB_PASSWORD` and `REDIS_PASSWORD` in `.env.example` for
-  production.
+- A fresh `start_plus.sh init` generates random `DB_PASSWORD` and
+  `REDIS_PASSWORD`. Existing `.env` files using the example values receive a
+  warning; change them before first start (an initialized PostgreSQL volume
+  also needs its database password updated).
 - Do not expose Neo4j, PostgreSQL or Redis to the public internet; expose only
   the frontend port or use a private network/firewall.
 - Keep `LLM_KEY`, `QWEN_KEY`, `DEEPSEEK_KEY` and `SYSTEM_AES_KEY` secret.

@@ -30,7 +30,7 @@ Commands:
   down [args...]    Stop the stack. Pass --volumes to also remove volumes.
   status            Show compose container status.
   logs [service]    Follow logs (all services or one service).
-  verify            Check the frontend and app health endpoints.
+  verify            Check frontend, app and internal Plus service health.
   help              Show this help.
 
 Environment:
@@ -82,15 +82,26 @@ set_default() {
 }
 
 ensure_secret() {
-  local key="$1" bytes="$2" current
+  local key="$1" bytes="$2" allow_weak="${3:-0}" current
   current="$(get_env "$key")"
   if [ -z "$current" ] || [ "$current" = "password" ]; then
+    set_env "$key" "$(gen_hex "$bytes")"
+    log "Generated $key in $ENV_FILE"
+  elif [ "$allow_weak" = "1" ] && is_weak_default "$current"; then
     set_env "$key" "$(gen_hex "$bytes")"
     log "Generated $key in $ENV_FILE"
   fi
 }
 
+is_weak_default() {
+  case "$1" in
+    "postgres123!@#"|"redis123!@#"|"password") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 init_env() {
+  local created=0
   if [ ! -f "$ENV_FILE" ]; then
     if [ -f "$ROOT_DIR/.env.example" ]; then
       cp "$ROOT_DIR/.env.example" "$ENV_FILE"
@@ -99,6 +110,7 @@ init_env() {
       : > "$ENV_FILE"
       log "Created empty $ENV_FILE"
     fi
+    created=1
   fi
 
   ensure_secret GRAPH_BUILDER_SERVICE_TOKEN 32
@@ -106,6 +118,13 @@ init_env() {
   ensure_secret NEO4J_PASSWORD 16
   ensure_secret JWT_SECRET 32
   ensure_secret SYSTEM_AES_KEY 16
+  # For a brand-new .env also replace the well-known example database
+  # passwords. Existing .env files are left untouched (rotating DB_PASSWORD
+  # on an initialized volume would lock the stack out); we only warn below.
+  if [ "$created" = "1" ]; then
+    ensure_secret DB_PASSWORD 16 1
+    ensure_secret REDIS_PASSWORD 16 1
+  fi
 
   # graph-builder defaults: local compose services unless explicitly overridden.
   set_default GRAPH_BUILDER_ADDR "http://graph-builder:18090"
@@ -117,13 +136,20 @@ init_env() {
   set_default NEO4J_DEPLOY_URL "bolt://neo4j:7687"
   set_default QWEN_EMBEDDING_ENDPOINT "http://embedding:61462/v1/embeddings"
   set_default QWEN_EMBEDDING_MODEL "BAAI/bge-small-zh-v1.5"
+  set_default QWEN_EMBEDDING_DIM "512"
   set_default QWEN_EMBEDDING_API_STYLE "openai"
   set_default QWEN_EMBEDDING_API_KEY "$(get_env WEKNORA_EMBEDDING_TOKEN)"
   set_default LOCAL_EMBED_TOKEN "$(get_env WEKNORA_EMBEDDING_TOKEN)"
   set_default EMBEDDING_CACHE "true"
   set_default EMBEDDING_CACHE_MAX_ENTRIES "3000"
   set_default LLM_TIMEOUT_MILLIS "120000"
-  set_default INTENT_EMBEDDING_ROUTE "qwen"
+  set_default INTENT_EMBEDDING_ROUTE "qwen3.7-text-embedding"
+  # "qwen" was an old stale route key (not present in EmbeddingRoutes) and
+  # silently fell back to SiliconFlow. Migrate it to the configurable route.
+  if [ "$(get_env INTENT_EMBEDDING_ROUTE)" = "qwen" ]; then
+    set_env INTENT_EMBEDDING_ROUTE "qwen3.7-text-embedding"
+    log "Migrated INTENT_EMBEDDING_ROUTE from invalid 'qwen' to 'qwen3.7-text-embedding'"
+  fi
 
   log "Environment ready: $ENV_FILE"
   if [ -z "$(get_env LLM_ENDPOINT)" ] || [ -z "$(get_env LLM_KEY)" ] || [ -z "$(get_env LLM_MODEL)" ]; then
@@ -131,6 +157,12 @@ init_env() {
   fi
   if [ -z "$(get_env QWEN_KEY)" ] && [ -z "$(get_env DEEPSEEK_KEY)" ]; then
     warn "QWEN_KEY and DEEPSEEK_KEY are not set; intent-engine model calls may be unavailable. Set at least one if you use intent recognition."
+  fi
+  if [ -z "$(get_env DB_PASSWORD)" ] || is_weak_default "$(get_env DB_PASSWORD)"; then
+    warn "DB_PASSWORD still uses a well-known example value. Change it before exposing the stack (an existing PostgreSQL volume keeps the old password until altered manually)."
+  fi
+  if [ -z "$(get_env REDIS_PASSWORD)" ] || is_weak_default "$(get_env REDIS_PASSWORD)"; then
+    warn "REDIS_PASSWORD still uses a well-known example value. Change it before exposing the stack."
   fi
   log "Internal secrets and service defaults are filled in; model keys and ports were not overwritten."
 }
@@ -194,8 +226,11 @@ cmd_up() {
 }
 
 cmd_verify() {
-  local frontend_url="${FRONTEND_URL:-http://127.0.0.1:${FRONTEND_PORT:-80}}"
-  local app_url="${APP_URL:-http://127.0.0.1:${APP_PORT:-8080}}"
+  need_docker
+  local frontend_port="${FRONTEND_PORT:-$(get_env FRONTEND_PORT)}"
+  local app_port="${APP_PORT:-$(get_env APP_PORT)}"
+  local frontend_url="${FRONTEND_URL:-http://127.0.0.1:${frontend_port:-80}}"
+  local app_url="${APP_URL:-http://127.0.0.1:${app_port:-8080}}"
   local failed=0
   if curl -fsS --max-time 10 "$frontend_url/" >/dev/null; then
     log "OK   frontend  $frontend_url/"
@@ -207,6 +242,24 @@ cmd_verify() {
     log "OK   app       $app_url/health"
   else
     warn "app did not answer at $app_url/health"
+    failed=1
+  fi
+  if "${COMPOSE[@]}" exec -T graph-builder bash -c 'exec 3<>/dev/tcp/127.0.0.1/18090' >/dev/null 2>&1; then
+    log "OK   graph-builder  internal port 18090"
+  else
+    warn "graph-builder did not answer on internal port 18090"
+    failed=1
+  fi
+  if "${COMPOSE[@]}" exec -T intent-engine node -e "require('http').get('http://127.0.0.1:18091/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" >/dev/null 2>&1; then
+    log "OK   intent-engine  internal /health"
+  else
+    warn "intent-engine did not answer on internal /health"
+    failed=1
+  fi
+  if "${COMPOSE[@]}" exec -T embedding python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:61462/health', timeout=5).status == 200 else 1)" >/dev/null 2>&1; then
+    log "OK   embedding  internal /health"
+  else
+    warn "embedding did not answer on internal /health"
     failed=1
   fi
   "${COMPOSE[@]}" ps

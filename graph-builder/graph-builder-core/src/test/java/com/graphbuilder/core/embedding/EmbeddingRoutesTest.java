@@ -245,6 +245,29 @@ class EmbeddingRoutesTest {
                 "QWEN_EMBEDDING_API_STYLE", "openai"));
     }
 
+    @Test
+    @DisplayName("本地固定维度模型可通过 QWEN_EMBEDDING_DIM 指定实际维度，且不下发 dimensions")
+    void localFixedDimensionRoute() {
+        Map<String, String> localEnv = env(
+                "INTENT_EMBEDDING_ROUTE", EmbeddingRoutes.QWEN_EMBEDDING,
+                "QWEN_EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5",
+                "QWEN_EMBEDDING_DIM", "512");
+        EmbeddingRoute route = EmbeddingRoutes.resolve(localEnv, null);
+        assertThat(route.model()).isEqualTo("BAAI/bge-small-zh-v1.5");
+        assertThat(route.dim()).isEqualTo(512d);
+        assertThat(route.dimensions()).isNull();
+
+        EmbeddingService service = detachedService(localEnv);
+        assertThat(service.embeddingStatus().get("dim").asDouble()).isEqualTo(512d);
+
+        EmbeddingRoute fallback = EmbeddingRoutes.resolve(env(
+                "INTENT_EMBEDDING_ROUTE", EmbeddingRoutes.QWEN_EMBEDDING,
+                "QWEN_EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5",
+                "QWEN_EMBEDDING_DIM", "not-a-number"), null);
+        assertThat(fallback.dim()).isEqualTo(1024d);
+        assertThat(fallback.dimensions()).isNull();
+    }
+
     /** {@code currentRouteModel(mod)} + {@code mod.embeddingStatus()} 的组合形状。 */
     private void routeStatusCase(String name, Map<String, String> env) {
         captureCase(SECTION, name, () -> {

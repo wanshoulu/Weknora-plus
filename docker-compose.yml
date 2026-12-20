@@ -710,8 +710,10 @@ services:
       - NEO4J_apoc_import_file_use__neo4j__config=true
       - NEO4JLABS_PLUGINS=["apoc"]
     ports:
-      - "7474:7474"
-      - "7687:7687"
+      # Keep Neo4j on loopback by default; containers use the internal network.
+      # Set NEO4J_HTTP_BIND/NEO4J_BOLT_BIND to 0.0.0.0 only if remote access is required.
+      - "${NEO4J_HTTP_BIND:-127.0.0.1}:${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_BIND:-127.0.0.1}:${NEO4J_BOLT_PORT:-7687}:7687"
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:7474/"]
       interval: 10s
