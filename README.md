@@ -25,6 +25,7 @@
 </p>
 
 <p align="center">
+  <a href="#weknora-plus">WeKnora-Plus</a> ·
   <a href="#overview">Overview</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#whats-new">What's New</a> ·
@@ -37,6 +38,31 @@
 <p align="center">
   <a href="https://trendshift.io/repositories/15289"><img src="https://trendshift.io/api/badge/repositories/15289" alt="Tencent/WeKnora | Trendshift" width="220" height="48"/></a>
 </p>
+
+## WeKnora-Plus
+
+**WeKnora-Plus** is an enhanced fork of [Tencent WeKnora](https://github.com/Tencent/WeKnora) (based on v0.9.1). It keeps the upstream RAG / Agent / Wiki capabilities and adds production-oriented improvements for the graph workbench, graph query and analytics, quality governance, web archive ingestion, smart retrieval and deployment operations.
+
+> **Relationship to upstream:** WeKnora-Plus follows the upstream WeKnora architecture and APIs. General WeKnora capabilities, documentation and community remain with the upstream project; this repository tracks and ships the Plus additions on top.
+
+### What WeKnora-Plus adds
+
+| Area | What is added |
+|---|---|
+| **Unified graph workbench** | Native entity graphs and schema/template graphs share one `GraphExplorer` canvas, property panel and analysis panel. Visual and interaction alignment with graph-builder, draft/version/quality history, pipeline visibility, SSE error handling and 6-language UI coverage. |
+| **Graph query & analytics API** | Bounded-snapshot graph APIs: `graph-neighbors`, `graph-path` and `graph-analytics` (PageRank, LPA communities, degree distribution, type statistics). Native node identity is preserved (`id`, `knowledge_id`, `source_chunk_count`); schema graphs are served through a graph-builder loader. |
+| **Graph quality governance** | Content-review scoring and history, quality-scan history (migration `000143_graph_quality_scan_history`), detail-to-node/edge navigation, one-click repair workflow, source-material import and ontology export (Turtle / JSON-LD / SHACL). |
+| **Smart retrieval & chat UX** | Automatic graph/Wiki retrieval in chat and reasoning, `query_knowledge_graph` / `wiki_search` tools, live tool-status display, citation deduplication and Wiki citation merging, SSE robustness, and frontend lazy-loading/performance improvements. |
+| **Web archive ingestion** | Folder-to-ZIP upload for saved web pages (HTML + `_files`), ZIP/MHTML/HTML archive parsing, inline image OCR, and Wiki prompts that preserve images. |
+| **Multimodal & model configuration** | Configurable VLM, embedding and rerank models with verification paths; OCR/caption generation for archived images; workspace default model slots. |
+| **Deployment & operations** | Reproducible graph preview-stack artifacts under `deploy/`, graph-builder `ServiceTokenFilter` authentication, deployment docs, safer `.gitignore`, and database migration `000143`. |
+| **Testing & quality** | Added frontend contract tests, Go graph-query/schema-loader/handler/router tests, docreader ZIP/MHTML/OCR tests, and type-check/build validation. |
+
+### Start with WeKnora-Plus
+
+The [Quick Start](#quick-start) below clones this repository and builds the Plus-enhanced images (`frontend`, `app`, `docreader`) locally. Running `docker compose pull` alone pulls upstream WeKnora images.
+
+The graph workbench uses the graph-builder preview stack; see [deploy/README.md](./deploy/README.md) and [graph-builder/README.md](./graph-builder/README.md). Full change details are in [FEATURE_UPDATES.md](./FEATURE_UPDATES.md) (Chinese), including known boundaries and follow-up directions.
 
 ## Overview
 
@@ -97,10 +123,10 @@ Beyond the three modes:
 Requires [Docker](https://www.docker.com/), [Docker Compose](https://docs.docker.com/compose/) and [Git](https://git-scm.com/).
 
 ```bash
-git clone https://github.com/Tencent/WeKnora.git
-cd WeKnora
+git clone https://github.com/wanshoulu/Weknora-plus.git
+cd Weknora-plus
 cp .env.example .env    # Edit .env as needed, see comments in the file
-docker compose pull     # Pull the latest images
+docker compose build frontend app docreader   # Build the Plus-enhanced images locally
 docker compose up -d    # Start core services
 ```
 
@@ -142,6 +168,8 @@ If you already have WeKnora running and downloaded a newer release:
 docker compose pull     # Pull images matching WEKNORA_VERSION
 docker compose up -d    # Recreate containers with new images
 ```
+
+> **WeKnora-Plus note:** after `git pull`, rebuild the Plus-enhanced images with `docker compose build frontend app docreader` instead of relying on `docker compose pull` alone.
 
 > [!NOTE]
 > `docker compose up -d` alone reuses locally cached images and may leave the UI version out of sync with the release you downloaded. Read the [upgrade notes](https://weknora.weixin.qq.com/docs/07-releases/v0.9.1#upgrade-notes) before upgrading. Deployments older than v0.8.2 should also read the [v0.8.2 notes](https://weknora.weixin.qq.com/docs/07-releases/v0.8.2#upgrade-notes).

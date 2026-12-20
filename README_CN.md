@@ -25,6 +25,7 @@
 </p>
 
 <p align="center">
+  <a href="#weknora-plus">WeKnora-Plus</a> ·
   <a href="#项目介绍">项目介绍</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#最新更新">最新更新</a> ·
@@ -37,6 +38,31 @@
 <p align="center">
   <a href="https://trendshift.io/repositories/15289"><img src="https://trendshift.io/api/badge/repositories/15289" alt="Tencent/WeKnora | Trendshift" width="220" height="48"/></a>
 </p>
+
+## WeKnora-Plus
+
+**WeKnora-Plus** 是基于 [Tencent WeKnora](https://github.com/Tencent/WeKnora)（v0.9.1）的增强分支。它保留上游的 RAG / Agent / Wiki 能力，并在此基础上补充了面向生产使用的图谱工作台、图谱查询分析、质量治理、网页归档入库、智能检索与部署运维增强。
+
+> **与上游的关系：** WeKnora-Plus 沿用上游 WeKnora 的整体架构与 API；通用能力、产品文档与社区仍以上游项目为准，本仓库在其基础上交付 Plus 的额外更新与补充。
+
+### 我们额外补充了什么
+
+| 模块 | 新增/增强内容 |
+|---|---|
+| **统一图谱工作台** | native 实体图与 schema 模板图共用 `GraphExplorer` 画布、属性面板和分析面板；视觉与交互对齐 graph-builder；补齐草稿/版本/质量历史、流水线可见化、SSE 错误处理与六语言文案。 |
+| **图谱查询与分析 API** | 新增有界快照查询接口：`graph-neighbors`、`graph-path`、`graph-analytics`（PageRank、LPA 社区发现、度分布、类型统计）。native 实体图保留真实节点身份（`id`、`knowledge_id`、`source_chunk_count`）；schema 图谱通过 graph-builder 加载器接入。 |
+| **图谱质量治理** | 内容审核打分与历史、质量扫描历史（迁移 `000143_graph_quality_scan_history`）、明细定位节点/边、一键修复流程、质检源表素材导入，以及 Turtle / JSON-LD / SHACL 本体导出。 |
+| **智能检索与聊天体验** | 对话/推理自动检索图谱与 Wiki；新增 `query_knowledge_graph`、`wiki_search` 工具；工具执行状态实时展示；引用去重与 Wiki 引用合并；SSE 稳定性；前端懒加载与首屏性能优化。 |
+| **网页归档入库** | 支持网页保存文件夹（HTML + `_files`）自动打包 ZIP 上传；docreader 支持 ZIP/MHTML/HTML 归档解析、内联图片 OCR 与正文抽取；Wiki prompt 保留图片引用。 |
+| **多模态与模型配置** | 支持 VLM、Embedding、Rerank 模型配置与调试验证；归档图片 OCR/caption 链路；工作区默认模型槽位管理。 |
+| **部署与运维** | `deploy/` 下补充图谱预览栈部署工件；graph-builder 增加 `ServiceTokenFilter` 内部鉴权；完善部署文档与 `.gitignore`；新增数据库迁移 `000143`。 |
+| **测试与质量** | 补充前端契约测试、Go 图谱查询/schema 加载/处理器/路由测试、docreader ZIP/MHTML/OCR 测试，并完成类型检查与构建验证。 |
+
+### 快速体验 WeKnora-Plus
+
+下方[快速开始](#快速开始)会从本仓库克隆代码并本地构建 Plus 增强镜像（`frontend`、`app`、`docreader`）。仅执行 `docker compose pull` 会拉取上游 WeKnora 镜像。
+
+图谱工作台依赖 graph-builder 预览栈，部署说明见 [deploy/README.md](./deploy/README.md) 与 [graph-builder/README.md](./graph-builder/README.md)。完整更新清单见 [FEATURE_UPDATES.md](./FEATURE_UPDATES.md)，已知边界与后续方向也记录在该文档末尾。
 
 ## 项目介绍
 
@@ -97,10 +123,10 @@ https://github.com/user-attachments/assets/de0e490a-e738-405e-bb3a-64b63edd7278
 需要 [Docker](https://www.docker.com/)、[Docker Compose](https://docs.docker.com/compose/) 与 [Git](https://git-scm.com/)。
 
 ```bash
-git clone https://github.com/Tencent/WeKnora.git
-cd WeKnora
+git clone https://github.com/wanshoulu/Weknora-plus.git
+cd Weknora-plus
 cp .env.example .env    # 按需编辑 .env，详见文件内注释
-docker compose pull     # 拉取最新镜像
+docker compose build frontend app docreader   # 本地构建 Plus 增强镜像
 docker compose up -d    # 启动核心服务
 ```
 
@@ -142,6 +168,8 @@ docker compose down     # 停止服务
 docker compose pull     # 拉取与 WEKNORA_VERSION 匹配的镜像
 docker compose up -d    # 用新镜像重建容器
 ```
+
+> **WeKnora-Plus 说明：** 执行 `git pull` 更新代码后，请使用 `docker compose build frontend app docreader` 重新构建 Plus 增强镜像，不要只依赖 `docker compose pull`。
 
 > [!NOTE]
 > 仅执行 `docker compose up -d` 会复用本地缓存镜像，可能导致 Web UI 显示版本与下载的 release 不一致。升级前请先阅读[升级须知](https://weknora.weixin.qq.com/docs/07-releases/v0.9.1#upgrade-notes)。

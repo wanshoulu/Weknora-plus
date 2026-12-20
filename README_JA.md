@@ -25,6 +25,7 @@
 </p>
 
 <p align="center">
+  <a href="#weknora-plus">WeKnora-Plus</a> ·
   <a href="#プロジェクト紹介">プロジェクト紹介</a> ·
   <a href="#クイックスタート">クイックスタート</a> ·
   <a href="#最新アップデート">最新アップデート</a> ·
@@ -37,6 +38,31 @@
 <p align="center">
   <a href="https://trendshift.io/repositories/15289"><img src="https://trendshift.io/api/badge/repositories/15289" alt="Tencent/WeKnora | Trendshift" width="220" height="48"/></a>
 </p>
+
+## WeKnora-Plus
+
+**WeKnora-Plus** は [Tencent WeKnora](https://github.com/Tencent/WeKnora)（v0.9.1 ベース）の拡張フォークです。上流の RAG / Agent / Wiki 機能を維持しつつ、本番利用向けにグラフワークベンチ、グラフ検索・分析、品質ガバナンス、Web アーカイブ取り込み、スマート検索、デプロイ・運用の強化を追加しています。
+
+> **上流との関係：** WeKnora-Plus は上流 WeKnora のアーキテクチャと API を踏襲しています。一般的な機能・ドキュメント・コミュニティは上流プロジェクトを参照し、本リポジトリでは Plus の追加変更を管理・提供します。
+
+### WeKnora-Plus の追加内容
+
+| 領域 | 追加・強化内容 |
+|---|---|
+| **統合グラフワークベンチ** | native エンティティグラフと schema テンプレートグラフで `GraphExplorer` のキャンバス・プロパティパネル・分析パネルを共用。graph-builder との見た目・操作の統一、ドラフト/バージョン/品質履歴、パイプライン可視化、SSE エラー処理、6 言語対応。 |
+| **グラフ検索・分析 API** | 有界スナップショットの `graph-neighbors`、`graph-path`、`graph-analytics`（PageRank、LPA コミュニティ検出、次数分布、型統計）を追加。native ノードの同一性（`id`、`knowledge_id`、`source_chunk_count`）を保持し、schema グラフは graph-builder ローダー経由で対応。 |
+| **グラフ品質ガバナンス** | コンテンツ審査スコアと履歴、品質スキャン履歴（マイグレーション `000143_graph_quality_scan_history`）、ノード/エッジへの詳細ジャンプ、ワンクリック修復、ソース素材取り込み、Turtle / JSON-LD / SHACL オントロジーエクスポート。 |
+| **スマート検索とチャット体験** | チャット/推論でのグラフ・Wiki 自動検索、`query_knowledge_graph` / `wiki_search` ツール、ツール実行状態のリアルタイム表示、引用の重複排除と Wiki 引用の統合、SSE の安定化、フロントエンドの遅延読み込みと初期表示最適化。 |
+| **Web アーカイブ取り込み** | 保存した Web ページのフォルダー（HTML + `_files`）を ZIP 化してアップロード。docreader が ZIP/MHTML/HTML アーカイブを解析し、インライン画像 OCR と本文抽出を実施。Wiki プロンプトは画像参照を保持。 |
+| **マルチモーダルとモデル設定** | VLM、Embedding、Rerank モデルの設定と検証；アーカイブ画像の OCR/caption；ワークスペースのデフォルトモデルスロット管理。 |
+| **デプロイと運用** | `deploy/` にグラフプレビュースタックのデプロイ成果物を追加。graph-builder に `ServiceTokenFilter` 認証を追加。デプロイドキュメントと `.gitignore` を整備し、マイグレーション `000143` を追加。 |
+| **テストと品質** | フロントエンドの契約テスト、Go のグラフ検索/schema ローダー/ハンドラー/ルーターのテスト、docreader の ZIP/MHTML/OCR テストを追加し、型チェックとビルドを検証。 |
+
+### WeKnora-Plus を始める
+
+下の[クイックスタート](#クイックスタート)では、本リポジトリをクローンし、Plus 拡張イメージ（`frontend`、`app`、`docreader`）をローカルでビルドします。`docker compose pull` のみでは上流 WeKnora のイメージが取得されます。
+
+グラフワークベンチには graph-builder プレビュースタックが必要です。[deploy/README.md](./deploy/README.md) と [graph-builder/README.md](./graph-builder/README.md) を参照してください。変更の詳細は [FEATURE_UPDATES.md](./FEATURE_UPDATES.md)（中国語）、既知の制限と今後の方向性は同文書の末尾に記載しています。
 
 ## プロジェクト紹介
 
@@ -97,10 +123,10 @@ https://github.com/user-attachments/assets/de0e490a-e738-405e-bb3a-64b63edd7278
 [Docker](https://www.docker.com/)、[Docker Compose](https://docs.docker.com/compose/)、[Git](https://git-scm.com/) が必要です。
 
 ```bash
-git clone https://github.com/Tencent/WeKnora.git
-cd WeKnora
+git clone https://github.com/wanshoulu/Weknora-plus.git
+cd Weknora-plus
 cp .env.example .env    # 必要に応じて .env を編集（詳細はファイル内のコメント参照）
-docker compose pull     # 最新イメージを取得
+docker compose build frontend app docreader   # Plus 拡張イメージをローカルでビルド
 docker compose up -d    # コアサービスを起動
 ```
 
@@ -142,6 +168,8 @@ docker compose down     # サービスを停止
 docker compose pull     # WEKNORA_VERSION に一致するイメージを取得
 docker compose up -d    # 新しいイメージでコンテナを再作成
 ```
+
+> **WeKnora-Plus の注意：** `git pull` でコードを更新した後は、`docker compose pull` だけに頼らず、`docker compose build frontend app docreader` で Plus 拡張イメージを再ビルドしてください。
 
 > [!NOTE]
 > `docker compose up -d` のみではローカルキャッシュのイメージが再利用され、Web UI の表示バージョンがダウンロードした release と一致しない場合があります。アップグレードする前に[アップグレードの注意事項](https://weknora.weixin.qq.com/docs/07-releases/v0.9.1#upgrade-notes)を確認してください。
